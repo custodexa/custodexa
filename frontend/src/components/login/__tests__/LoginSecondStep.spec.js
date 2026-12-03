@@ -320,3 +320,58 @@ describe('LoginSecondStep 登入第二步', () => {
     expect(w.find('[data-test="pk-other-domain-note"]').exists()).toBe(false)
   })
 })
+
+// 使用安全金鑰的引導句：跳出的視窗不是預期的那一個時，使用者在畫面上找得到怎麼辦
+describe('LoginSecondStep 使用安全金鑰的引導', () => {
+  const hint = (w) => w.find('[data-test="pk-security-key-hint"]')
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    supported = true
+    optionsMock.mockResolvedValue(OPTIONS())
+  })
+
+  it('passkey 可用：引導句排在按鈕下方說明之後，等待中仍留著', async () => {
+    let resolve
+    assertionMock.mockReturnValue(new Promise((r) => { resolve = r }))
+    const w = mountStep({ methods: ['totp', 'passkey'] })
+    await flushPromises()
+    expect(hint(w).text()).toBe(zh('passkey.securityKeyHint'))
+    expect(hint(w).classes()).toContain('pk-sub')
+    expect(w.find('[data-test="pk-sub"]').element.nextElementSibling).toBe(hint(w).element)
+
+    await pkButton(w).trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="pk-sub"]').text()).toBe(zh('passkey.login.waitingHint'))
+    expect(hint(w).text()).toBe(zh('passkey.securityKeyHint'))
+    resolve({ id: 'x' })
+    verifyMock.mockResolvedValue({ token: 't', user: { username: 'u' } })
+    await flushPromises()
+  })
+
+  it('瀏覽器不支援 passkey：兩種都有或只有 passkey 都不出現', async () => {
+    supported = false
+    const both = mountStep({ methods: ['totp', 'passkey'] })
+    await flushPromises()
+    expect(hint(both).exists()).toBe(false)
+    const only = mountStep({ methods: ['passkey'] })
+    await flushPromises()
+    expect(hint(only).exists()).toBe(false)
+  })
+
+  it('此刻用不到 passkey：只有驗證碼、取選項時被拒、自其他網址進站都不出現', async () => {
+    const totpOnly = mountStep({ methods: ['totp'] })
+    await flushPromises()
+    expect(hint(totpOnly).exists()).toBe(false)
+
+    optionsMock.mockRejectedValueOnce(apiError(400, 'RULE_PASSKEY_NONE_USABLE'))
+    const revoked = mountStep({ methods: ['totp', 'passkey'] })
+    await flushPromises()
+    expect(hint(revoked).exists()).toBe(false)
+
+    optionsMock.mockResolvedValueOnce({ publicKey: {}, origin: 'https://custodexa.example.com' })
+    const wrong = mountStep({ methods: ['totp', 'passkey'] })
+    await flushPromises()
+    expect(hint(wrong).exists()).toBe(false)
+  })
+})

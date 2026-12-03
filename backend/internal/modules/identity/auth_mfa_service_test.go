@@ -258,6 +258,14 @@ func TestAdminDisableMFA_Success(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`DELETE FROM "webauthn_credentials"`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`DELETE FROM "webauthn_challenges"`).WillReturnResult(sqlmock.NewResult(0, 0))
+	// 實際清除了因子：同一交易推進憑證世代（連帶查名下 agent），提交後撤銷 refresh 憑證
+	mock.ExpectExec(`UPDATE "users" SET "credential_epoch"=credential_epoch \+ 1`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT .+ FROM "users" WHERE .*owner_user_id`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectCommit()
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE "refresh_tokens" SET`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 
 	err := svc.AdminDisableMFA(2)

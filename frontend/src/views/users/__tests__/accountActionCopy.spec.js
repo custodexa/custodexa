@@ -104,7 +104,46 @@ describe('disableMFAConfirmCopy 選鍵', () => {
     const copy = disableMFAConfirmCopy(ROWS[name])
     expect(copy.main.key).toBe(key)
     expect(copy.main.params).toEqual({ name: ROWS[name].username })
+    expect(copy.signOut).toBe('users.disableMFASignOutNote')
     expect(copy.note).toBe('users.disableMFAPolicyNote')
+  })
+})
+
+// 停用 MFA 會讓此人既有的登入立即失效：四類帳號的確認框都要講出來，
+// 位置在主句之後、政策提醒之前，自成一行
+describe('停用 MFA 確認框的登出後果', () => {
+  it.each(['local', 'localBound', 'oidcBound', 'ldap', 'externalOnly'])(
+    '%s：主句之後、政策提醒之前多一行「目前的登入會立即失效」',
+    (name) => {
+      const wrapper = mount({ render: () => renderDisableMFAConfirm({ ...ROWS[name], totp_enabled: true }, t) })
+      expect(wrapper.find('.account-action-signout').text()).toBe('此人目前的登入會立即失效，需要重新登入。')
+      const order = wrapper.findAll('p').map((p) => p.classes()[0])
+      expect(order).toEqual(['account-action-main', 'account-action-signout', 'account-action-note'])
+    }
+  )
+
+  it('有 passkey：紅框仍在，順序為主句、登出後果、紅框、政策提醒', () => {
+    const row = { ...ROWS.oidcBound, totp_enabled: false, passkey_count: 2 }
+    const wrapper = mount({ render: () => renderDisableMFAConfirm(row, t) })
+    expect(wrapper.find('.account-action-passkeys').text()).toContain('會一併移除此人的 2 把 passkey')
+    const order = wrapper.findAll('p').map((p) => p.classes()[0])
+    expect(order).toEqual([
+      'account-action-main',
+      'account-action-signout',
+      'account-action-passkeys',
+      'account-action-note',
+    ])
+  })
+
+  it('英文與日文介面渲染對應語言的那一行', () => {
+    setLanguage('en-US')
+    expect(renderText(renderDisableMFAConfirm(ROWS.local, t))).toContain(
+      "This person's current sign-ins end immediately, and they will need to sign in again."
+    )
+    setLanguage('ja-JP')
+    expect(renderText(renderDisableMFAConfirm(ROWS.local, t))).toContain(
+      'この人の現在のログインは直ちに無効になり、再度ログインが必要になります。'
+    )
   })
 })
 
@@ -174,9 +213,14 @@ describe('停用 MFA 與 passkey（H-2 到 H-6）', () => {
     expect(wrapper.find('.account-action-note').text()).toBe(
       '若安全政策要求此帳號使用兩步驟驗證，下次登入時會要求重新設定。'
     )
-    // 紅框在主句與政策提醒之間（畫稿順序）
+    // 紅框在登出後果與政策提醒之間
     const order = wrapper.findAll('p').map((p) => p.classes()[0])
-    expect(order).toEqual(['account-action-main', 'account-action-passkeys', 'account-action-note'])
+    expect(order).toEqual([
+      'account-action-main',
+      'account-action-signout',
+      'account-action-passkeys',
+      'account-action-note',
+    ])
   })
 
   it('H-3 本地加外部身分、只有 passkey 2 把：主句改「完成本系統的第二步」，紅框寫 2 把', () => {

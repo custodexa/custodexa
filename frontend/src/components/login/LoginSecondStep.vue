@@ -120,6 +120,13 @@
         >
           {{ waiting ? t('passkey.login.waitingHint') : t('passkey.login.useButtonSub') }}
         </div>
+        <!-- 使用安全金鑰的引導：只在 passkey 可用時出現，按下前後都留著 -->
+        <div
+          class="pk-sub"
+          data-test="pk-security-key-hint"
+        >
+          {{ t('passkey.securityKeyHint') }}
+        </div>
         <div
           v-if="hasTotp"
           class="pk-divider"

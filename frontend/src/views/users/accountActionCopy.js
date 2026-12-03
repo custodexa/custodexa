@@ -83,13 +83,14 @@ const MFA_KEYS = {
 }
 
 /**
- * 停用 MFA 確認框的文案結構：主句依帳號類型；有 passkey 時多一段紅框寫會一併移除幾把；
- * 共同句尾為政策提醒。
+ * 停用 MFA 確認框的文案結構：主句依帳號類型；其後一行寫此人目前的登入會立即失效（四類共用）；
+ * 有 passkey 時多一段紅框寫會一併移除幾把；共同句尾為政策提醒。
  */
 export function disableMFAConfirmCopy(row) {
   const n = passkeyCount(row)
   return {
     main: { key: MFA_KEYS[accountKind(row)], params: { name: row?.username ?? '' } },
+    signOut: 'users.disableMFASignOutNote',
     passkeys: n > 0 ? { key: 'passkey.admin.removePasskeys', params: { n } } : null,
     note: 'users.disableMFAPolicyNote',
   }
@@ -175,13 +176,15 @@ export function renderDeleteConfirm(row, t, locale, extra = {}) {
 }
 
 /**
- * 停用 MFA 確認框內容（VNode）：主句、會一併移除的 passkey（紅框，有 passkey 才出現，
- * 沿用刪除使用者時 API token 的紅框）、次要色共同句尾。
+ * 停用 MFA 確認框內容（VNode）：主句、目前的登入會立即失效（次要色，自成一行）、
+ * 會一併移除的 passkey（紅框，有 passkey 才出現，沿用刪除使用者時 API token 的紅框）、
+ * 次要色共同句尾。
  */
 export function renderDisableMFAConfirm(row, t) {
   const copy = disableMFAConfirmCopy(row)
   const children = [
     h('p', { class: 'account-action-main', style: STYLE.main }, t(copy.main.key, copy.main.params)),
+    h('p', { class: 'account-action-signout', style: STYLE.secondary }, t(copy.signOut)),
   ]
   if (copy.passkeys) {
     children.push(

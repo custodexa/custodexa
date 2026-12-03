@@ -236,3 +236,65 @@ describe('LoginEnrollStep 強制註冊與補綁驗證器 App', () => {
     expect(enrollSetupMock).toHaveBeenCalled()
   })
 })
+
+// 使用安全金鑰的引導句：跳出的視窗不是預期的那一個時，使用者在畫面上找得到怎麼辦
+describe('LoginEnrollStep 使用安全金鑰的引導', () => {
+  const hint = (w) => w.find('[data-test="pk-security-key-hint"]')
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    supported = true
+    enrollSetupMock.mockResolvedValue({ secret: 'JBSWY3DPEHPK3PXP', otpauth_url: 'otpauth://totp/x' })
+  })
+
+  it('選了 passkey：按下前就看得到，等待中排在既有說明之後', async () => {
+    let resolve
+    pkOptionsMock.mockResolvedValue({ publicKey: {}, origin: window.location.origin })
+    createMock.mockReturnValue(new Promise((r) => { resolve = r }))
+    const w = mountStep()
+    await flushPromises()
+    expect(hint(w).exists()).toBe(false)
+    await w.find('[data-test="enroll-opt-passkey"]').trigger('click')
+    expect(hint(w).text()).toBe(zh('passkey.securityKeyHint'))
+    expect(hint(w).classes()).toContain('pk-sub')
+
+    await w.find('input[data-test="enroll-pk-name"]').setValue('辦公室的安全金鑰')
+    await w.find('[data-test="enroll-pk-start"]').trigger('click')
+    await flushPromises()
+    const prev = hint(w).element.previousElementSibling
+    expect(prev.textContent.trim()).toBe(zh('passkey.enroll.waitingHint'))
+    resolve({ id: 'c' })
+    pkFinishMock.mockResolvedValue({ token: 't', user: { username: 'u' } })
+    await flushPromises()
+  })
+
+  it('瀏覽器不支援 passkey：直接進入驗證器 App 設定，不出現', async () => {
+    supported = false
+    const w = mountStep()
+    await flushPromises()
+    expect(hint(w).exists()).toBe(false)
+  })
+
+  it('選了驗證器 App 或補綁驗證器 App：不出現', async () => {
+    const w = mountStep()
+    await flushPromises()
+    await w.find('[data-test="enroll-opt-totp"]').trigger('click')
+    await flushPromises()
+    expect(hint(w).exists()).toBe(false)
+    const bind = mountStep({ mode: 'bind' })
+    await flushPromises()
+    expect(hint(bind).exists()).toBe(false)
+  })
+
+  it('自其他網址進站：換成正式網址的指引，不出現', async () => {
+    pkOptionsMock.mockResolvedValue({ publicKey: {}, origin: 'https://custodexa.example.com' })
+    const w = mountStep()
+    await flushPromises()
+    await w.find('[data-test="enroll-opt-passkey"]').trigger('click')
+    await w.find('input[data-test="enroll-pk-name"]').setValue('辦公室的安全金鑰')
+    await w.find('[data-test="enroll-pk-start"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="pk-wrong-origin"]').exists()).toBe(true)
+    expect(hint(w).exists()).toBe(false)
+  })
+})

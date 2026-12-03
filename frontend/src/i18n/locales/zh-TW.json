@@ -3162,6 +3162,7 @@
     "disableMFAConfirmMixed": "確定要停用使用者 {name} 的兩步驟驗證（MFA）嗎？停用後，此人下次以密碼或經身分提供者登入時，都不需要再完成本系統的第二步。",
     "disableMFAConfirmExternal": "確定要停用使用者 {name} 的兩步驟驗證（MFA）嗎？停用後，此人下次經身分提供者登入時，不需要再完成本系統的第二步；身分提供者端的驗證不受影響。",
     "disableMFAConfirmLdap": "確定要停用使用者 {name} 的兩步驟驗證（MFA）嗎？停用後，此人下次登入只需目錄帳號密碼。",
+    "disableMFASignOutNote": "此人目前的登入會立即失效，需要重新登入。",
     "disableMFAPolicyNote": "若安全政策要求此帳號使用兩步驟驗證，下次登入時會要求重新設定。",
     "disableMFATitle": "確認停用 MFA",
     "mfaDisabled": "已停用該使用者的 MFA",
@@ -11197,6 +11198,7 @@
     }
   },
   "passkey": {
+    "securityKeyHint": "要用安全金鑰時：跳出的若是密碼管理工具的提示，請按上面改用安全金鑰的按鈕，或把提示關掉；瀏覽器的視窗列出好幾個位置時，請選手機、平板電腦或安全金鑰的那一項。",
     "login": {
       "onlyPkHint": "請用你登錄過的安全金鑰或手機完成驗證",
       "bothHint": "請選擇一種方式完成第二步",

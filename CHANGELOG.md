@@ -2,6 +2,45 @@
 
 All notable changes to Custodexa will be documented in this file.
 
+## 1.28.1 — Disable MFA signs the account out, and failed second steps name the account (2026-12-03)
+
+No schema change. A 1.28.0 package deployment upgrades with `custodexa.sh upgrade 1.28.1` and
+runs no migration. A 1.17.x to 1.27.x package deployment can upgrade straight to 1.28.1; that
+upgrade runs the migrations of the releases in between, so read "What you need to do" in each of
+those releases' notes below before you start.
+
+### What you need to do
+
+- Tell administrators that **Disable MFA** under Users now signs the account out. See Changes.
+
+### Changes
+
+- **Disable MFA signs the account out.** When an administrator uses **Disable MFA** under Users on
+  an account that has an authenticator app or a passkey, the account's existing sign-ins end at once
+  and the person signs in again. Before, a browser that was still signed in to the account could add
+  a second factor of its own after the account had been cleared. Connections to assets that the
+  person already has open stay open, and the account's API tokens keep working. Tokens of AI agents
+  that the account owns are suspended and their open sessions end, the same as when an administrator
+  resets the account's password. The confirmation dialog now says that the person will be signed
+  out.
+- **Guidance for security keys.** The Add passkey dialog and the passkey steps at sign-in now say
+  what to do when a password manager's prompt appears first, and which choice to pick when the
+  browser lists several places to keep the passkey.
+
+### Fixes
+
+- **Failed second steps name the account.** In the operation log, a failed second step at sign-in (a
+  wrong code, a passkey that did not verify, a lockout) now carries the account that passed the
+  first step. These rows used to have an empty account and had to be matched to the first-step row
+  by time and source address. An attempt whose first-step proof is missing, expired or altered is
+  recorded without an account, as before.
+
+### Security
+
+- `cross-spawn`, used by the front-end build tooling, is updated to 7.1.2 for GHSA-ghv9-86vm-4v8m
+  (command injection on Windows when starting batch files). It runs only when the front end is built
+  and is not in the released images.
+
 ## 1.28.0 — passkeys as a second step at sign-in (2026-12-03)
 
 Schema change. Upgrading runs two migrations. They add two tables for passkeys and one field to

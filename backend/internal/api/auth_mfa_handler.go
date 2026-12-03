@@ -147,8 +147,8 @@ func (h *AuthHandler) MFAEnrollSetup(c *gin.Context) {
 	// 由服務產生原本那份 401——來源政策不得讓票證有效性出現分岔
 	if subject, known := h.authService.EnrollmentTokenSubject(token); known {
 		if !h.requireSourceAllowed(c, subject, func(note string) {
-			h.auditAuthEvent(c, subject, "", model.ActionUpdate, model.StatusDenied,
-				http.StatusForbidden, note)
+			h.auditSecondStep(c, token, model.ActionUpdate, model.StatusDenied,
+				http.StatusForbidden, note, "")
 		}) {
 			return
 		}
@@ -162,7 +162,7 @@ func (h *AuthHandler) MFAEnrollSetup(c *gin.Context) {
 		case errors.Is(err, identity.ErrMFAAlreadyEnrolled):
 			// 已註冊者持 enrollment token 重放：409 明示、記審計偵測改綁企圖
 			status = http.StatusConflict
-			h.auditAuthEvent(c, 0, "", model.ActionUpdate, model.StatusFailure, status, err.Error())
+			h.auditSecondStep(c, token, model.ActionUpdate, model.StatusFailure, status, err.Error(), "")
 		}
 		respondMFAError(c, status, err, apierror.CodeInternalMFASetup)
 		return
@@ -189,8 +189,8 @@ func (h *AuthHandler) MFAEnrollConfirm(c *gin.Context) {
 	// CompleteEnrollment 之前——放在其後等於讓清單外來源綁得成第二因子
 	if subject, known := h.authService.EnrollmentTokenSubject(token); known {
 		if !h.requireSourceAllowed(c, subject, func(note string) {
-			h.auditAuthEvent(c, subject, "", model.ActionUpdate, model.StatusDenied,
-				http.StatusForbidden, note)
+			h.auditSecondStep(c, token, model.ActionUpdate, model.StatusDenied,
+				http.StatusForbidden, note, "")
 		}) {
 			return
 		}
@@ -211,7 +211,7 @@ func (h *AuthHandler) MFAEnrollConfirm(c *gin.Context) {
 			status = http.StatusLocked // 綁定碼暴力達門檻（MFA-2 共用鎖定計數）
 		}
 		// 公開端點無 auth context，失敗直記審計（偵測暴力綁定）
-		h.auditAuthEvent(c, 0, "", model.ActionUpdate, model.StatusFailure, status, err.Error())
+		h.auditSecondStep(c, token, model.ActionUpdate, model.StatusFailure, status, err.Error(), "")
 		respondMFAError(c, status, err, apierror.CodeInternalMFAEnroll)
 		return
 	}
@@ -295,8 +295,8 @@ func (h *AuthHandler) MFAVerify(c *gin.Context) {
 		if errors.Is(err, identity.ErrAccountLocked) {
 			status = http.StatusLocked
 		}
-		// 公開端點無認證 context，audit middleware 會跳過，失敗必須直記
-		h.auditAuthEvent(c, 0, "", model.ActionLogin, model.StatusFailure, status, err.Error())
+		// 公開端點無認證 context，audit middleware 會跳過，失敗必須直記；帳號取自待驗證憑證
+		h.auditSecondStep(c, req.PendingToken, model.ActionLogin, model.StatusFailure, status, err.Error(), "")
 		respondMFAError(c, status, err, apierror.CodeInternalMFAVerify)
 		return
 	}
@@ -437,6 +437,22 @@ func currentUser(c *gin.Context) (uint, string, bool) {
 	}
 	username, _ := middleware.GetCurrentUsername(c)
 	return userID, username, true
+}
+
+// secondStepAccount 登入第二步審計列的帳號：憑證的簽章、期限與用途成立時取其所屬帳號，否則留空
+// （未經驗證的內容不作歸屬依據）。
+func (h *AuthHandler) secondStepAccount(token string) (uint, string) {
+	uid, name, ok := h.authService.SecondStepTokenAccount(token)
+	if !ok {
+		return 0, ""
+	}
+	return uid, name
+}
+
+// auditSecondStep 登入第二步（驗證、強制註冊、補綁）由憑證帶入的審計列：帳號取自憑證，見 secondStepAccount。
+func (h *AuthHandler) auditSecondStep(c *gin.Context, token string, action model.AuditAction, status model.AuditStatus, statusCode int, errMsg, details string) {
+	uid, name := h.secondStepAccount(token)
+	h.auditAuthEventFull(c, uid, name, action, status, statusCode, errMsg, 0, details)
 }
 
 // auditAuthEvent 直記 auth 資源審計事件（與 auditLogin 同模式）

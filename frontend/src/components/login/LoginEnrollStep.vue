@@ -197,6 +197,13 @@
       >
         {{ t('passkey.enroll.waitingHint') }}
       </div>
+      <!-- 使用安全金鑰的引導：按下前就看得到，等待時仍留著 -->
+      <div
+        class="pk-sub"
+        data-test="pk-security-key-hint"
+      >
+        {{ t('passkey.securityKeyHint') }}
+      </div>
     </template>
 
     <el-button

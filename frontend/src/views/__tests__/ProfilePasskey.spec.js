@@ -3,6 +3,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
 import Profile from '../Profile.vue'
+import PasskeyAddDialog from '@/components/passkey/PasskeyAddDialog.vue'
 import { ElDialogStub } from '@/__fixtures__/dialogStub'
 
 // 個人資料頁的兩步驟驗證卡。
@@ -597,5 +598,78 @@ describe('個人資料頁 第一段的後續', () => {
     await flushPromises()
     expect(success).toHaveBeenLastCalledWith(zh('profile.mfaDisabledMessage'))
     success.mockRestore()
+  })
+})
+
+// 新增 passkey 對話框的安全金鑰引導句：跳出的視窗不是預期的那一個時，使用者在畫面上找得到怎麼辦
+describe('新增 passkey 對話框 使用安全金鑰的引導', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    supported = true
+    registerOptionsMock.mockResolvedValue({ publicKey: { challenge: 'r' }, origin: window.location.origin })
+    confirmOptionsMock.mockResolvedValue({ publicKey: { challenge: 'c' }, origin: window.location.origin })
+  })
+
+  const hint = (w) => q(w, 'pk-security-key-hint')
+  const mountDialog = async (props = {}) => {
+    const w = mount(PasskeyAddDialog, {
+      props: { modelValue: false, ...props },
+      global: { plugins: [ElementPlus], stubs: { ElDialog: ElDialogStub } },
+    })
+    await w.setProps({ modelValue: true })
+    await flushPromises()
+    return w
+  }
+
+  it('有驗證器 App：引導句接在既有說明之後、同為次要說明的樣式，等待中仍留著', async () => {
+    const w = await mountDialog({ totpEnabled: true, passkeys: [key(1, '辦公室的金鑰')] })
+    expect(hint(w).text()).toBe(zh('passkey.securityKeyHint'))
+    expect(hint(w).classes()).toEqual(['pk-hint'])
+    expect(hint(w).element.previousElementSibling.textContent.trim()).toBe(zh('passkey.dialog.keyHint'))
+
+    let release
+    createMock.mockReturnValue(new Promise((r) => { release = r }))
+    registerFinishMock.mockResolvedValue({ data: { id: 2, name: '手機' } })
+    await input(w, 'pk-add-name').setValue('手機')
+    await input(w, 'pk-add-code').setValue('482915')
+    await q(w, 'pk-add-submit').trigger('click')
+    await flushPromises()
+    expect(hint(w).element.previousElementSibling.textContent.trim()).toBe(zh('passkey.login.waitingHint'))
+    expect(hint(w).text()).toBe(zh('passkey.securityKeyHint'))
+    release({ id: 'cred' })
+    await flushPromises()
+  })
+
+  it('第一次新增與只有 passkey 的人也看得到；第一次新增完成後不再出現', async () => {
+    const pkOnly = await mountDialog({ passkeys: [key(1, '辦公室的金鑰')] })
+    expect(hint(pkOnly).text()).toBe(zh('passkey.securityKeyHint'))
+    expect(hint(pkOnly).element.previousElementSibling.getAttribute('data-test')).toBe('pk-add-two-windows')
+
+    const first = await mountDialog()
+    expect(hint(first).text()).toBe(zh('passkey.securityKeyHint'))
+    createMock.mockResolvedValue({ id: 'cred' })
+    registerFinishMock.mockResolvedValue({ data: { id: 1, name: '手機', usable_now: true } })
+    await input(first, 'pk-add-name').setValue('手機')
+    await q(first, 'pk-add-submit').trigger('click')
+    await flushPromises()
+    expect(q(first, 'pk-add-first-done').exists()).toBe(true)
+    expect(hint(first).exists()).toBe(false)
+  })
+
+  it('瀏覽器不支援 passkey：不出現', async () => {
+    supported = false
+    const w = await mountDialog({ totpEnabled: true })
+    expect(w.find('.dialog-stub').exists()).toBe(true)
+    expect(hint(w).exists()).toBe(false)
+  })
+
+  it('同一把重複登錄：改看換一把的說明，不出現', async () => {
+    createMock.mockRejectedValue(new WebAuthnError(WEBAUTHN_RESULT.ALREADY_REGISTERED))
+    const w = await mountDialog({ passkeys: [] })
+    await input(w, 'pk-add-name').setValue('手機')
+    await q(w, 'pk-add-submit').trigger('click')
+    await flushPromises()
+    expect(q(w, 'pk-add-try-another').exists()).toBe(true)
+    expect(hint(w).exists()).toBe(false)
   })
 })

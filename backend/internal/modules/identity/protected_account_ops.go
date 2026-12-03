@@ -246,10 +246,15 @@ func (s *AuthService) AdminDisableMFABy(op Operator, targetUserID uint) error {
 // 「是否實際變更」看驗證器 App 已啟用、留有未啟用的密鑰，或有 passkey。以個人 API token 對本人帳號操作時
 // 只有「不是實際變更」才放行，且不寫入：那條路徑不取使用者級鎖，讀取之後才完成的註冊不會被清掉。
 // 其餘路徑在使用者級鎖內重讀、判定並清除。
+//
+// 實際變更時在同一交易推進目標帳號的憑證世代，提交後撤銷其 refresh 憑證：停用之後帳號沒有任何第二因子，
+// 停用前簽出的會話若仍有效，持有者不經確認就能加上自己的因子。做法與管理端重設密碼相同
+// （不切斷進行中的協議會話）。不是實際變更時不推進。
 func (s *AuthService) AdminDisableMFAByCount(op Operator, targetUserID uint) (SecondFactorClearResult, error) {
 	db := s.epochDB()
 	ops := accountOpsOrDefault(s.acctOps)
 	var out SecondFactorClearResult
+	sessionsEnded := false
 	body := func(tx *gorm.DB) error {
 		user, err := loadUserTx(tx, targetUserID)
 		if err != nil {
@@ -284,6 +289,12 @@ func (s *AuthService) AdminDisableMFAByCount(op Operator, targetUserID uint) (Se
 			return err
 		}
 		out.TargetUsername = user.Username
+		if enrolled {
+			if err := bumpCredentialEpochTx(tx, targetUserID, "mfa_disabled_by_admin"); err != nil {
+				return err
+			}
+			sessionsEnded = true
+		}
 		return record()
 	}
 	var err error
@@ -295,6 +306,9 @@ func (s *AuthService) AdminDisableMFAByCount(op Operator, targetUserID uint) (Se
 	}
 	if err != nil {
 		return SecondFactorClearResult{}, err
+	}
+	if sessionsEnded {
+		s.finishSessionsEnded(db, targetUserID)
 	}
 	return out, nil
 }

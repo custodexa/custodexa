@@ -214,7 +214,7 @@ func (h *AuthHandler) MFAPasskeyOptions(c *gin.Context) {
 	resp, err := h.authService.PasskeyLoginOptions(req.PendingToken)
 	if err != nil {
 		status := passkeyErrorStatus(err, http.StatusInternalServerError)
-		h.auditAuthEventFull(c, 0, "", model.ActionLogin, model.StatusFailure, status, err.Error(), 0,
+		h.auditSecondStep(c, req.PendingToken, model.ActionLogin, model.StatusFailure, status, err.Error(),
 			passkeyAuditDetails("", err))
 		respondPasskeyError(c, status, err, apierror.CodeInternalMFAVerify)
 		return
@@ -232,8 +232,8 @@ func (h *AuthHandler) MFAPasskeyVerify(c *gin.Context) {
 	resp, err := h.authService.VerifyPasskeyLogin(req.PendingToken, req.Credential)
 	if err != nil {
 		status := passkeyErrorStatus(err, http.StatusInternalServerError)
-		// 公開端點無認證 context，失敗直記（原因類別只進審計）
-		h.auditAuthEventFull(c, 0, "", model.ActionLogin, model.StatusFailure, status, err.Error(), 0,
+		// 公開端點無認證 context，失敗直記（原因類別只進審計）；帳號取自待驗證憑證
+		h.auditSecondStep(c, req.PendingToken, model.ActionLogin, model.StatusFailure, status, err.Error(),
 			passkeyAuditDetails("", err))
 		respondPasskeyError(c, status, err, apierror.CodeInternalMFAVerify)
 		return
@@ -282,7 +282,7 @@ func (h *AuthHandler) MFAEnrollPasskeyOptions(c *gin.Context) {
 	// 來源限定：憑證驗證之後、寫入挑戰值之前
 	if subject, known := h.authService.EnrollmentTokenSubject(token); known {
 		if !h.requireSourceAllowed(c, subject, func(note string) {
-			h.auditAuthEvent(c, subject, "", model.ActionUpdate, model.StatusDenied, http.StatusForbidden, note)
+			h.auditSecondStep(c, token, model.ActionUpdate, model.StatusDenied, http.StatusForbidden, note, "")
 		}) {
 			return
 		}
@@ -290,7 +290,7 @@ func (h *AuthHandler) MFAEnrollPasskeyOptions(c *gin.Context) {
 	resp, err := h.authService.EnrollmentPasskeyOptions(token)
 	if err != nil {
 		status := passkeyErrorStatus(err, http.StatusInternalServerError)
-		h.auditAuthEventFull(c, 0, "", model.ActionCreate, passkeyAuditStatus(err), status, err.Error(), 0,
+		h.auditSecondStep(c, token, model.ActionCreate, passkeyAuditStatus(err), status, err.Error(),
 			passkeyAuditDetails("", err))
 		respondPasskeyError(c, status, err, apierror.CodeInternalMFAEnroll)
 		return
@@ -313,7 +313,7 @@ func (h *AuthHandler) MFAEnrollPasskeyFinish(c *gin.Context) {
 	// 來源限定：憑證驗證之後、寫入第二因子之前
 	if subject, known := h.authService.EnrollmentTokenSubject(token); known {
 		if !h.requireSourceAllowed(c, subject, func(note string) {
-			h.auditAuthEvent(c, subject, "", model.ActionUpdate, model.StatusDenied, http.StatusForbidden, note)
+			h.auditSecondStep(c, token, model.ActionUpdate, model.StatusDenied, http.StatusForbidden, note, "")
 		}) {
 			return
 		}
@@ -321,7 +321,7 @@ func (h *AuthHandler) MFAEnrollPasskeyFinish(c *gin.Context) {
 	resp, err := h.authService.EnrollmentPasskeyFinish(token, req.Name, req.Credential)
 	if err != nil {
 		status := passkeyErrorStatus(err, http.StatusInternalServerError)
-		h.auditAuthEventFull(c, 0, "", model.ActionCreate, passkeyAuditStatus(err), status, err.Error(), 0,
+		h.auditSecondStep(c, token, model.ActionCreate, passkeyAuditStatus(err), status, err.Error(),
 			passkeyAuditDetails("", err))
 		respondPasskeyError(c, status, err, apierror.CodeInternalMFAEnroll)
 		return

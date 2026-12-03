@@ -349,17 +349,49 @@ func (s *AuthService) DisableMFA(userID uint, password string) error {
 }
 
 // AdminDisableMFA 管理員救援（不帶操作者的入口；呼叫端負責權限與審計）：
-// 與帶操作者的入口相同，清除驗證器 App、全部 passkey 與未用完的挑戰值。
+// 與帶操作者的入口相同，清除驗證器 App、全部 passkey 與未用完的挑戰值；實際清除了因子時
+// 一併讓該帳號既有的會話失效。
 func (s *AuthService) AdminDisableMFA(targetUserID uint) error {
-	return WithUserCredentialLock(database.DB, targetUserID, func(tx *gorm.DB) error {
+	sessionsEnded := false
+	err := WithUserCredentialLock(database.DB, targetUserID, func(tx *gorm.DB) error {
 		user, err := loadUserTx(tx, targetUserID)
 		if err != nil {
 			return err
 		}
 		preWrite()
-		_, err = clearAllSecondFactorsTx(tx, user)
-		return err
+		cleared, err := clearAllSecondFactorsTx(tx, user)
+		if err != nil {
+			return err
+		}
+		if cleared.TOTPCleared || cleared.PasskeysRemoved > 0 {
+			if err := bumpCredentialEpochTx(tx, targetUserID, "mfa_disabled_by_admin"); err != nil {
+				return err
+			}
+			sessionsEnded = true
+		}
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if sessionsEnded {
+		s.finishSessionsEnded(database.DB, targetUserID)
+	}
+	return nil
+}
+
+// finishSessionsEnded 憑證世代隨交易推進之後的收尾：結束名下 agent 權杖的暫停處理、撤銷 refresh 憑證。
+// 世代已提交，既簽的 access 憑證已失效；這裡撤銷失敗只影響 refresh 列的標記（換發時仍被世代閘擋下），
+// 記錄後不回錯。
+func (s *AuthService) finishSessionsEnded(db *gorm.DB, userID uint) {
+	if s.agentTokens != nil {
+		s.agentTokens.finishSuspendedOwner(userID)
+	}
+	if n, err := RevokeAllRefreshTokens(db, userID, model.RefreshRevokeCredentialEpoch); err != nil {
+		log.Printf("[AuthService] 停用多因素驗證後撤銷 refresh 憑證失敗 (userID=%d): %v", userID, err)
+	} else if n > 0 {
+		log.Printf("[AuthService] 停用多因素驗證：已撤銷 %d 個 refresh 憑證 (userID=%d)", n, userID)
+	}
 }
 
 // VerifyMFALogin 第二階段登入：以 pending token + TOTP 碼交換正式 session token。
@@ -582,6 +614,22 @@ func (s *AuthService) EnrollmentTokenSubject(enrollmentToken string) (uint, bool
 		return 0, false
 	}
 	return claims.UserID, true
+}
+
+// SecondStepTokenAccount 解析登入第二步所用的憑證（待驗證、強制註冊、補綁驗證器 App），
+// 取出所屬帳號（**不含任何狀態變更**）。供審計列歸屬帳號用。
+//
+// 簽章、期限或用途不成立時回 ok=false：審計列不得依未經驗證的內容歸屬帳號。
+func (s *AuthService) SecondStepTokenAccount(token string) (uint, string, bool) {
+	claims, err := s.jwtManager.ValidateToken(token)
+	if err != nil {
+		return 0, "", false
+	}
+	switch claims.Scope {
+	case crypto.ScopeMFAPending, crypto.ScopeMFAEnrollment, crypto.ScopeMFATOTPBind:
+		return claims.UserID, claims.Username, true
+	}
+	return 0, "", false
 }
 
 // requireNotEnrolled 強制註冊流程的前置守衛：重載用戶並拒已註冊者。

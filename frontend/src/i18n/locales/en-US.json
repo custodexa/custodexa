@@ -3162,6 +3162,7 @@
     "disableMFAConfirmMixed": "Disable two-step verification (MFA) for user {name}? After disabling, they will no longer need to complete this system's second step when signing in with a password or through the identity provider.",
     "disableMFAConfirmExternal": "Disable two-step verification (MFA) for user {name}? After disabling, they will no longer need to complete this system's second step after signing in at the identity provider; the provider's own verification is unaffected.",
     "disableMFAConfirmLdap": "Disable two-step verification (MFA) for user {name}? After disabling, this person needs only the directory account password at next sign-in.",
+    "disableMFASignOutNote": "This person's current sign-ins end immediately, and they will need to sign in again.",
     "disableMFAPolicyNote": "If the security policy requires two-step verification for this account, they'll be asked to set it up again at next sign-in.",
     "disableMFATitle": "Confirm Disabling MFA",
     "mfaDisabled": "This user's MFA has been disabled",
@@ -11197,6 +11198,7 @@
     }
   },
   "passkey": {
+    "securityKeyHint": "To use a security key: if a password manager's prompt appears first, use its control for a security key, or close the prompt. If the browser's window lists several places, pick the one for a phone, tablet or security key.",
     "login": {
       "onlyPkHint": "Use the security key or phone you registered to verify",
       "bothHint": "Choose one way to finish signing in",

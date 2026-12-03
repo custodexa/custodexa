@@ -152,6 +152,14 @@
           {{ t('passkey.dialog.keyHint') }}
         </div>
       </template>
+      <!-- 使用安全金鑰的引導：等待前後都留著，跳出的視窗不是預期的那一個時看得到 -->
+      <div
+        v-if="showKeyHint"
+        class="pk-hint"
+        data-test="pk-security-key-hint"
+      >
+        {{ t('passkey.securityKeyHint') }}
+      </div>
     </div>
 
     <template #footer>
@@ -201,7 +209,14 @@ import { useI18n } from 'vue-i18n'
 import { KeyRound, Check } from 'lucide-vue-next'
 import { passkeyRegisterOptions, passkeyRegisterFinish, passkeyConfirmOptions } from '@/api/passkeys'
 import { resolveApiError } from '@/api/error'
-import { createPasskey, getPasskeyAssertion, isOriginMismatch, WebAuthnError, WEBAUTHN_RESULT } from '@/utils/webauthn'
+import {
+  createPasskey,
+  getPasskeyAssertion,
+  isOriginMismatch,
+  isWebAuthnSupported,
+  WebAuthnError,
+  WEBAUTHN_RESULT,
+} from '@/utils/webauthn'
 import { isNameTaken, errorCode, errorStatus, VERIFY_FAILED_CODES, CODE_ERROR_CODES } from './passkeyShared'
 
 const props = defineProps({
@@ -232,6 +247,8 @@ const serverNameError = ref('')
 const alreadyRegistered = ref(false)
 const phase = ref('form') // form | done
 const doneName = ref('')
+// 瀏覽器不支援時不會跳出視窗，引導句沒有意義；同一把重複登錄時改看換一把的說明
+const showKeyHint = computed(() => isWebAuthnSupported() && !alreadyRegistered.value)
 let generation = 0
 
 const nameError = computed(() => {
