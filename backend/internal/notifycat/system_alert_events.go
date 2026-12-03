@@ -35,6 +35,7 @@ const (
 	EventSystemAlertUnmanagedPrivilegedAccount   Event = "unmanaged_privileged_account"
 	EventSystemAlertPrivilegedAPITokenCreated    Event = "privileged_api_token_created"
 	EventSystemAlertAPITokenCredentialAttached   Event = "api_token_credential_attached"
+	EventSystemAlertPasskeyOnlyAdmin             Event = "passkey_only_admin"
 )
 
 func systemAlertEventSpecs() map[Event]EventSpec {
@@ -232,6 +233,14 @@ func systemAlertEventSpecs() map[Event]EventSpec {
 			{Name: "asset_count", Kind: KindInt},
 			{Name: "credential_count", Kind: KindInt},
 		}, VariantParam: "entry"},
+		// 由週期性檢查以系統主體產生：句子不帶操作者，actor 只給 webhook
+		EventSystemAlertPasskeyOnlyAdmin: {Params: []ParamSpec{
+			{Name: "actor", Kind: KindOpaque, Required: true, WireOnly: true},
+			{Name: "severity", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeverity, WireOnly: true},
+			{Name: "target_username", Kind: KindOpaque, Required: true},
+			{Name: "passkey_count", Kind: KindInt, Required: true},
+			{Name: "path", Kind: KindOpaque},
+		}},
 	}
 }
 

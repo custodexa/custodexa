@@ -43,6 +43,11 @@
     },
     {
       "method": "DELETE",
+      "path": "/api/v1/auth/passkeys/:id",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyDelete-fm"
+    },
+    {
+      "method": "DELETE",
       "path": "/api/v1/authorizations/:id",
       "handler": "github.com/custodexa/backend/internal/api.(*AuthorizationHandler).Delete-fm"
     },
@@ -455,6 +460,11 @@
       "method": "GET",
       "path": "/api/v1/auth/oidc/callback",
       "handler": "github.com/custodexa/backend/internal/api.(*OIDCHandler).Callback-fm"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/passkeys",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyList-fm"
     },
     {
       "method": "GET",
@@ -1022,6 +1032,11 @@
       "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).UpdateMe-fm"
     },
     {
+      "method": "PATCH",
+      "path": "/api/v1/auth/passkeys/:id",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyRename-fm"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/access-requests",
       "handler": "github.com/custodexa/backend/internal/api.(*AccessRequestHandler).Create-fm"
@@ -1218,8 +1233,28 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/auth/mfa/enroll/passkey/finish",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAEnrollPasskeyFinish-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/mfa/enroll/passkey/options",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAEnrollPasskeyOptions-fm"
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/auth/mfa/enroll/setup",
       "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAEnrollSetup-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/mfa/passkey/options",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAPasskeyOptions-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/mfa/passkey/verify",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAPasskeyVerify-fm"
     },
     {
       "method": "POST",
@@ -1235,6 +1270,21 @@
       "method": "POST",
       "path": "/api/v1/auth/oidc/exchange",
       "handler": "github.com/custodexa/backend/internal/api.(*OIDCHandler).Exchange-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/passkeys/confirm/options",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyConfirmOptions-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/passkeys/register/finish",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyRegisterFinish-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/passkeys/register/options",
+      "handler": "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyRegisterOptions-fm"
     },
     {
       "method": "POST",
@@ -2024,6 +2074,23 @@
         "github.com/custodexa/backend/internal/api.(*HostKeyHandler).RegisterRoutes.EnforceRegistry.func3",
         "github.com/custodexa/backend/internal/api.RequireHostKeyResetSuperAdmin",
         "github.com/custodexa/backend/internal/api.(*HostKeyHandler).Reset-fm"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/auth/passkeys/:id",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyDelete-fm"
       ]
     },
     {
@@ -3677,6 +3744,23 @@
         "main.AgentRouteAllowlist",
         "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
         "github.com/custodexa/backend/internal/api.(*OIDCHandler).Callback-fm"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/passkeys",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyList-fm"
       ]
     },
     {
@@ -5809,6 +5893,23 @@
       ]
     },
     {
+      "method": "PATCH",
+      "path": "/api/v1/auth/passkeys/:id",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyRename-fm"
+      ]
+    },
+    {
       "method": "POST",
       "path": "/api/v1/access-requests",
       "chain": [
@@ -6642,6 +6743,36 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/auth/mfa/enroll/passkey/finish",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAEnrollPasskeyFinish-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/mfa/enroll/passkey/options",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAEnrollPasskeyOptions-fm"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/auth/mfa/enroll/setup",
       "chain": [
         "github.com/gin-gonic/gin.LoggerWithConfig.func1",
@@ -6660,6 +6791,36 @@
         "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
         "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
         "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAEnrollSetup-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/mfa/passkey/options",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAPasskeyOptions-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/mfa/passkey/verify",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).MFAPasskeyVerify-fm"
       ]
     },
     {
@@ -6721,6 +6882,57 @@
         "main.AgentRouteAllowlist",
         "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
         "github.com/custodexa/backend/internal/api.(*OIDCHandler).Exchange-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/passkeys/confirm/options",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyConfirmOptions-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/passkeys/register/finish",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyRegisterFinish-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/passkeys/register/options",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.RejectAgentTokenOnHumanPaths.func1",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*AuthHandler).PasskeyRegisterOptions-fm"
       ]
     },
     {

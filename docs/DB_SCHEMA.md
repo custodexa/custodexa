@@ -1,6 +1,8 @@
 # Custodexa - 資料庫規格文件
 
-> **最後更新**：2026-11-21（`20261121_targeted_notification`：`notification_channels` 加 `direct_message_enabled`（對個人派送，至多一列為真、只限 `slack_app`）與 `dm_issue_notified_at`；`system_alert_outbox` 加 `audience`（`channel`／`user`）與 `recipient_user_id`（不設外鍵）兩條約束、`end_reason` 值域加 `request_resolved`、`recipient_ineligible`、`direct_message_disabled`、`no_email`、`email_ambiguous`、`recipient_not_found`，新增同一內容對同一人至多一筆的部分唯一索引，到期索引含 `audience`（見第 11、69 節）。無資料步驟、不提供 Down。migration 共六十四條（baseline 加六十三條增量），表數不變）
+> **最後更新**：2026-12-01（`20261201_passkey_admin_alert_mark`：`users` 加 `passkey_admin_alerted_at`（可空），「只有 passkey 的管理者」系統告警的去重標記：發出告警時寫入、週期性檢查看到帳號已離開該狀態時清空。純加法，無資料步驟；Down 刪欄（有損，只供 parity 守衛與開發環境）。migration 共六十六條（baseline 加六十五條增量）、應用資料表 96 張、全庫 99 張表）
+> 前次更新：2026-12-01（`20261201_webauthn`：新表 `webauthn_credentials`（帳號登錄的 passkey，一個帳號多列，見第 83 節）與 `webauthn_challenges`（passkey 儀式的短效挑戰值，見第 84 節），兩表外鍵指向 `users` 且隨帳號刪除；挑戰值用途一條 CHECK。純新增，不動 `users`，無資料步驟；不提供 Down，發行清單不宣告可直接降回前一版。migration 共六十五條（baseline 加六十四條增量）、應用資料表 96 張、全庫 99 張表）
+> 前次更新：2026-11-21（`20261121_targeted_notification`：`notification_channels` 加 `direct_message_enabled`（對個人派送，至多一列為真、只限 `slack_app`）與 `dm_issue_notified_at`；`system_alert_outbox` 加 `audience`（`channel`／`user`）與 `recipient_user_id`（不設外鍵）兩條約束、`end_reason` 值域加 `request_resolved`、`recipient_ineligible`、`direct_message_disabled`、`no_email`、`email_ambiguous`、`recipient_not_found`，新增同一內容對同一人至多一筆的部分唯一索引，到期索引含 `audience`（見第 11、69 節）。無資料步驟、不提供 Down。migration 共六十四條（baseline 加六十三條增量），表數不變）
 > 前次更新：2026-11-21（通知投遞層三條增量：`20261120_notification_delivery_layer` 新表 `notification_messages`（指令告警與系統事件的通知內容，見第 82 節）；`system_alert_outbox` 成為所有通知類別共用的待投遞紀錄，加 `category`、`message_id`、`severity`（以告警列回填）、`dest_target`、`end_reason`、`throttled_since`、`dest_version`，`alert_id` 改為可空，新增帶快照與不帶快照兩條約束，`state` 值域加 `canceled`，`dest_type` 加 `slack_app` 與空字串、`dest_language` 加空字串，到期索引改為依目的地排序（見第 69 節）；`notification_channels` 型別加 `slack_app`，加 `target`、`destination_changed_at`、`destination_version`、`abandon_notified_at`（見第 11 節）。不提供 Down。`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at` 各為 `system_alert_outbox` 加一個可空欄，無資料步驟，Down 刪欄（有損，只供 parity 守衛與開發環境）。migration 共六十三條（baseline 加六十二條增量）、應用資料表 94 張、全庫 97 張表）
 > 前次更新：2026-11-18（`credential_secret_versions.public_key` 的語義改寫：由「系統推送的新公鑰行」擴為「這一版私鑰對應的公鑰」，寫入私鑰的每條路徑都填入、只改密碼時隨私鑰沿用，對外的公鑰指紋由此欄計算，見第 49 節。無 migration、無 schema 變更、不回填既有列）
 > 前次更新：2026-11-18（`20261118_api_token_role_level`：`api_token_roles` 加 `level character varying(16) DEFAULT 'read_write' NOT NULL`（個人 API token 每個授權角色的層級，`read` 或 `read_write`，見第 81 節）；`api_tokens` 加 `levels_recorded boolean DEFAULT false NOT NULL`（本版起建立的 token 寫為 true，供呈現「升級前建立」，見第 80 節）。純加法、無資料步驟：既有列由預設值取得 `read_write` 與 false，升級前建立的 token 行為不變。Down 刪欄（有損，只供 parity 守衛與開發環境）。同步更正正文的 migration 總數：共六十條（baseline 加五十九條增量）；表數不變）
@@ -97,6 +99,8 @@
 | AgentToken | `agent_tokens` | 增量 `20260921_identity_agent_principal`；token_hash 唯一索引＋增量 `20261017_permission_state_attestation` 加 `restore_generation` 欄 | agent 憑證雜湊、失效狀態與簽發時的還原世代 |
 | APIToken | `api_tokens` | 增量 `20261113_api_tokens`；`token_hash` 唯一索引、`(user_id, revoked_at)` 索引，外鍵指向 `users` | 人類帳號為自己建立的管理 API 憑證；只存明文摘要（見第 80 節） |
 | APITokenRole | `api_token_roles` | 增量 `20261113_api_tokens`，複合主鍵，token 刪除時 cascade | 建立時授權的角色集合（見第 81 節） |
+| WebAuthnCredential | `webauthn_credentials` | 增量 `20261201_webauthn`；`credential_id` 唯一索引、`user_id` 索引，外鍵指向 `users`（隨帳號刪除） | 帳號登錄的 passkey（見第 83 節） |
+| WebAuthnChallenge | `webauthn_challenges` | 增量 `20261201_webauthn`；`challenge_hash` 唯一索引、`(user_id, flow_binding, purpose)` 唯一索引、`expires_at` 索引，用途 CHECK | passkey 儀式的短效挑戰值（見第 84 節） |
 | AgentToolCall | `agent_tool_calls` | 增量 `20260921_agent_audit_ledger`，UNIQUE user_id/seq 與五項 CHECK | 兩階段呼叫帳本、列級 HMAC 與 v3 聚合 |
 | AgentTaskReport | `agent_task_reports` | 同上，UNIQUE request/version | 不可變報告版本 |
 | AgentProbeEvent | `agent_probe_events` | 同上，class CHECK | 三分類範圍外引用 |
@@ -186,8 +190,8 @@
 | UserGroupMappingRuleSupport | `user_group_mapping_rule_supports` | 增量 `20260930_identity_group_mappings` | 使用者群組逐規則支持 |
 | SchemaMigration | `schema_migrations` | **`RunMigrations` 的 bootstrap DDL**（見下） | migration 版本追蹤（框架內部） |
 
-應用資料表共 **94 張**（46 張 baseline 建的表，扣掉關聯表 `user_roles`／`user_group_members`＝44，
-再加 **50 張由 baseline 之後的增量 migration 建的表**，依各增量檔的 `CREATE TABLE` 計：`audit_export_jobs`、`offsite_profiles`、
+應用資料表共 **96 張**（46 張 baseline 建的表，扣掉關聯表 `user_roles`／`user_group_members`＝44，
+再加 **52 張由 baseline 之後的增量 migration 建的表**，依各增量檔的 `CREATE TABLE` 計：`audit_export_jobs`、`offsite_profiles`、
 `offsite_objects`、`user_source_ips`、`rotation_report_schedules`、`change_secret_batches`，
 憑證庫四表 `credentials`／`credential_secret_versions`／`credential_rotations`／`credential_rotation_members`，
 `credential_job_authorizations`，`credential_impact_confirmations`，
@@ -198,12 +202,12 @@ agent 稽核四表 `agent_tool_calls`／`agent_task_reports`／`agent_probe_even
 權限模型三表 `user_group_roles`／`role_binding_nodes`／`authz_state`，
 `permission_state_events`、`role_permissions`，`security_policy_history`、`security_policy_floor_raises`，
 系統安全告警三表 `system_alert_outbox`／`system_alert_details`／`system_alert_severity_overrides`，
-`user_channel_observations`，`asset_host_key_mismatches`，`credential_host_identity_confirmations`，`user_release_guidance`，主機帳號盤點兩表 `host_account_scans`／`host_account_findings`，堡壘機專用帳號測試登入結果 `executor_login_checks`，鍵盤紀錄中繼資料 `keystroke_records`，個人 API 憑證兩表 `api_tokens`／`api_token_roles`，與通知內容 `notification_messages`）；
-連同兩張關聯表與 `schema_migrations`，全新安裝的資料庫共 **97 張**表
+`user_channel_observations`，`asset_host_key_mismatches`，`credential_host_identity_confirmations`，`user_release_guidance`，主機帳號盤點兩表 `host_account_scans`／`host_account_findings`，堡壘機專用帳號測試登入結果 `executor_login_checks`，鍵盤紀錄中繼資料 `keystroke_records`，個人 API 憑證兩表 `api_tokens`／`api_token_roles`，通知內容 `notification_messages`，與 passkey 兩表 `webauthn_credentials`／`webauthn_challenges`）；
+連同兩張關聯表與 `schema_migrations`，全新安裝的資料庫共 **99 張**表
 （守衛基準見 `baseline_pg_test.go` 的 `TestBaselineOnEmptySchemaPostgres`）。
 baseline 的 DDL 總數為 **188 條**（46 建表 ＋ 26 外鍵 ＋ 116 索引），
 另有 **162 條索引**（116 條顯式 `CREATE INDEX` ＋ 46 條主鍵）與 **13 條 CHECK**——**上述三個數字皆只計 baseline，
-不含六十三條增量 migration**。各條增量各自新增的表、索引、欄位與 CHECK 逐條見「Migration 版本一覽」，
+不含六十五條增量 migration**。各條增量各自新增的表、索引、欄位與 CHECK 逐條見「Migration 版本一覽」，
 全新安裝的最終形狀以守衛基準為準。
 
 **`schema_migrations` 是唯一不由 baseline 建立的表**，也是產品程式碼中唯一的 `IF NOT EXISTS`：
@@ -214,7 +218,7 @@ DDL 見 `backend/internal/database/migrations.go` 的 `schemaMigrationsBootstrap
 **開機不跑 `AutoMigrate`**。啟動順序
 （`backend/cmd/server/stage1.go`）：`InitDatabase()` → `RunMigrations()` → `SeedDatabase()`。
 `RunMigrations` 只做四件事：建 `schema_migrations` → 讀已套用集合 → **fail-close 判定**（見下）
-→ 套用未執行的 migration（現況共六十四條：baseline 加六十三條增量，清單見「Migration 版本一覽」）。
+→ 套用未執行的 migration（現況共六十六條：baseline 加六十五條增量，清單見「Migration 版本一覽」）。
 
 守衛：
 - `backend/cmd/server/schema_source_guard_test.go` 的 `TestNoAutoMigrateInProductionCode`
@@ -314,6 +318,7 @@ erDiagram
         int credential_epoch
         string totp_secret_enc
         bool totp_enabled
+        time passkey_admin_alerted_at
         uint64 totp_last_step
         int failed_login_attempts
         time locked_until
@@ -783,6 +788,7 @@ erDiagram
 | `GroupSnapshotChannel` | string | `size:64` | `group_snapshot_channel,omitempty` | 群組觀測快照：最近一次成功讀到群組的登入途徑，形如 `directory:1`／`provider:3`。由增量 `20260908_group_role_mapping` 加欄 |
 | `GroupSnapshotGroups` | string | `type:text` | `group_snapshot_groups,omitempty` | 群組觀測快照：當次觀測到的群組原始值（JSON 陣列，**不做任何正規化**；空集合存 `[]`）。同 migration |
 | `GroupSnapshotAt` | *time.Time | - | `group_snapshot_at,omitempty` | 群組觀測快照：觀測時間。同 migration |
+| `PasskeyAdminAlertedAt` | *time.Time | - | `-`（不出現在回應） | 「只有 passkey 的管理者」系統告警的去重標記（`passkey_admin_alerted_at`，可空）：帳號處於「有效權限含帳號管理、有 passkey、未啟用驗證器 App」而週期性檢查發出告警時，與告警同一筆交易寫入（條件式更新只對空值成立，同一次進入只發一則）；檢查看到帳號已離開該狀態時清空，之後再次進入會再發。只由該檢查以單欄更新寫入。由增量 `20261201_passkey_admin_alert_mark` 加欄 |
 
 **群組觀測快照三欄的紀律**：三欄**只供診斷**（回答「上一次登入時，這個來源說這個人在哪些群組」），
 **不作為任何授權判定的依據**——授權讀的是角色指派關聯表與映射事實表。寫入點單一
@@ -2710,7 +2716,7 @@ CHECK 釘在同檔的 `baselineCheckConstraints`
 
 ## Migration 版本一覽
 
-**現行 migration 共六十四條**：baseline 一條，其後的增量六十三條
+**現行 migration 共六十六條**：baseline 一條，其後的增量六十五條
 （`backend/internal/database/migrations.go` 的 `migrations` 陣列，依序執行）：
 
 | 版本 | 內容 | Down |
@@ -2779,10 +2785,12 @@ CHECK 釘在同檔的 `baselineCheckConstraints`
 | `20261121_notification_delivery_last_failed` | `system_alert_outbox` 加 `last_failed_at timestamp with time zone`（可空；最近一次登記失敗的時刻），共 **1 條 DDL**，無資料步驟，升級前的列為空 | `rollbackNotificationDeliveryLastFailed`：刪欄。有損（失去失敗時刻），只供 parity 守衛與開發環境 |
 | `20261121_notification_delivery_ended_at` | `system_alert_outbox` 加 `ended_at timestamp with time zone`（可空；轉為放棄或已取消的時刻，供近 24 小時與近 7 天的放棄筆數），共 **1 條 DDL**，無資料步驟，升級前已是終態的列為空、不計入上述統計 | `rollbackNotificationDeliveryEndedAt`：刪欄。有損，只供 parity 守衛與開發環境 |
 | `20261121_targeted_notification` | 定向通知：`notification_channels` 加 `direct_message_enabled boolean DEFAULT false NOT NULL` 與可空的 `dm_issue_notified_at`，CHECK `notification_channels_direct_message_type_check`（`NOT direct_message_enabled OR type = 'slack_app'`），部分唯一索引 `idx_notification_channels_direct_message`（`((1)) WHERE direct_message_enabled`，至多一個通道開啟）；`system_alert_outbox` 加 `audience character varying(16) DEFAULT 'channel' NOT NULL` 與可空的 `recipient_user_id`（不設外鍵），CHECK `system_alert_outbox_audience_check`（`channel`／`user`）與 `system_alert_outbox_recipient_ref`，重建 `end_reason` CHECK 加六個值，部分唯一索引 `idx_system_alert_outbox_message_recipient`（`(message_id, recipient_user_id) WHERE audience = 'user'`），到期部分索引改為 `(source_channel_id, dest_version, audience, next_attempt_at)`（第 11、69 節）。共 **13 條 DDL**，無資料步驟；既有通道為 false、既有紀錄 `audience = 'channel'` 且收件人為空 | `rollbackTargetedNotification`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
+| `20261201_webauthn` | passkey：建 `webauthn_credentials`（第 83 節，主鍵、`fk_webauthn_credentials_user`（ON DELETE CASCADE）、唯一索引 `idx_webauthn_credentials_credential_id`、一般索引 `idx_webauthn_credentials_user_id`）與 `webauthn_challenges`（第 84 節，主鍵、CHECK `webauthn_challenges_purpose_check`、`fk_webauthn_challenges_user`（ON DELETE CASCADE）、`fk_webauthn_challenges_target`（指向 `webauthn_credentials`，ON DELETE CASCADE）、唯一索引 `idx_webauthn_challenges_challenge_hash` 與 `idx_webauthn_challenges_flow`、一般索引 `idx_webauthn_challenges_expires_at`），共 **7 條 DDL**（2 建表＋5 索引）。純新增、不動 `users`、無資料步驟：沒有 passkey 的帳號，是否需要登入第二步的判定與升級前相同 | `rollbackWebAuthn`：**一律回拒絕錯誤**；回退只走還原升級前備份。舊版不認得 passkey，直接降版會讓只綁 passkey 的帳號失去第二因子，發行清單不宣告可直接降回前一版 |
+| `20261201_passkey_admin_alert_mark` | `users` 加 `passkey_admin_alerted_at timestamp with time zone`（可空；「只有 passkey 的管理者」系統告警的去重標記），共 **1 條 DDL**，無資料步驟，升級前的列為空：升級後第一次檢查對處於該狀態的帳號各發一則 | `rollbackPasskeyAdminAlertMark`：刪欄。有損（失去「已發過」的標記，之後的檢查會對仍處於該狀態的帳號再發一則），只供 parity 守衛與開發環境 |
 
 執行序仍由 `migrations` 陣列的順序決定；日後新增增量 migration 時照舊。
 
-> **升級注意**：baseline 之後的六十三條增量於既有部署升級時自動套用（段 1，無 codec 依賴），
+> **升級注意**：baseline 之後的六十五條增量於既有部署升級時自動套用（段 1，無 codec 依賴），
 > 依 `migrations` 陣列的順序在同一次啟動內跑完。依各條 Up 對既有資料列做了什麼，分三類：
 >
 > - **讀寫存量資料列，耗時隨對應表的列數成長（13 條）**：`20261120_notification_delivery_layer`（以 `UPDATE … FROM command_alerts` 回填 `system_alert_outbox` 既有列的分級，另在該表加欄、加約束、建索引並建一張新表；系統安全告警的投遞隨告警記錄保存，耗時隨該表的列數成長）、
@@ -2793,18 +2801,18 @@ CHECK 釘在同檔的 `baselineCheckConstraints`
 >   `asset_authorizations` 與 `access_request_approvals`）、`20260930_identity_group_mappings`（既有角色規則與映射事實建立字典及逐規則支持，既有群組成員標為手動）、`20261012_daily_review_signoff`（回填既有 `daily_review_logs` 列，並逐列讀取政策變更的 `audit_logs` 列重建每日審閱的啟用歷史）、`20261019_asset_host_key_address`（逐列回填 `asset_host_keys` 的撥號位址，讀 `assets`；另在該表建 `(host, port)` 索引）、`20261020_mapping_observation_times`（以 `INSERT … SELECT` 自 `users` 的群組快照與兩張映射支持表回填 `user_channel_observations`）、`20261022_credential_job_authorization`（對每個已啟用且有排程的計畫查詢 `audit_logs` 指認發起者，寫入授權列或標記暫停；耗時隨這類計畫的數量與 `audit_logs` 的存量成長）、`20261024_system_alert_delivery_key`（對 `system_alert_outbox` 的既有列各回填一個隨機投遞識別，再建唯一索引；升級時該表通常為空）、`20261027_credential_host_identity`（對 `credential_rotation_members` 的 legacy 成員做兩段條件式 `UPDATE`，相關子查詢讀 `change_secret_candidates`、`change_secret_records`、`credential_rotations`；耗時隨成員與改密紀錄的列數成長，另有 21 條 DDL 在三張既有表加欄、建一張新表）、`20261029_credential_ownership`（對 `owner_kind` 為 NULL 的 `credentials` 列做兩段條件式 `UPDATE` 回填歸屬，回填前後各算一次報告，其中一欄以相關子查詢讀 `asset_accounts`；耗時隨憑證與帳號的列數成長，另有 5 條 DDL 在 `credentials` 加兩欄與一個複合索引、建一張新表與其唯一索引）。
 > - **只寫固定少量的列，不隨存量成長（5 條）**：`20260921_alert_rule_direction`（種入 2 條輸出規則）、
 >   `20260921_agent_subject_rules`（種入 2 條 agent 規則）、`20260923_agent_lateral_rule_pattern`（以唯一的規則名稱改寫至多 1 列）、`20261016_authz_permission_model`（標記至多 4 個內建角色列、補建缺列的內建角色、寫 `authz_state` 一列；遷移報告需計數 `user_roles`、`roles` 與 `users`，該段耗時隨這三表的列數成長，其餘為 DDL）、`20261017_role_definitions`（補建 2 個鎖定範本；前後摘要需讀 `roles`、`user_roles`、`user_group_roles`，該段耗時隨這三表的列數成長）。
-> - **只有 DDL，Up 不含讀寫資料列的 DML 語句（33 條）**。`20261025_host_key_mismatch`（新表＋唯一索引）、`20261026_security_policy_floor_raises`（新表）與 `20261028_user_release_guidance`（新表，含指向 `users` 的外鍵）屬此類。其中 13 條在既有表上建索引或加 CHECK／外鍵：
+> - **只有 DDL，Up 不含讀寫資料列的 DML 語句（35 條）**。`20261025_host_key_mismatch`（新表＋唯一索引）、`20261026_security_policy_floor_raises`（新表）與 `20261028_user_release_guidance`（新表，含指向 `users` 的外鍵）與 `20261201_webauthn`（兩張新表，含指向 `users` 的外鍵）屬此類。其中 13 條在既有表上建索引或加 CHECK／外鍵：
 >   `20260825_evidence_offsite`（`sessions`）、`20260826_db_query_console`（`session_commands`）、
 >   `20260903_rotation_evidence_report`（`asset_accounts`、`audit_export_jobs`）、`20260905_account_batch_rotation`（`change_secret_records`）、
 >   `20260921_identity_agent_principal`（`users`、`sessions`）、`20260921_principal_integrity`（`audit_failure_events`）、
 >   `20260921_agent_audit_ledger`（`sessions`、`alert_rules`）、`20260921_agent_breaker_alert` 與 `20260924_sensitive_reveal_alert`
 >   （`command_alerts`）、`20260929_notification_channel_min_severity`（`notification_channels`，另加一個帶常數預設的欄）、`20261018_system_security_alerts`（重建 `command_alerts` 兩條 CHECK，另建三張新表）、`20261018_checkpoint_v4_attestation`（`audit_checkpoints` 建一條部分索引，另加欄、卸欄，`audit_checkpoint_trims` 加三欄）、`20261121_targeted_notification`（`notification_channels`、`system_alert_outbox` 加 CHECK 與部分索引，另加帶常數預設或可空的欄）。依 PostgreSQL 的一般行為，這類語句需掃描該表的既有列，耗時可能隨其列數增加，但不改寫資料列。
->   另外 17 條只建新表、加帶常數預設或可空的欄、放寬欄位型別，或卸欄與卸索引：
+>   另外 18 條只建新表、加帶常數預設或可空的欄、放寬欄位型別，或卸欄與卸索引：
 >   `20260824_audit_export_jobs`、`20260903_security_policies_value_text`、`20260904_windows_local_account_rotation`、
 >   `20260906_credential_library_contract`、`20260908_role_state_checkpoint`、`20260908_group_role_mapping`、
 >   `20260909_policy_groups`、`20260913_kek_topology`、`20260921_agent_audit_actions`、`20260921_agent_visibility_exposures`、
 >   `20260922_agent_session_token_name`、`20260924_agent_tool_call_args_retained`、`20261017_permission_state_attestation`、
->   `20261017_permission_state_event_integrity`、`20261023_credential_recovery_alert`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at`。依 PostgreSQL 的一般行為，
+>   `20261017_permission_state_event_integrity`、`20261023_credential_recovery_alert`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at`、`20261201_passkey_admin_alert_mark`。依 PostgreSQL 的一般行為，
 >   這些語句通常不需掃描或重寫既有列，耗時通常與存量無關。
 >
 > 升級程序見 `docs/ops/upgrade-sop.md`。
@@ -4443,6 +4451,49 @@ pending → uploading → uploaded → local_purged
 | `created_at` | timestamptz NOT NULL；索引 `idx_notification_messages_state_created`（`state, created_at`） | 建立時間 |
 
 **清除**：每日保留清理刪除 `state` 為 `dispatched` 或 `failed`、建立超過 30 天、且已沒有 `pending`／`retrying` 待投遞紀錄的內容列，連同其待投遞紀錄（同一交易）。30 天是程式常數，不是政策鍵。指令告警的內容列另隨告警列連帶刪除（外鍵）。
+
+### 83. webauthn_credentials（passkey）
+
+**表名**: `webauthn_credentials`；**檔案**: `backend/internal/model/webauthn.go`（`model.WebAuthnCredential`）。**建表方式**: 增量 migration `20261201_webauthn`。表所有權歸身分模組（identity）。
+
+帳號登錄的一把 passkey（登入第二步的第二因子），一個帳號多列。「帳號有第二因子」定義為 `users.totp_enabled` 為真，或本表至少有一列（不論登錄當下的網域是否與目前相同），由單一函式即時判定，`users` 不存彙總欄位。公鑰不是機密，明文保存，不依賴資料金鑰。
+
+| 欄位 | 型別／約束 | 說明 |
+|---|---|---|
+| `id` | bigserial PRIMARY KEY | 主鍵 |
+| `user_id` | bigint NOT NULL，索引 `idx_webauthn_credentials_user_id` | 所屬帳號；外鍵 `fk_webauthn_credentials_user` → `users(id)`，`ON DELETE CASCADE` |
+| `name` | varchar(64) NOT NULL | 名稱；去掉頭尾空白後 1 到 64 個字元，同一帳號內不分大小寫不重複（由登錄流程判定，不以索引表達） |
+| `credential_id` | bytea NOT NULL，唯一索引 `idx_webauthn_credentials_credential_id` | 驗證器回傳的憑證識別碼 |
+| `public_key` | bytea NOT NULL | 憑證公鑰（COSE 編碼） |
+| `sign_count` | bigint NOT NULL DEFAULT 0 | 簽章計數器；只在新值較大時寫入 |
+| `rp_id` | varchar(253) NOT NULL | 登錄當下的網域。與目前網域不同的列不出現在驗證選項，清單標示目前無法使用 |
+| `transports` | varchar(255) NOT NULL DEFAULT `''` | 驗證器宣告的傳輸方式，逗號分隔 |
+| `aaguid` | bytea NULL | 裝置類別識別碼 |
+| `backup_eligible`、`backup_state` | boolean NOT NULL DEFAULT false | 備份資格與備份狀態旗標 |
+| `user_verified` | boolean NOT NULL DEFAULT false | 最近一次是否做了使用者驗證 |
+| `created_at` | timestamptz NOT NULL | 加入時間 |
+| `last_used_at` | timestamptz NULL | 最後使用時間 |
+
+### 84. webauthn_challenges（passkey 挑戰值）
+
+**表名**: `webauthn_challenges`；**檔案**: `backend/internal/model/webauthn.go`（`model.WebAuthnChallenge`）。**建表方式**: 增量 migration `20261201_webauthn`。表所有權歸身分模組（identity）。
+
+passkey 登錄、驗證與確認的伺服器端挑戰值。存活 5 分鐘，只能取用一次：取用以「找到該列並比對帳號、用途、流程綁定與到期時間，全部相符才以同一組條件刪除且影響列數為 1」為準，比對不符不刪任何列。同一帳號、同一枚發起憑證、同一用途至多一列（新的取代舊的）；每個帳號未用完的挑戰值有總數上限，超過時淘汰最舊的。服務每次啟動時清空本表，升級前或還原自備份的挑戰值不能在之後使用；管理者停用多因素驗證時一併刪除該帳號的列。
+
+| 欄位 | 型別／約束 | 說明 |
+|---|---|---|
+| `id` | bigserial PRIMARY KEY | 主鍵 |
+| `challenge_hash` | varchar(64) NOT NULL，唯一索引 `idx_webauthn_challenges_challenge_hash` | 挑戰值的 SHA-256；原文不入庫 |
+| `user_id` | bigint NOT NULL | 所屬帳號；外鍵 `fk_webauthn_challenges_user` → `users(id)`，`ON DELETE CASCADE` |
+| `flow_binding` | varchar(64) NOT NULL | 發起請求所持憑證的 SHA-256；取用時須出示同一枚憑證 |
+| `purpose` | varchar(32) NOT NULL，CHECK `webauthn_challenges_purpose_check`（`login`／`register`／`enroll_register`／`confirm_register`／`confirm_totp`／`confirm_delete`） | 用途；`(user_id, flow_binding, purpose)` 唯一索引 `idx_webauthn_challenges_flow` |
+| `target_credential_id` | bigint NULL | 只用於刪除前的確認：被保護的那一把；外鍵 `fk_webauthn_challenges_target` → `webauthn_credentials(id)`，`ON DELETE CASCADE` |
+| `session_data` | text NOT NULL | 驗證狀態（JSON），保存時不含挑戰值原文；自助登錄另記 `x_confirmed`（發出時帳號已有第二因子並經過確認），未經確認發出者在完成時若帳號已有第二因子即拒絕 |
+| `rp_id` | varchar(253) NOT NULL | 發出當下的網域 |
+| `expires_at` | timestamptz NOT NULL，索引 `idx_webauthn_challenges_expires_at` | 到期時刻；取用時另行檢查，不依賴清除的時點 |
+| `created_at` | timestamptz NOT NULL | 發出時刻 |
+
+清除：服務每次啟動時清空整張表；每 10 分鐘的定期工作刪除已過期的列（與外部單一登入的流程狀態、交棒憑證同一個工作）；管理端停用多因素驗證時同一筆交易刪除該帳號全部列。
 
 ---
 

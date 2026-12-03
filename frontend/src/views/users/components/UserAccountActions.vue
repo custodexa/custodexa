@@ -173,6 +173,7 @@ import { t } from '@/i18n'
 import { confirmDestructive } from '@/utils/confirm'
 import { hasRole } from '@/composables/useRoles'
 import { accountActionStates } from '../accountActionStates'
+import { disableMFADescText } from '../accountActionCopy'
 import {
   handleStatusChange,
   unlockAccount,
@@ -225,6 +226,7 @@ const opDesc = (key) => {
     const n = Array.isArray(props.row.auth_provider_names) ? props.row.auth_provider_names.length : 0
     return t('userDetail.accountOps.unbind_identity.desc', { n })
   }
+  if (key === 'disable_mfa') return disableMFADescText(props.row, t)
   return t(`userDetail.accountOps.${key}.desc`)
 }
 

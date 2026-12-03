@@ -271,6 +271,10 @@ var schemaParityModels = []interface{}{
 	&model.NotificationChannel{},
 	&model.NotificationDelivery{},
 	&model.NotificationMessage{},
+	// passkey 兩張表。由增量 migration 20261201_webauthn 建表，走 schemaDDLStatements()
+	// 受兩層 parity 守衛；外鍵與挑戰值用途的值域約束只在 DDL
+	&model.WebAuthnCredential{},
+	&model.WebAuthnChallenge{},
 }
 
 // SchemaParityModels 回傳 schemaParityModels 的副本。

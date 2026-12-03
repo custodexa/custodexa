@@ -51,7 +51,7 @@ func revMatrixDB(t *testing.T) *gorm.DB {
 	sqlDB.SetMaxOpenConns(1)
 	if err := db.AutoMigrate(&model.APIToken{}, &model.APITokenRole{}, &model.User{}, &model.Role{}, &model.UserGroup{},
 		&model.ApproverScope{}, &model.SecurityPolicy{}, &model.PasswordHistory{},
-		&model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{},
+		&model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{},
 		&model.OIDCFlowState{}, &model.OIDCLoginTicket{}, &model.Session{},
 		&model.GroupUserGroupMapping{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
 		&model.GroupRoleMapping{}, &model.UserRoleMapping{},

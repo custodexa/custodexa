@@ -40,8 +40,14 @@ export function verifyMFA(data) {
     url: '/auth/mfa/verify',
     method: 'post',
     data,
+    // 第二步逾時（待驗證憑證過期）由登入頁就地換成「這次登入已超過 5 分鐘」，不另跳全域提示
+    skipErrorToast: skipPendingExpiredToast,
   })
 }
+
+/** 待驗證憑證過期的錯誤不跳全域提示（呼叫端就地顯示） */
+export const skipPendingExpiredToast = (error) =>
+  error?.response?.data?.code === 'AUTH_MFA_PENDING_TOKEN_INVALID'
 
 /**
  * 產生 MFA 設定資訊（secret 與 otpauth URL）

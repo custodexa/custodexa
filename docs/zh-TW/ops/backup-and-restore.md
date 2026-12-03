@@ -791,6 +791,7 @@ KEK_KMS_PROVIDER=aws
 - 新主機逐項詢問，並顯示備份的值與這台的建議值：直接按 Enter 用建議值，輸入 `-` 沿用備份的值。沒有終端機時以 `--data-path`、`--tls-domain`、`--tls-ip-san`、`--public-base-url` 指定，沒給的用建議值。由自有入口終結 TLS 的部署（備份裡沒有 `tls/`）不問 `TLS_DOMAIN` 與 `TLS_IP_SAN`。
 - 自簽憑證且名稱或位址改變時，沿用還原回來的憑證機構，啟動時替新的值簽發伺服器憑證；原本的伺服器憑證移到 `tls/` 裡的另一處保留。已信任該憑證機構的用戶端照樣信任。自行提供的憑證不會被更動：它不涵蓋新的名稱或位址時，預覽與完成畫面會警告。
 - `PUBLIC_BASE_URL` 改變時，完成畫面會提醒到外部登入（OIDC）的身分提供者更新回呼位址。
+- `PUBLIC_BASE_URL` 中的主機名稱改變時，在舊名稱下登錄的 passkey 不能再使用，見[還原後的 passkey](#還原後的-passkey)。`restore` 的畫面不會提到 passkey。
 - `TLS_NGINX_TEMPLATE` 指定的代理範本（備份裡有時）放回原路徑。新主機上原路徑不能用時（上層資料夾不存在、是符號連結，或位於 `releases/`、`current/` 之下），腳本會詢問另一個絕對路徑，或取用 `--nginx-template <路徑>`，並把 `.env` 改指向它。目的地已有內容不同的檔時，改名為 `<檔名>.before-restore-<STAMP>` 保留。
 
 **安全備份**（已安裝的主機）。開始覆蓋之前，腳本先把目前的資料備份成 `backups/custodexa-backup-<版本>-<STAMP>.tar`：資料庫、稽核檔、設定與憑證，不含錄影、不加密。為此會停止服務，且不會重新啟動，資料庫保持運作。接著腳本把這個檔讀回，以還原輸入的標準完整核對一次，通過才往下做。它也把還原前的 `state.json` 與 `.env` 複製到暫存目錄。
@@ -1046,6 +1047,19 @@ KEK 模式 B 的部署在步驟 6 之後仍處於已封存，須到 `/unseal` �
 所以要有人到 `/unseal` 核對畫面上的保管處，再重新提供憑證（§4.3）。
 在那之前業務路由一律回 503，那是預期行為，不是還原失敗。
 
+#### 還原後的 passkey
+
+Passkey 是資料庫裡的列（`webauthn_credentials`），所以每一份資料庫備份都包含它們，還原會把它們帶回備份時點的樣子；主機的磁碟上不保存任何與它們有關的東西。資料庫裡存的是每把 passkey 的公鑰，不是祕密。備份時點之後登錄的 passkey 在還原後消失，之後刪除的則會回來。
+
+- **備份裡進行中的 passkey 步驟**（`webauthn_challenges`）之後不能使用：後端每次啟動都會丟棄每一個未完成的登錄或登入步驟，丟棄不了時就不會啟動。
+- **`PUBLIC_BASE_URL` 的主機名稱相同**：passkey 和備份時點一樣能用。
+- **另一個主機名稱**（另一台主機，或新的網域）：每一把 passkey 仍留在擁有者的清單上，但無法使用，因為每一把都綁定它登錄時的主機名稱（[部署形態限制](./deployment-topology-limits.md#passkey-與對外位址)）。要讓人們回來：
+  1. 以有驗證器 App 的管理者帳號登入；這樣的帳號仍用驗證碼登入。能管理使用者的帳號，在有 passkey 時必須保留驗證器 App，例外是在登錄 passkey 之後才取得該權限的帳號（在使用者清單中標示為「管理者尚未綁定驗證器 App」）。
+  2. 找出唯一的第二因子是 passkey 的帳號：在 `GET /users` 中，`passkey_count` 大於零且 `totp_enabled` 為 false 的帳號。它們無法登入。
+  3. 在使用者管理中對每一個帳號使用**停用 MFA**（`POST /users/:id/mfa/disable`）。這會移除該帳號的驗證器 App 與每一把 passkey。對持有超級管理者角色的帳號，只有超級管理者能這麼做。
+  4. 這些人在下次登入時，若安全政策要求第二因子，就重新設定。同時有驗證器 App 的人用驗證碼登入，並可以在新位址登錄新的 passkey、刪除舊的。
+- **回到先前的主機名稱**，在該名稱下登錄的 passkey 又能使用，除非它們在這段期間被移除。
+
 ### 5.1 以管理腳本升級後，回到升級前的版本
 
 自 1.16.0 起，請先用 `rollback` 指令。它在停止任何服務之前，先判斷能不能直接回到升級前的版本：
@@ -1288,7 +1302,7 @@ echo "5.2: ${CX_52}"
 接著做第 5 節之前：
 
 - **主金鑰**：`kek.provider` 為 `env` 時，金鑰會在 §5 步驟 2 隨 `.env` 回來。為 `ui` 或 `kms` 時，備份檔裡沒有它：請備妥解封材料或保管處憑證。兩種情形下，第 6 節第 6 項都會拿還原後的主金鑰與 `kek.fingerprint` 比對，它與 `snapshot.txt` 的 `fp.kek` 是同一個值。
-- **另一台主機**：備份裡的 `.env` 描述的是做出備份的那台主機。§5 步驟 2 做完、往下做之前，把描述主機的四個值改成這台的：`DATA_PATH`（步驟 2 的說明）、`TLS_DOMAIN`、`TLS_IP_SAN` 與 `PUBLIC_BASE_URL`。清單的 `source.data_path`、`source.tls_domain`、`source.tls_ip_san`、`source.public_base_url` 保存來源主機的值，可以拿來比對。備份裡有代理範本時，§5 步驟 4 會把它放到 `TLS_NGINX_TEMPLATE` 指向的位置；那個路徑不適合這台時一併改掉（`source.tls_nginx_template` 是來源主機的值）。
+- **另一台主機**：備份裡的 `.env` 描述的是做出備份的那台主機。§5 步驟 2 做完、往下做之前，把描述主機的四個值改成這台的：`DATA_PATH`（步驟 2 的說明）、`TLS_DOMAIN`、`TLS_IP_SAN` 與 `PUBLIC_BASE_URL`。清單的 `source.data_path`、`source.tls_domain`、`source.tls_ip_san`、`source.public_base_url` 保存來源主機的值，可以拿來比對。備份裡有代理範本時，§5 步驟 4 會把它放到 `TLS_NGINX_TEMPLATE` 指向的位置；那個路徑不適合這台時一併改掉（`source.tls_nginx_template` 是來源主機的值）。`PUBLIC_BASE_URL` 換成另一個主機名稱，會讓每一把已登錄的 passkey 無法使用（[還原後的 passkey](#還原後的-passkey)）。
 - **新名稱或位址的憑證**：改這些值不會改到 §5 步驟 4 還原的憑證。只要 `tls/fullchain.pem` 與 `tls/privkey.pem` 都在，內建 TLS 代理就沿用它們。名稱或位址不同時，請在步驟 4 之後、步驟 6 之前備妥相符的憑證。`TLS_MODE=selfsigned` 時，刪除這兩個檔、保留 `tls/ca-private/` 與 `tls/ca-public/`：步驟 6 會以還原回來的 CA，依 `.env` 現在的值簽一張新的伺服器憑證，已信任這把 CA 的使用者端不必重新派發。`TLS_MODE=provided` 時，把符合新名稱與位址的憑證鏈與私鑰放進這兩個檔。由自己的入口終結 TLS 時，憑證由入口管理。
 - **外接資料庫**：步驟 E 印出 `"db.location": "external"` 時，第 5 節步驟 5 不適用；改由 §5.3 載入資料庫。
 - **之後**：`BACKUP_DIR` 裡有明文的資料庫、`.env` 與私鑰。第 6 節全部通過後請刪除它。

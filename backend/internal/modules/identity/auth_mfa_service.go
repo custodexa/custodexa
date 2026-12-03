@@ -132,6 +132,20 @@ type MFAVerifyRequest struct {
 // 不覆寫並回 ErrMFACurrentCodeRequired，由前端重新讀取狀態後依新狀態重送。
 // 為什麼直接落 DB 而非快取：避免引入 server-side 狀態，重做 setup 即覆蓋舊 secret
 func (s *AuthService) GenerateMFASetup(userID uint, code string) (*MFASetupResponse, error) {
+	return s.generateMFASetup(userID, code, "", nil, false)
+}
+
+// GenerateMFASetupWithConfirmation 同 GenerateMFASetup，另帶以既有 passkey 確認的簽章。
+//
+// 帳號有 passkey 而未啟用驗證器 App 時，必須先以任一把目前可用的 passkey 確認（用途為綁定驗證器 App），
+// 確認不成立或未附時不產生密鑰、帳號狀態不變。flowToken 是發起請求所持的正式會話憑證。
+func (s *AuthService) GenerateMFASetupWithConfirmation(userID uint, code, flowToken string, passkeyAssertion []byte) (*MFASetupResponse, error) {
+	return s.generateMFASetup(userID, code, flowToken, passkeyAssertion, false)
+}
+
+// generateMFASetup 產生密鑰的本體。passkeyConfirmed 只由補綁驗證器 App 的路徑傳 true
+// （該憑證只在第二步以 passkey 驗證成功後發出）。
+func (s *AuthService) generateMFASetup(userID uint, code, flowToken string, passkeyAssertion []byte, passkeyConfirmed bool) (*MFASetupResponse, error) {
 	if s.mfaCrypto == nil {
 		return nil, ErrMFACryptoUnavailable
 	}
@@ -142,6 +156,26 @@ func (s *AuthService) GenerateMFASetup(userID uint, code string) (*MFASetupRespo
 	}
 	readEnabled := user.TOTPEnabled
 	readEnc := user.TOTPSecretEnc
+
+	// 重設（已啟用者）：須保留驗證器 App 而有 passkey 時拒絕，不消耗驗證碼（寫入前在鎖內再查一次）
+	if readEnabled {
+		if err := s.requireTOTPRemovableTx(database.DB, userID); err != nil {
+			return nil, err
+		}
+	}
+
+	// 帳號有 passkey 而未啟用驗證器 App：先以既有 passkey 確認，否則竊得正式會話者可替只綁 passkey 的帳號
+	// 加上自己的驗證器 App。沒有任何第二因子時照舊免確認；已啟用時照舊要現行驗證碼（下方）。
+	// confirmedByPasskey 記下這把密鑰是否經 passkey 確認（或由補綁憑證）產生：免確認產生的密鑰
+	// 在寫入時若帳號已有 passkey，一律拒絕。
+	confirmedByPasskey := passkeyConfirmed
+	if !readEnabled && !passkeyConfirmed {
+		confirmed, err := s.confirmWithPasskeyIfAny(user, flowToken, model.WebAuthnPurposeConfirmTOTP, passkeyAssertion, nil)
+		if err != nil {
+			return nil, err
+		}
+		confirmedByPasskey = confirmed
+	}
 
 	if readEnabled {
 		if code == "" {
@@ -184,23 +218,44 @@ func (s *AuthService) GenerateMFASetup(userID uint, code string) (*MFASetupRespo
 	}
 
 	s.mfaStage("setup-before-write")
-	// enabled 強制重設為 false：重新 setup 後舊驗證器立即失效，需重新驗碼啟用
-	q := database.DB.Model(&model.User{})
-	if readEnabled {
-		q = q.Where("id = ? AND totp_enabled = ? AND totp_secret_enc = ?", userID, true, readEnc)
-	} else {
-		// 從未註冊者的密文可能為 NULL 或空字串，以 COALESCE 對齊後比對
-		q = q.Where("id = ? AND totp_enabled = ? AND COALESCE(totp_secret_enc, '') = ?", userID, false, readEnc)
-	}
-	res := q.Updates(map[string]interface{}{
-		"totp_secret_enc": encSecret,
-		"totp_enabled":    false,
+	// 寫入在使用者級鎖內：重查重設的約束與「免確認產生的密鑰不得與 passkey 並存」，再以條件式更新寫入
+	err = WithUserCredentialLock(database.DB, userID, func(tx *gorm.DB) error {
+		if readEnabled {
+			if err := s.requireTOTPRemovableTx(tx, userID); err != nil {
+				return err
+			}
+		} else if !confirmedByPasskey {
+			n, err := CountPasskeys(tx, userID)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				return ErrPasskeyConfirmationRequired
+			}
+		}
+		preWrite()
+		// enabled 強制重設為 false：重新 setup 後舊驗證器立即失效，需重新驗碼啟用
+		q := tx.Model(&model.User{})
+		if readEnabled {
+			q = q.Where("id = ? AND totp_enabled = ? AND totp_secret_enc = ?", userID, true, readEnc)
+		} else {
+			// 從未註冊者的密文可能為 NULL 或空字串，以 COALESCE 對齊後比對
+			q = q.Where("id = ? AND totp_enabled = ? AND COALESCE(totp_secret_enc, '') = ?", userID, false, readEnc)
+		}
+		res := q.Updates(map[string]interface{}{
+			"totp_secret_enc": encSecret,
+			"totp_enabled":    false,
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrMFACurrentCodeRequired
+		}
+		return nil
 	})
-	if res.Error != nil {
-		return nil, res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil, ErrMFACurrentCodeRequired
+	if err != nil {
+		return nil, err
 	}
 
 	return &MFASetupResponse{
@@ -213,6 +268,16 @@ func (s *AuthService) GenerateMFASetup(userID uint, code string) (*MFASetupRespo
 // EnableMFA 驗證 TOTP 碼成功後才啟用 MFA（證明用戶已正確設定驗證器）。
 // 啟用只對驗碼所用的那把密鑰生效：驗碼後密鑰若被另一請求換掉，回 ErrMFASetupRequired
 func (s *AuthService) EnableMFA(userID uint, code string) error {
+	return s.enableMFA(userID, code, nil)
+}
+
+// enableMFA 啟用的本體。recheck 非 nil 時在使用者級鎖內、寫入之前以重新載入的帳號重查呼叫端的前提
+// （第一次註冊：仍沒有任何第二因子；補綁：有 passkey、未啟用、仍受約束）。
+//
+// 待確認的密鑰只會在兩種情形下與 passkey 並存：經 passkey 確認後產生（設定端點）或由補綁憑證產生；
+// 免確認產生的密鑰在新增 passkey 的交易內被清掉，設定端點的寫入也在同一把鎖內重查。
+// 所以鎖內讀到的密鑰若不是驗碼所用的那一把（已被清掉或換掉），一律請使用者重新設定。
+func (s *AuthService) enableMFA(userID uint, code string, recheck func(tx *gorm.DB, user *model.User) error) error {
 	user, secret, err := s.loadTOTPSecret(userID)
 	if err != nil {
 		return err
@@ -227,16 +292,31 @@ func (s *AuthService) EnableMFA(userID uint, code string) error {
 	}
 
 	s.mfaStage("enable-before-write")
-	res := database.DB.Model(&model.User{}).
-		Where("id = ? AND totp_secret_enc = ?", user.ID, user.TOTPSecretEnc).
-		Updates(map[string]interface{}{"totp_enabled": true})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrMFASetupRequired
-	}
-	return nil
+	return WithUserCredentialLock(database.DB, user.ID, func(tx *gorm.DB) error {
+		current, err := loadUserTx(tx, user.ID)
+		if err != nil {
+			return err
+		}
+		if current.TOTPSecretEnc == "" || current.TOTPSecretEnc != user.TOTPSecretEnc {
+			return ErrMFASetupRequired
+		}
+		if recheck != nil {
+			if err := recheck(tx, current); err != nil {
+				return err
+			}
+		}
+		preWrite()
+		res := tx.Model(&model.User{}).
+			Where("id = ? AND totp_secret_enc = ?", user.ID, user.TOTPSecretEnc).
+			Updates(map[string]interface{}{"totp_enabled": true})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrMFASetupRequired
+		}
+		return nil
+	})
 }
 
 // VerifyMFACode 驗證已啟用 MFA 用戶的 TOTP 碼（登入第二階段使用）
@@ -253,7 +333,8 @@ func (s *AuthService) VerifyMFACode(userID uint, code string) error {
 	return s.consumeTOTP(user.ID, secret, code)
 }
 
-// DisableMFA 用戶自行停用 MFA；要求重新驗證密碼以防 token 被竊後直接降級安全性
+// DisableMFA 用戶自行停用 MFA；要求重新驗證密碼以防 token 被竊後直接降級安全性。
+// 不動 passkey。須保留驗證器 App 而有 passkey 的帳號拒絕（鎖內重查）。
 func (s *AuthService) DisableMFA(userID uint, password string) error {
 	user, err := s.findUserByID(userID)
 	if err != nil {
@@ -267,53 +348,26 @@ func (s *AuthService) DisableMFA(userID uint, password string) error {
 	return s.clearMFA(userID)
 }
 
-// AdminDisableMFA 管理員救援：用戶遺失驗證器時由管理員停用其 MFA（呼叫端負責權限與審計）
+// AdminDisableMFA 管理員救援（不帶操作者的入口；呼叫端負責權限與審計）：
+// 與帶操作者的入口相同，清除驗證器 App、全部 passkey 與未用完的挑戰值。
 func (s *AuthService) AdminDisableMFA(targetUserID uint) error {
-	if _, err := s.findUserByID(targetUserID); err != nil {
+	return WithUserCredentialLock(database.DB, targetUserID, func(tx *gorm.DB) error {
+		user, err := loadUserTx(tx, targetUserID)
+		if err != nil {
+			return err
+		}
+		preWrite()
+		_, err = clearAllSecondFactorsTx(tx, user)
 		return err
-	}
-	return s.clearMFA(targetUserID)
+	})
 }
 
 // VerifyMFALogin 第二階段登入：以 pending token + TOTP 碼交換正式 session token。
 // TOTP 失敗與密碼失敗共用同一鎖定計數（8.3.4 原文是 invalid authentication attempts
 // 不限密碼——否則持被竊密碼者可在每個 pending 窗內無限暴力猜 6 位 TOTP）
 func (s *AuthService) VerifyMFALogin(req *MFAVerifyRequest) (*LoginResponse, error) {
-	// 專用解析：僅接受 scope=mfa_pending 的 token，正式 token 不得走此通道
-	claims, err := s.jwtManager.ValidateToken(req.PendingToken)
-	if err != nil || claims.Scope != crypto.ScopeMFAPending {
-		return nil, ErrMFAPendingTokenInvalid
-	}
-
-	// 重新載入用戶與角色：pending token 簽發後角色或狀態可能已變更
-	var user model.User
-	if err := database.DB.Preload("Roles").First(&user, claims.UserID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrUserNotFound
-		}
-		return nil, err
-	}
-	if user.Kind == model.KindAgent {
-		return nil, ErrAgentHumanOnly
-	}
-
-	if !user.Active {
-		return nil, ErrUserInactive
-	}
-
-	// 憑證世代閘：pending token 是「第一因子已通過」
-	// 的能力憑證，**尚未兌換**故不在任何連線掃描的涵蓋範圍內。缺此判定時，
-	// 管理者把帳號改為僅外部登入（或解綁身分、停用帳號）之後，持有 pending token 者
-	// 仍可完成 TOTP 驗證；且 finishLogin 會因帳號此時已外部化而跳過密碼 gate，
-	// 直接發出正式會話——spec「轉換撤銷本地密碼建立的存取」明列的失效情境。
-	// 對外收斂為與過期／偽造相同的回應，不洩漏成因
-	if err := s.VerifyCredentialGeneration(claims.AuthContext, &user); err != nil {
-		log.Printf("[MFA] pending token 憑證世代已失效 (userID=%d): %v", claims.UserID, err)
-		return nil, ErrMFAPendingTokenInvalid
-	}
-
-	// 鎖定 gate：pending 窗內密碼路徑觸發的鎖定同樣擋在此（共用計數）
-	if err := s.gateLockout(&user); err != nil {
+	user, claims, err := s.preMFAVerify(req.PendingToken)
+	if err != nil {
 		return nil, err
 	}
 
@@ -332,7 +386,50 @@ func (s *AuthService) VerifyMFALogin(req *MFAVerifyRequest) (*LoginResponse, err
 	// 自 pending/enrollment token 繼承 method 與 provider（描述本次怎麼認證的），
 	// 但世代由 buildAuthContext 現查——期間可能已推進（例如 provider 被停用、
 	// 或使用者憑證世代因管理動作而推進），沿用舊值會使剛換發的 token 立即失效
-	return s.finishLoginCarryingContext(&user, claims)
+	return s.completeMFALogin(user, claims, MFAFactorTOTP, "")
+}
+
+// preMFAVerify 第二步驗證前的檢查（驗證碼與 passkey 共用，含取 passkey 選項）：
+// 憑證用途限定、重新載入帳號與啟用狀態、憑證世代、鎖定。
+func (s *AuthService) preMFAVerify(pendingToken string) (*model.User, *crypto.Claims, error) {
+	// 專用解析：僅接受 scope=mfa_pending 的 token，正式 token 不得走此通道
+	claims, err := s.jwtManager.ValidateToken(pendingToken)
+	if err != nil || claims.Scope != crypto.ScopeMFAPending {
+		return nil, nil, ErrMFAPendingTokenInvalid
+	}
+
+	// 重新載入用戶與角色：pending token 簽發後角色或狀態可能已變更
+	var user model.User
+	if err := database.DB.Preload("Roles").First(&user, claims.UserID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, ErrUserNotFound
+		}
+		return nil, nil, err
+	}
+	if user.Kind == model.KindAgent {
+		return nil, nil, ErrAgentHumanOnly
+	}
+
+	if !user.Active {
+		return nil, nil, ErrUserInactive
+	}
+
+	// 憑證世代閘：pending token 是「第一因子已通過」
+	// 的能力憑證，**尚未兌換**故不在任何連線掃描的涵蓋範圍內。缺此判定時，
+	// 管理者把帳號改為僅外部登入（或解綁身分、停用帳號）之後，持有 pending token 者
+	// 仍可完成 TOTP 驗證；且 finishLogin 會因帳號此時已外部化而跳過密碼 gate，
+	// 直接發出正式會話——spec「轉換撤銷本地密碼建立的存取」明列的失效情境。
+	// 對外收斂為與過期／偽造相同的回應，不洩漏成因
+	if err := s.VerifyCredentialGeneration(claims.AuthContext, &user); err != nil {
+		log.Printf("[MFA] pending token 憑證世代已失效 (userID=%d): %v", claims.UserID, err)
+		return nil, nil, ErrMFAPendingTokenInvalid
+	}
+
+	// 鎖定 gate：pending 窗內密碼路徑觸發的鎖定同樣擋在此（共用計數）
+	if err := s.gateLockout(&user); err != nil {
+		return nil, nil, err
+	}
+	return &user, claims, nil
 }
 
 // finishLoginCarryingContext 完成登入並**回帶本次的認證脈絡**供 handler 落審計。
@@ -388,6 +485,88 @@ func (s *AuthService) validateEnrollmentClaims(tokenString string) (*crypto.Clai
 	return claims, nil
 }
 
+// validateTOTPEnrollmentClaims 驗證器 App 設定與確認端點接受的兩種憑證：
+// 第一次註冊的憑證（ScopeMFAEnrollment）與補綁驗證器 App 的憑證（ScopeMFATOTPBind）。
+// passkey 的強制註冊端點只接受前者（validateEnrollmentClaims）。
+func (s *AuthService) validateTOTPEnrollmentClaims(tokenString string) (*crypto.Claims, error) {
+	claims, err := s.jwtManager.ValidateToken(tokenString)
+	if err != nil || (claims.Scope != crypto.ScopeMFAEnrollment && claims.Scope != crypto.ScopeMFATOTPBind) {
+		return nil, ErrMFAPendingTokenInvalid
+	}
+	return claims, nil
+}
+
+// requireEnrollmentPrecondition 依憑證種類重查前提：
+// 第一次註冊＝帳號仍然沒有任何第二因子；補綁＝帳號有 passkey、未啟用驗證器 App、仍須保留驗證器 App。
+func (s *AuthService) requireEnrollmentPrecondition(claims *crypto.Claims) error {
+	if claims.Scope == crypto.ScopeMFATOTPBind {
+		return s.requireTOTPBindApplicable(claims.UserID)
+	}
+	return s.requireNotEnrolled(claims.UserID)
+}
+
+// requireTOTPBindApplicable 補綁驗證器 App 的前提重查（三個條件缺一即拒絕）。
+// 已啟用驗證器 App 回 ErrMFAAlreadyEnrolled；不再有 passkey 或不再受約束時憑證已不適用。
+func (s *AuthService) requireTOTPBindApplicable(userID uint) error {
+	user, err := s.findUserByID(userID)
+	if err != nil {
+		return err
+	}
+	if user.TOTPEnabled {
+		return ErrMFAAlreadyEnrolled
+	}
+	n, err := CountPasskeys(database.DB, userID)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrMFAPendingTokenInvalid
+	}
+	constrained, err := s.accountRequiresTOTP(nil, userID)
+	if err != nil {
+		return err
+	}
+	if !constrained {
+		return ErrMFAPendingTokenInvalid
+	}
+	return nil
+}
+
+// enrollmentRecheckTx 兩種註冊憑證在使用者級鎖內的前提重查（寫入之前，以交易重新載入的帳號）。
+func (s *AuthService) enrollmentRecheckTx(claims *crypto.Claims) func(tx *gorm.DB, user *model.User) error {
+	bind := claims.Scope == crypto.ScopeMFATOTPBind
+	return func(tx *gorm.DB, user *model.User) error {
+		if !bind {
+			has, err := HasSecondFactor(tx, user)
+			if err != nil {
+				return err
+			}
+			if has {
+				return ErrMFAAlreadyEnrolled
+			}
+			return nil
+		}
+		if user.TOTPEnabled {
+			return ErrMFAAlreadyEnrolled
+		}
+		n, err := CountPasskeys(tx, user.ID)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrMFAPendingTokenInvalid
+		}
+		constrained, err := s.accountRequiresTOTP(tx, user.ID)
+		if err != nil {
+			return err
+		}
+		if !constrained {
+			return ErrMFAPendingTokenInvalid
+		}
+		return nil
+	}
+}
+
 // EnrollmentTokenSubject 解析 enrollment token 取出主體 userID（**不含任何狀態變更**）。
 //
 // 供強制註冊兩個端點在呼叫服務之前判定來源：規格要求判定落在
@@ -398,7 +577,7 @@ func (s *AuthService) validateEnrollmentClaims(tokenString string) (*crypto.Clai
 // 逕行走既有服務呼叫，由它產生原本那份 401 與審計列——來源政策不得讓
 // 「票證無效」的回應形狀出現分岔（那會是一個票證有效性的預言機）。
 func (s *AuthService) EnrollmentTokenSubject(enrollmentToken string) (uint, bool) {
-	claims, err := s.validateEnrollmentClaims(enrollmentToken)
+	claims, err := s.validateTOTPEnrollmentClaims(enrollmentToken)
 	if err != nil {
 		return 0, false
 	}
@@ -413,25 +592,37 @@ func (s *AuthService) requireNotEnrolled(userID uint) error {
 	if err != nil {
 		return err
 	}
-	if user.TOTPEnabled {
+	// 已有任一種第二因子（驗證器 App 或 passkey，不論 passkey 是否可用）即拒絕：
+	// 以 passkey 完成註冊後，同一枚尚未過期的憑證不能再用來加驗證器 App
+	has, err := s.hasSecondFactor(user)
+	if err != nil {
+		return err
+	}
+	if has {
 		return ErrMFAAlreadyEnrolled
 	}
 	return nil
 }
 
-// EnrollmentSetup 以 enrollment token 產生 TOTP 設定（強制註冊流程，userID 取自 token）
+// EnrollmentSetup 以 enrollment token（或補綁驗證器 App 的憑證）產生 TOTP 設定（userID 取自 token）
 func (s *AuthService) EnrollmentSetup(enrollmentToken string) (*MFASetupResponse, error) {
-	claims, err := s.validateEnrollmentClaims(enrollmentToken)
+	claims, err := s.validateTOTPEnrollmentClaims(enrollmentToken)
 	if err != nil {
 		return nil, err
 	}
-	// 已註冊者不得用 enrollment token 重置因子
-	if err := s.requireNotEnrolled(claims.UserID); err != nil {
+	// 已註冊者不得用 enrollment token 重置因子；補綁憑證重查三個條件
+	if err := s.requireEnrollmentPrecondition(claims); err != nil {
 		return nil, err
 	}
-	resp, err := s.GenerateMFASetup(claims.UserID, "")
-	if errors.Is(err, ErrMFACurrentCodeRequired) {
-		// 檢查後帳號已被他處完成註冊：與已註冊同處置
+	// 憑證世代閘在任何寫入之前：已失效的憑證不得替換待確認的密鑰
+	if err := s.VerifyCredentialGenerationByUserID(claims.AuthContext, claims.UserID); err != nil {
+		log.Printf("[MFA] enrollment token 憑證世代已失效 (userID=%d): %v", claims.UserID, err)
+		return nil, ErrMFAPendingTokenInvalid
+	}
+	// 補綁憑證只在第二步以 passkey 驗證成功後發出，故不再要求以 passkey 確認
+	resp, err := s.generateMFASetup(claims.UserID, "", "", nil, claims.Scope == crypto.ScopeMFATOTPBind)
+	if errors.Is(err, ErrMFACurrentCodeRequired) || errors.Is(err, ErrPasskeyConfirmationRequired) {
+		// 檢查後帳號已被他處完成註冊（含檢查後新增了 passkey）：與已註冊同處置
 		return nil, ErrMFAAlreadyEnrolled
 	}
 	return resp, err
@@ -440,12 +631,12 @@ func (s *AuthService) EnrollmentSetup(enrollmentToken string) (*MFASetupResponse
 // CompleteEnrollment 以 enrollment token + TOTP 碼完成綁定並直接換發正式會話。
 // 綁定成功即證明持有因子，不重走登入；若同時須強制改密，finishLogin 會回改密 token
 func (s *AuthService) CompleteEnrollment(enrollmentToken, code string) (*LoginResponse, error) {
-	claims, err := s.validateEnrollmentClaims(enrollmentToken)
+	claims, err := s.validateTOTPEnrollmentClaims(enrollmentToken)
 	if err != nil {
 		return nil, err
 	}
-	// 已註冊者不得改綁：即使搶在 setup 後、他處完成綁定前重放也擋下
-	if err := s.requireNotEnrolled(claims.UserID); err != nil {
+	// 已註冊者不得改綁：即使搶在 setup 後、他處完成綁定前重放也擋下（補綁憑證重查三個條件）
+	if err := s.requireEnrollmentPrecondition(claims); err != nil {
 		return nil, err
 	}
 	// 憑證世代閘（同 VerifyMFALogin，理由見該處）。**必須在 EnableMFA 之前**：
@@ -454,7 +645,7 @@ func (s *AuthService) CompleteEnrollment(enrollmentToken, code string) (*LoginRe
 		log.Printf("[MFA] enrollment token 憑證世代已失效 (userID=%d): %v", claims.UserID, err)
 		return nil, ErrMFAPendingTokenInvalid
 	}
-	if err := s.EnableMFA(claims.UserID, code); err != nil {
+	if err := s.enableMFA(claims.UserID, code, s.enrollmentRecheckTx(claims)); err != nil {
 		// 綁定碼錯/重放計入共用鎖定計數（MFA-2：與 VerifyMFALogin 一致的暴力防護）
 		if errors.Is(err, ErrMFAInvalidCode) || errors.Is(err, ErrMFAReplay) {
 			if lockErr := s.recordFailedAttempt(claims.UserID); errors.Is(lockErr, ErrAccountLocked) {
@@ -477,7 +668,13 @@ func (s *AuthService) CompleteEnrollment(enrollmentToken, code string) (*LoginRe
 	// 自 pending/enrollment token 繼承 method 與 provider（描述本次怎麼認證的），
 	// 但世代由 buildAuthContext 現查——期間可能已推進（例如 provider 被停用、
 	// 或使用者憑證世代因管理動作而推進），沿用舊值會使剛換發的 token 立即失效
-	return s.finishLoginCarryingContext(&user, claims)
+	resp, err := s.finishLoginCarryingContext(&user, claims)
+	if err != nil {
+		return nil, err
+	}
+	// 以驗證碼完成綁定即通過第二因子：登入成功的審計標示因子種類
+	resp.MFAFactor = MFAFactorTOTP
+	return resp, nil
 }
 
 // findUserByID 查詢用戶（不含角色），統一 not found 錯誤
@@ -513,11 +710,21 @@ func (s *AuthService) loadTOTPSecret(userID uint) (*model.User, string, error) {
 	return user, secret, nil
 }
 
-// clearMFA 清空 MFA 設定（secret 一併清除，重新啟用需重做 setup）
+// clearMFA 自助停用驗證器 App：清空密鑰與啟用狀態（重新啟用需重做 setup），不動 passkey。
+// 在使用者級鎖內重查「須保留驗證器 App 而有 passkey」。管理端清除走 clearAllSecondFactorsTx。
 func (s *AuthService) clearMFA(userID uint) error {
-	return database.DB.Model(&model.User{}).Where("id = ?", userID).
-		Updates(map[string]interface{}{
-			"totp_secret_enc": "",
-			"totp_enabled":    false,
-		}).Error
+	return WithUserCredentialLock(database.DB, userID, func(tx *gorm.DB) error {
+		if _, err := loadUserTx(tx, userID); err != nil {
+			return err
+		}
+		if err := s.requireTOTPRemovableTx(tx, userID); err != nil {
+			return err
+		}
+		preWrite()
+		return tx.Model(&model.User{}).Where("id = ?", userID).
+			Updates(map[string]interface{}{
+				"totp_secret_enc": "",
+				"totp_enabled":    false,
+			}).Error
+	})
 }

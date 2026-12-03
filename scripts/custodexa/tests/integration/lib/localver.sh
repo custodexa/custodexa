@@ -71,6 +71,7 @@ it_lv_images() {
   local v=$1 src=$2 arch=$3 key tar c log
   key=$(it_lv_key "$src" "$v")
   tar=/cache/local-versions/$v-$arch-$key.tar
+  it_keep built local-versions "${tar##*/}"
   if [ -f "$tar" ]; then
     docker load -q -i "$tar" >/dev/null || it_die "cannot load $tar"
     it_step "images of $v: loaded from the cache ($key)"

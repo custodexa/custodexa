@@ -68,6 +68,8 @@ var authContextTouchpoints = []authContextTouchpoint{
 		source: "OIDC 登入的 MFA pending 與 enrollment scoped token（脈絡自 provider 帶入）"},
 	{symbol: "GenerateScopedToken", file: "internal/modules/identity/auth_service.go", fn: "AuthService.finishLogin", count: 1,
 		source: "強制改密 scoped token；脈絡沿用本次登入的 authCtx"},
+	{symbol: "GenerateScopedToken", file: "internal/modules/identity/passkey_login.go", fn: "AuthService.completeMFALogin", count: 1,
+		source: "補綁驗證器 App 的 scoped token：以 passkey 通過第二步、帳號須保留驗證器 App 時取代正式會話；脈絡沿用待驗證憑證的 claims.AuthContext"},
 	{symbol: "issueRefreshToken", file: "internal/modules/identity/auth_service.go", fn: "AuthService.buildLoginResponse", count: 1,
 		source: "authCtx 寫入 refresh_tokens 四欄，供輪替與換發沿用"},
 
@@ -134,10 +136,17 @@ var authContextTouchpoints = []authContextTouchpoint{
 	// 打出「登記 1 處、實際掃到 0 處」——`Exchange` 走的是交易內版本
 	// （下方 VerifyCredentialGenerationTx 那一列），非交易版從未在該函式出現過。
 	// 清冊過去是單向判定，故這筆錯誤登記從未讓任何測試轉紅。
-	{symbol: "VerifyCredentialGeneration", file: "internal/modules/identity/auth_mfa_service.go", fn: "AuthService.VerifyMFALogin", count: 1,
-		source: "MFA pending scoped token 的世代對剛載入的 user 比對（2.8：轉為僅外部登入後不得完成驗證）"},
+	{symbol: "VerifyCredentialGeneration", file: "internal/modules/identity/auth_mfa_service.go", fn: "AuthService.preMFAVerify", count: 1,
+		source: "MFA pending scoped token 的世代對剛載入的 user 比對（2.8：轉為僅外部登入後不得完成驗證）。" +
+			"第二步拆段後由驗證碼與 passkey 兩條路徑（含取 passkey 選項）共用這一處"},
 	{symbol: "VerifyCredentialGenerationByUserID", file: "internal/modules/identity/auth_mfa_service.go", fn: "AuthService.CompleteEnrollment", count: 1,
 		source: "enrollment scoped token 的世代現查；置於 EnableMFA 之前，失效憑證不得寫入 TOTP 因子"},
+	{symbol: "VerifyCredentialGenerationByUserID", file: "internal/modules/identity/passkey_self_service.go", fn: "AuthService.EnrollmentPasskeyFinish", count: 1,
+		source: "enrollment scoped token 的世代現查；置於登錄 passkey 之前，失效憑證不得寫入 passkey"},
+	{symbol: "VerifyCredentialGenerationByUserID", file: "internal/modules/identity/auth_mfa_service.go", fn: "AuthService.EnrollmentSetup", count: 1,
+		source: "enrollment 與補綁 scoped token 的世代現查；置於產生密鑰之前，失效憑證不得替換待確認的驗證器 App 密鑰"},
+	{symbol: "VerifyCredentialGenerationByUserID", file: "internal/modules/identity/passkey_self_service.go", fn: "AuthService.EnrollmentPasskeyOptions", count: 1,
+		source: "enrollment scoped token 的世代現查；置於寫入登錄挑戰值之前，失效憑證不得寫入挑戰值"},
 	// **已刪除的兩列**：原有 {ValidateConnectionToken, auth_service.go, AuthService.VerifySession}
 	// 與 {VerifySession, sshproxy/handler.go, Handler.authenticate}。唯讀觀看的兩條 WS
 	// 改以一次性觀看票認證後，`authenticate` 不再自 query 取 JWT，`VerifySession`

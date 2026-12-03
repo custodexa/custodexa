@@ -1,6 +1,8 @@
 # Custodexa - API 規格文件
 
-> 最後更新：2026-11-23（每日簽核大量處理：新增路由 `POST /command-alerts/batch-review`（一次請求審閱至多 500 筆告警，`alert:manage`；可含審閱者本人觸發的告警，須明示確認筆數；逐筆回報結果，已有審閱結果者帶既有處置分類；交易 30 秒時限、不因用戶端中斷而中止；新增錯誤碼 `VALIDATION_ALERT_BATCH_TOO_LARGE`、`CONFLICT_ALERT_BATCH_SELF_ACK`）；`GET /daily-reviews/days/:date` 的未審閱告警新增 `reason_code`、`username`、`asset_name`、`target_kind`、`target_id`、`params`；`GET /daily-reviews/pending` 每一天新增 `unreviewed_alert_types`；單筆審閱的稽核列 details 新增 `self_review`；`RULE_ALERT_BATCH_SELF_TRIGGERED` 的說明改寫。路由新增一條）
+> 最後更新：2026-12-02（passkey 的修正：對外位址明寫協定預設埠時，`origin` 不寫出預設埠；passkey 名稱另拒絕格式字元；改名與登錄、其他改名逐一執行；刪除帳號時一併刪除該帳號的 passkey 與未用完的挑戰值；強制註冊的驗證器 App 設定與 passkey 選項在寫入前檢查憑證世代；簽章計數器在提交點原子判定；帳號完全沒有可用驗證方式時，第一步的登入列 details 帶 `reason`。路由未變）
+> 前次更新：2026-12-01（passkey 作為登入第二步：新增十條路由——登入第二步 `POST /auth/mfa/passkey/options`、`/verify`，強制註冊 `POST /auth/mfa/enroll/passkey/options`、`/finish`，自助管理 `GET /auth/passkeys`、`POST /auth/passkeys/register/options`、`/register/finish`、`/confirm/options`、`PATCH`／`DELETE /auth/passkeys/:id`；登入回應新增 `mfa_methods`、`mfa_unavailable_reason`、`enrollment_methods`、`enrollment_totp_required`、`mfa_totp_bind_required`、`totp_bind_token`（passkey 全部登錄在另一個網址時，即使另有可用方式也帶 `mfa_unavailable_reason`），`GET /auth/passkeys` 帶 `origin`，`user` 與 `GET /auth/me` 新增 `passkey_count`；新的受限憑證 `totp_bind_token`（scope `mfa_totp_bind`）；`POST /auth/mfa/setup` 新增選填 `passkey_assertion`；具帳號管理權限的帳號須保留驗證器 App；`POST /users/:id/mfa/disable` 一併移除全部 passkey，回應帶 `passkeys_removed`；使用者列表與單筆讀取新增 `passkey_count`、`totp_required_missing`，單筆讀取另帶逐把的 `passkeys`；驗證碼路徑的登入成功稽核列帶 `mfa_factor`；passkey 登錄、改名、刪除與管理端停用的稽核列 details 新增 `confirmed_with`、`old_name`、`target_username`，刪除被拒列帶 `passkey_name`，登入第二步沒有可用 passkey 的失敗列帶 `reason`；新增十九個錯誤碼。路由新增十條）
+> 前次更新：2026-11-23（每日簽核大量處理：新增路由 `POST /command-alerts/batch-review`（一次請求審閱至多 500 筆告警，`alert:manage`；可含審閱者本人觸發的告警，須明示確認筆數；逐筆回報結果，已有審閱結果者帶既有處置分類；交易 30 秒時限、不因用戶端中斷而中止；新增錯誤碼 `VALIDATION_ALERT_BATCH_TOO_LARGE`、`CONFLICT_ALERT_BATCH_SELF_ACK`）；`GET /daily-reviews/days/:date` 的未審閱告警新增 `reason_code`、`username`、`asset_name`、`target_kind`、`target_id`、`params`；`GET /daily-reviews/pending` 每一天新增 `unreviewed_alert_types`；單筆審閱的稽核列 details 新增 `self_review`；`RULE_ALERT_BATCH_SELF_TRIGGERED` 的說明改寫。路由新增一條）
 > 前次更新：2026-11-21（登入後回到原頁：`POST /auth/login` 新增選填 `next`，成功與三種中間狀態回應帶 `redirect_next`；單一登入發起的 `next` 改用同一個較窄的判準，只收七個站內頁面與 `tab`、`request`、`user_id` 三個查詢鍵，其他路徑改回 `/`。定向通知：新增系統事件 `targeted_notification_undelivered`，`notification_channel_changed` 新增 `dm_auto_off`；改密工作提醒改以系統事件 `credential_rotation_alert` 送出，不再是指令告警的形狀；通道新增 `direct_message_enabled`（對個人派送）與唯讀的 `direct_message_url_allowed`；投遞紀錄新增 `audience` 篩選與每列 `audience`、`recipient_username`、`recipient_slack_id`；測試發送新增 `to_self`；新增錯誤碼 `VALIDATION_CHANNEL_DM_CONFLICT`、`VALIDATION_CHANNEL_DM_URL_NOT_ALLOWED`、`VALIDATION_CHANNEL_DM_TYPE_UNSUPPORTED`、`VALIDATION_DELIVERY_AUDIENCE`；路由不變。通知投遞層：新增路由 `GET /notification-channels/:id/deliveries`（投遞紀錄，分頁，`state` 篩選，回應帶 `pending_counts` 與每列 `throttled_since`）；通道新增類型 `slack_app` 與欄位 `target`，回應新增 `destination_changed_at`、`destination_version`，列表另帶 `health`；更新改為在交易內依現值判斷：改型別須同時帶網址、`slack_app` 改網址須同時帶 token；測試發送本文新增可選的 `shape`，平台回報的失敗回 200 帶 `platform_error`；新增錯誤碼 `VALIDATION_CHANNEL_TARGET`、`VALIDATION_CHANNEL_SECRET`、`VALIDATION_CHANNEL_SECRET_REQUIRED`、`VALIDATION_CHANNEL_TYPE_CHANGE_NEEDS_URL`、`VALIDATION_CHANNEL_URL_CHANGE_NEEDS_SECRET`、`VALIDATION_DELIVERY_STATE`；webhook 三種形狀新增頂層 `notification` 物件，既有欄位不變，`management_role_granted`（角色定義變更）不再把角色名稱放在 `recipient`（值的更正），連線申請的逐項拒絕與逐項撤銷新增 `item_asset_name`；系統告警明細的送達項新增 `reason_code`、`last_error`、`end_reason`、`channel_disabled`；投遞規則改為最多嘗試 48 次，指令告警與系統事件改為持久投遞；連線申請的逐項核准新增 `item_asset_name`、`approved_item_count` 與 `pending_item_count`，建立與核准新增 `duration_minutes`（`duration_hours` 維持只在整小時時帶），核准、拒絕、撤銷的 `notification.actor` 改為做決定或撤銷的人；投遞紀錄、通道健康與系統告警明細的錯誤文字只留 HTTP 狀態碼與平台錯誤碼；測試發送被轉址規則擋下時回 200 帶 `reason_code`。路由新增一條）
 > 前次更新：2026-11-20（每日簽核可以多日一起簽：`POST /daily-reviews` 新增選填的 `batch_id`（UUID），同一批逐日送出的請求帶同一個值，記入該筆稽核列的 details；格式不合回 400 `VALIDATION_BAD_REQUEST` 且不產生簽核紀錄。簽核紀錄、Review 與證據包的欄位不變。路由未變）
 > 前次更新：2026-11-18（私鑰的公鑰指紋：憑證列表、詳情與四個憑證寫入回應的 `CredentialDTO`，以及完整形狀的資產帳號列（列表、單筆讀取與五個帳號寫入端點）新增選用欄位 `private_key_fingerprint`（`SHA256:` 開頭），只在私鑰的公鑰已知時出現；憑證寫入回應只在呼叫者能檢視該筆憑證時帶此欄；精簡形狀與引用範圍外憑證的收窄列不帶。人工輸入私鑰的寫入端點改為另檢查私鑰與其內含公鑰是否相符，不相符時與其他無法解析的私鑰同一個錯誤碼。帳號列的指紋與憑證讀取同一個檢視判定：有完整形狀而沒有 `credential:view` 者不帶。DSA 私鑰照常接受但沒有指紋。路由未變）
@@ -284,12 +286,22 @@ docker compose run --rm --no-deps -v ./docs:/app/cmd/server/testdata/docs-rw bac
 | POST | `/api/v1/auth/mfa/disable` | always |
 | POST | `/api/v1/auth/mfa/enable` | always |
 | POST | `/api/v1/auth/mfa/enroll/confirm` | always |
+| POST | `/api/v1/auth/mfa/enroll/passkey/finish` | always |
+| POST | `/api/v1/auth/mfa/enroll/passkey/options` | always |
 | POST | `/api/v1/auth/mfa/enroll/setup` | always |
+| POST | `/api/v1/auth/mfa/passkey/options` | always |
+| POST | `/api/v1/auth/mfa/passkey/verify` | always |
 | POST | `/api/v1/auth/mfa/setup` | always |
 | POST | `/api/v1/auth/mfa/verify` | always |
 | GET | `/api/v1/auth/oidc/:id/begin` | always |
 | GET | `/api/v1/auth/oidc/callback` | always |
 | POST | `/api/v1/auth/oidc/exchange` | always |
+| GET | `/api/v1/auth/passkeys` | always |
+| DELETE | `/api/v1/auth/passkeys/:id` | always |
+| PATCH | `/api/v1/auth/passkeys/:id` | always |
+| POST | `/api/v1/auth/passkeys/confirm/options` | always |
+| POST | `/api/v1/auth/passkeys/register/finish` | always |
+| POST | `/api/v1/auth/passkeys/register/options` | always |
 | POST | `/api/v1/auth/refresh` | always |
 | GET | `/api/v1/authorizations` | always |
 | POST | `/api/v1/authorizations` | always |
@@ -567,8 +579,9 @@ docker compose run --rm --no-deps -v ./docs:/app/cmd/server/testdata/docs-rw bac
 |-------|---------|-----|------|
 | `connect_token` | `POST /api/v1/connect-tokens` | 60 秒 | 一次性（Resolve 即焚），綁定 user+asset+account（`account_id` 選填，0＝預設帳號），簽發時已完成授權與帳號客體綁定檢查 |
 | `rtoken`（錄影） | `POST /api/v1/sessions/:id/recording/token` | 120 秒 | TTL 內可重用（HTTP Range 多次 fetch），僅授權讀取指定 session 錄影 |
-| `pending_token`（MFA） | `POST /api/v1/auth/login`（第一階段） | 5 分鐘 | scope `mfa_pending`；僅可用於 `POST /auth/mfa/verify` |
-| `enrollment_token`（MFA 強制註冊） | `POST /api/v1/auth/login` | 15 分鐘 | scope `mfa_enrollment`；僅可用於 `POST /auth/mfa/enroll/setup`、`/confirm` |
+| `pending_token`（MFA） | `POST /api/v1/auth/login`（第一階段） | 5 分鐘 | scope `mfa_pending`；僅可用於 `POST /auth/mfa/verify` 與 `POST /auth/mfa/passkey/options`、`/verify` |
+| `enrollment_token`（MFA 強制註冊） | `POST /api/v1/auth/login` | 15 分鐘 | scope `mfa_enrollment`；僅可用於 `POST /auth/mfa/enroll/setup`、`/confirm` 與 `POST /auth/mfa/enroll/passkey/options`、`/finish`；只發給沒有任何第二因子的帳號，每個可呼叫的端點在動作前重查 |
+| `totp_bind_token`（補綁驗證器 App） | `POST /api/v1/auth/mfa/passkey/verify` | 15 分鐘 | scope `mfa_totp_bind`；只在以 passkey 通過第二步、帳號具帳號管理權限而未啟用驗證器 App 時發出（取代正式會話）；僅可用於 `POST /auth/mfa/enroll/setup`、`/confirm`，動作前重查「有 passkey、未啟用驗證器 App、仍具帳號管理權限」 |
 | `change_token`（強制改密） | `POST /api/v1/auth/login`（或 MFA/註冊完成後） | 15 分鐘 | scope `password_change`；僅可用於 `POST /auth/change-password` |
 
 **refresh_token（Web 會話刷新憑證）**：不透明 256-bit 隨機字串（非 JWT），
@@ -1352,18 +1365,117 @@ scope 限定 `mfa_pending`），再以 TOTP 驗證碼換取正式 JWT。
 | 方法 | 路徑 | 說明 | 認證 |
 |---|---|---|---|
 | POST | `/auth/mfa/verify` | body: `{pending_token, code}` → `{token, user}`＋`Set-Cookie` 下發刷新憑證（若仍須改密則回 `password_change_required`） | 公開 |
-| POST | `/auth/mfa/setup` | body 選填 `{code}`。產生 secret 與 otpauth URL：`{secret, otpauth_url}`（發行者 "Custodexa"；重做即覆蓋舊 secret）。POST 而非 GET：有寫入副作用（覆蓋 pending secret、重設 enabled）。已啟用 MFA 的帳號必須帶現行驗證器的有效驗證碼 `code`（沿用登入驗證的防重放）：未帶回 400 `RULE_MFA_CURRENT_CODE_REQUIRED`，碼錯或已使用過回 400 `RULE_MFA_INVALID_CODE`，兩者皆不改動既有密鑰與啟用狀態並留 `denied` 審計；成功時審計細節帶 `mfa_reset`。讀取後狀態被另一請求改變而不覆寫時同回 `RULE_MFA_CURRENT_CODE_REQUIRED`。未啟用者免帶 `code` | JWT |
+| POST | `/auth/mfa/setup` | body 選填 `{code, passkey_assertion}`。帳號有 passkey 而未啟用驗證器 App 時必須附 `passkey_assertion`（確認用途 `totp`），否則不產生密鑰。具帳號管理權限且有 passkey 的帳號重設回 400 `RULE_PASSKEY_DELETE_FIRST`。產生 secret 與 otpauth URL：`{secret, otpauth_url}`（發行者 "Custodexa"；重做即覆蓋舊 secret）。POST 而非 GET：有寫入副作用（覆蓋 pending secret、重設 enabled）。已啟用 MFA 的帳號必須帶現行驗證器的有效驗證碼 `code`（沿用登入驗證的防重放）：未帶回 400 `RULE_MFA_CURRENT_CODE_REQUIRED`，碼錯或已使用過回 400 `RULE_MFA_INVALID_CODE`，兩者皆不改動既有密鑰與啟用狀態並留 `denied` 審計；成功時審計細節帶 `mfa_reset`。讀取後狀態被另一請求改變而不覆寫時同回 `RULE_MFA_CURRENT_CODE_REQUIRED`。未啟用者免帶 `code` | JWT |
 | POST | `/auth/mfa/enable` | body: `{code}`，驗證通過後啟用 | JWT |
-| POST | `/auth/mfa/disable` | body: `{password}`，驗密後停用 | JWT |
+| POST | `/auth/mfa/disable` | body: `{password}`，驗密後停用驗證器 App（不動 passkey）。具帳號管理權限且有 passkey 的帳號回 400 `RULE_PASSKEY_DELETE_FIRST`，兩種因子皆不變 | JWT |
 | POST | `/auth/mfa/enroll/setup` | 強制註冊：以 `enrollment_token`（Bearer）產生 TOTP 設定 → `{secret, otpauth_url}`。已註冊者持 token 重放回 409（防改綁） | 公開（自帶 enrollment token） |
 | POST | `/auth/mfa/enroll/confirm` | 強制註冊：body `{code}` ＋ `enrollment_token`（Bearer）完成綁定，直接換發正式會話；若仍須改密則回 `password_change_required`。綁定碼暴力達門檻回 423 | 公開（自帶 enrollment token） |
-| POST | `/users/:id/mfa/disable` | 管理員救援停用（稽核記入 admin 身分＋目標用戶 ID） | JWT + `user:manage` |
+| POST | `/users/:id/mfa/disable` | 管理員救援停用：同一筆交易清除驗證器 App、全部 passkey 與未用完的 passkey 挑戰值，回 `{"passkeys_removed": N}`；稽核記入 admin 身分＋目標用戶 ID，成功列 details 帶 `passkeys_removed`、`totp_cleared`、`target_username`（目標帳號名稱）。帳號有任一種第二因子（含未啟用的密鑰）才算實際變更；以個人 API token 對本人操作時，實際變更一律被拒 | JWT + `user:manage` |
 
 啟用 MFA 的用戶登入為兩階段：`POST /auth/login` 驗證帳密通過後回
 `{"mfa_required": true, "pending_token": "..."}`（pending token 5 分鐘、scope `mfa_pending`），
-再以 TOTP 驗證碼換取正式 JWT。受 MFA 強制但尚未註冊者則走 `enroll/setup`→`enroll/confirm` 流程。
+再以驗證器 App 的驗證碼或 passkey 完成第二步，換取正式 JWT；回應的 `mfa_methods` 列出此刻可用的方式（見下方 passkey 一節）。
+受 MFA 強制但尚未註冊者走 `enroll/setup`→`enroll/confirm`（驗證器 App），或 `enroll/passkey/options`→`enroll/passkey/finish`（passkey）。
 TOTP 防重放（PCI 8.5.1）：驗證僅接受 step 大於最後消耗值，以 CAS 原子推進擋同碼跨 skew 窗重放。
 所有 MFA 事件（驗證成功/失敗、啟用/停用、強制註冊、管理員救援）均直接記入稽核日誌。
+
+### Passkey（登入第二步、強制註冊、自助管理）
+
+passkey 是密碼之後的第二步，與驗證器 App 擇一使用。可用條件：對外位址設定（`PUBLIC_BASE_URL`）為 https 加網域名稱，或 localhost；網域與唯一允許的來源由它推導。每把 passkey 記登錄當下的網域，網域改變後該把目前無法使用，但帳號仍算「有第二因子」，不會退回只用密碼登入。
+
+| 方法 | 路徑 | 說明 | 認證 |
+|---|---|---|---|
+| POST | `/auth/mfa/passkey/options` | body `{pending_token}` → `{publicKey, origin}`（瀏覽器憑證介面的選項，只列目前網域登錄的 passkey；帳號允許來源不在此判定） | 公開（自帶 pending token） |
+| POST | `/auth/mfa/passkey/verify` | body `{pending_token, credential}` → 與 `/auth/mfa/verify` 相同的登入回應；驗證通過後判定允許來源；帳號具帳號管理權限而未啟用驗證器 App 時回 `mfa_totp_bind_required` 與 `totp_bind_token`，不發正式會話 | 公開（自帶 pending token） |
+| POST | `/auth/mfa/enroll/passkey/options` | 強制註冊：以 `enrollment_token`（Bearer）取得登錄選項 → `{publicKey, origin}`。具帳號管理權限的帳號回 400 `RULE_PASSKEY_TOTP_REQUIRED` | 公開（自帶 enrollment token） |
+| POST | `/auth/mfa/enroll/passkey/finish` | 強制註冊：body `{name, credential}` ＋ `enrollment_token`（Bearer）完成登錄，直接換發正式會話 | 公開（自帶 enrollment token） |
+| GET | `/auth/passkeys` | 本人清單 → `{data:[{id,name,created_at,last_used_at,usable_now}], total, limit:10, available, unavailable_reason, origin}`。`origin` 與選項端點回的是同一個值，功能不可用（`available` 為假）時不帶 | JWT |
+| POST | `/auth/passkeys/register/options` | body 選填 `{code, passkey_assertion}` → `{publicKey, origin}`。帳號已有第二因子時須先確認一次（已啟用驗證器 App 交 `code`，否則交 `passkey_assertion`） | JWT |
+| POST | `/auth/passkeys/register/finish` | body `{name, credential}` → 新增的那一把 | JWT |
+| POST | `/auth/passkeys/confirm/options` | body `{purpose, passkey_id?}`（`purpose` 為 `register`、`totp`、`delete`；`delete` 必帶 `passkey_id`）→ `{publicKey, origin}`。已啟用驗證器 App 的帳號以驗證碼確認，回 400 `RULE_PASSKEY_CONFIRM_WITH_CODE` | JWT |
+| PATCH | `/auth/passkeys/:id` | body `{name}` → 改名後的那一把（不需確認） | JWT |
+| DELETE | `/auth/passkeys/:id` | body 選填 `{code, passkey_assertion}`（確認一律必要；passkey 確認的挑戰值必須是為這一把發出的）→ `{message}` | JWT |
+
+規則：
+
+- 每個帳號至多 10 把；名稱去掉頭尾空白後 1 到 64 個字元，不含控制字元與格式字元（例如改變顯示方向的雙向控制字元、零寬字元），違反回 400 `VALIDATION_PASSKEY_NAME`；同一帳號內不分大小寫不得重複，改名與登錄、其他改名逐一執行；他人的與不存在的回應相同（404 `NOTFOUND_PASSKEY`）。
+- 選項與清單回的 `origin` 是唯一允許的來源，取自對外位址設定的協定、主機與埠；協定的預設埠（https 的 443、http 的 80）不寫出，其他埠保留（與瀏覽器序列化來源的方式相同）。
+- 確認隨被保護的那一個請求送出並由該請求取用，一次確認只換一次操作。確認失敗與驗證碼失敗共用鎖定計數。
+- 挑戰值存活 5 分鐘、只能取用一次、綁定發起它的那一枚憑證；過期、已使用、用途或流程不符回 400 `RULE_PASSKEY_CHALLENGE_EXPIRED`，不計入鎖定（用途或流程不符另以原因類別寫進稽核）。服務每次啟動時清空未用完的挑戰值，並每 10 分鐘清除已過期的列。
+- 簽章計數器在寫回時原子判定：保存值小於收到的值，或雙方皆為零（驗證器不支援計數）才成立；同一個計數的兩次並行驗證只有一次成立；驗簽之後憑證已被刪除時這次驗證不成立。
+- 第二步的簽章不成立、憑證不屬於該帳號或不存在、簽章計數器不增反減，回 401 `RULE_PASSKEY_VERIFY_FAILED` 並計入鎖定；回應不分原因，原因類別（`signature_invalid`、`credential_not_owned`、`credential_not_found`、`counter_regressed`、`challenge_mismatch`）只寫進稽核列 details 的 `reason`。
+- 具帳號管理權限（`user:manage`，不論來自直接指派、群組或外部群組映射）的帳號必須保留驗證器 App：未啟用時不得登錄 passkey（`RULE_PASSKEY_TOTP_REQUIRED`），有 passkey 時不得自助停用或重設驗證器 App（`RULE_PASSKEY_DELETE_FIRST`），強制註冊只列 `totp`，只有 passkey 者登入時先以 passkey 通過再補綁驗證器 App。有效權限於判定當下解析，解析失敗時拒絕。不論強制政策設定為何皆適用。
+- 帳號只有目前無法使用的 passkey 且未啟用驗證器 App 時，新增任何因子與刪除都回 400 `RULE_PASSKEY_ADMIN_REQUIRED`（由管理者停用多因素驗證後重新設定）。
+- 所有改變第二因子的操作（passkey 的登錄完成與刪除、驗證器 App 的啟用、停用與重設、管理端停用、補綁完成）對同一帳號逐一執行，取得互斥後重讀前提再寫入。新增 passkey 時，帳號尚未啟用的驗證器 App 密鑰一併清除。
+- 自助登錄只有在取選項時實際完成確認（驗證碼或 passkey 簽章）才算已確認；免確認發出的選項在完成時重查帳號現況，帳號已有第二因子則回 400 `RULE_PASSKEY_CONFIRMATION_REQUIRED`。
+- 強制註冊與補綁的憑證在 `enroll/setup` 與 `enroll/passkey/options` 寫入密鑰或挑戰值之前檢查憑證世代，已失效回 401 `AUTH_MFA_PENDING_TOKEN_INVALID`，待確認的密鑰與挑戰值不變。
+- 刪除帳號時，同一交易刪除該帳號的 passkey 與未用完的挑戰值。
+- 這十條路由對個人 API token 與 agent 一律關閉。
+
+登入回應（`POST /auth/login`、`POST /auth/oidc/exchange` 等第一步）新增欄位：
+
+| 欄位 | 出現時機 | 說明 |
+|---|---|---|
+| `mfa_methods` | `mfa_required` 為真 | 此刻可用的方式，`totp`、`passkey` 的子集；空陣列＝沒有可用方式，不發正式會話 |
+| `mfa_unavailable_reason` | `mfa_methods` 為空；或帳號的 passkey 全部登錄在另一個網址（此時 `mfa_methods` 可為非空，例如只有 `totp`） | `base_url_not_configured`、`base_url_invalid`、`base_url_not_https`、`base_url_ip_address`、`passkey_registered_elsewhere`；`mfa_methods` 非空時只會是 `passkey_registered_elsewhere` |
+| `enrollment_methods` | `mfa_enrollment_required` 為真 | 可選的註冊方式；passkey 功能不可用或帳號具帳號管理權限時只有 `totp` |
+| `enrollment_totp_required` | `mfa_enrollment_required` 為真，且 passkey 功能可用而帳號具帳號管理權限、因此只列 `totp` | 恆為 `true`；其他情形（含 passkey 功能不可用）不出現這個鍵 |
+| `mfa_totp_bind_required`、`totp_bind_token` | 以 passkey 通過第二步、須補綁驗證器 App | 以 `totp_bind_token` 呼叫 `enroll/setup`、`enroll/confirm`，完成後換發正式會話 |
+| `user.passkey_count` | 登入成功與 `GET /auth/me` | 帳號登錄的 passkey 數量（`totp_enabled` 只代表驗證器 App） |
+
+範例（只有 passkey 的帳號通過第一步）：
+
+```json
+{"mfa_required": true, "pending_token": "...", "mfa_methods": ["passkey"]}
+```
+
+範例（有驗證器 App、passkey 全部登錄在另一個網址的帳號通過第一步）：
+
+```json
+{"mfa_required": true, "pending_token": "...", "mfa_methods": ["totp"], "mfa_unavailable_reason": "passkey_registered_elsewhere"}
+```
+
+範例（具帳號管理權限、受強制註冊的帳號通過第一步）：
+
+```json
+{"mfa_enrollment_required": true, "enrollment_token": "...", "enrollment_methods": ["totp"], "enrollment_totp_required": true}
+```
+
+範例（`GET /auth/passkeys`）：
+
+```json
+{"data": [{"id": 3, "name": "office key", "created_at": "2026-12-01T09:00:00Z", "last_used_at": null, "usable_now": true}], "total": 1, "limit": 10, "available": true, "unavailable_reason": "", "origin": "https://bastion.example.com"}
+```
+
+範例（`GET /auth/me` 節錄）：
+
+```json
+{"id": 7, "username": "alice", "totp_enabled": false, "passkey_count": 2}
+```
+
+登入成功的稽核列 details 帶 `mfa_factor`（`totp` 或 `passkey`），使用 passkey 時另帶 `passkey_name`；經外部認證時照舊帶 `provider_id`、`provider_name`、`auth_method`。
+
+使用者列表（`GET /users`）與單筆讀取（`GET /users/:id`）新增兩個視圖欄位：`passkey_count`（數量）與 `totp_required_missing`（具帳號管理權限、有 passkey 而未啟用驗證器 App；每次讀取即時判定）。
+
+單筆讀取（`GET /users/:id`）的 `data` 另帶 `passkeys`：該帳號的逐把 passkey，形狀與 `GET /auth/passkeys` 的清單項目相同（`id`、`name`、`created_at`、`last_used_at`、`usable_now`），依加入時間排序，沒有 passkey 時為空陣列；`usable_now` 與本人清單同一判定。只讀，不含憑證識別碼、公鑰或其他驗證材料；使用者列表不帶這個欄位。查詢失敗時整個回應為內部錯誤（與 `passkey_count` 相同）。範例（節錄）：
+
+```json
+{"data": {"id": 12, "username": "bob", "totp_enabled": true, "passkey_count": 2, "passkeys": [{"id": 3, "name": "office key", "created_at": "2026-12-01T09:00:00Z", "last_used_at": "2026-12-01T10:00:00Z", "usable_now": true}, {"id": 5, "name": "old site key", "created_at": "2026-11-20T08:00:00Z", "last_used_at": null, "usable_now": false}]}}
+```
+
+passkey 相關稽核列 details 的附帶欄位（對使用者的回應不變）：
+
+| 稽核列 | 鍵 | 值 |
+|---|---|---|
+| 登錄成功（自助，以及強制註冊的登入成功列） | `confirmed_with` | `totp`（以驗證碼確認）、`passkey`（以另一把 passkey 確認）、`none`（帳號當時沒有任何第二因子，免確認；強制註冊一律為 `none`） |
+| 刪除成功 | `confirmed_with` | `totp` 或 `passkey` |
+| 改名成功 | `old_name` | 改名前的名稱（`passkey_name` 為新名稱） |
+| 刪除被拒或失敗 | `passkey_name` | 只在目標存在且屬於本人時帶；不存在或屬於他人時不帶 |
+| 登入第二步取選項或驗證失敗，原因是沒有可用的 passkey | `reason` | 與登入回應 `mfa_unavailable_reason` 同值：功能不可用時為 `base_url_not_configured`、`base_url_invalid`、`base_url_not_https`、`base_url_ip_address`，帳號的 passkey 全部登錄於另一個網址時為 `passkey_registered_elsewhere`；帳號沒有任何 passkey 時不帶 |
+| 管理端停用多因素驗證成功 | `target_username` | 目標帳號名稱 |
+| 登入第一步（本地密碼、目錄、外部單一登入）通過、但帳號完全沒有可用的驗證方式（`mfa_methods` 為空） | `reason` | 與登入回應 `mfa_unavailable_reason` 同值；列的動作、狀態（`success`）與附註（`mfa_pending`）不變。有可用方式時不帶 |
+
+錯誤碼：`RULE_PASSKEY_UNAVAILABLE`、`RULE_PASSKEY_NONE_USABLE`、`RULE_PASSKEY_VERIFY_FAILED`、`RULE_PASSKEY_CHALLENGE_EXPIRED`、`VALIDATION_PASSKEY_RESPONSE`、`RULE_PASSKEY_LIMIT_REACHED`、`VALIDATION_PASSKEY_NAME`、`CONFLICT_PASSKEY_NAME`、`NOTFOUND_PASSKEY`、`CONFLICT_PASSKEY_ALREADY_REGISTERED`、`RULE_PASSKEY_REGISTRATION_FAILED`、`RULE_PASSKEY_CONFIRMATION_REQUIRED`、`RULE_PASSKEY_CONFIRMATION_NOT_NEEDED`、`RULE_PASSKEY_CONFIRM_WITH_CODE`、`RULE_PASSKEY_CONFIRMATION_MISMATCH`、`VALIDATION_PASSKEY_CONFIRM_PURPOSE`、`RULE_PASSKEY_ADMIN_REQUIRED`、`RULE_PASSKEY_TOTP_REQUIRED`、`RULE_PASSKEY_DELETE_FIRST`。
 
 ---
 

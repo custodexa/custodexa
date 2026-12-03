@@ -350,6 +350,23 @@ func systemAlertCatalogData() []SystemAlertTypeDef {
 				{Name: "credential_count", Kind: SystemAlertParamInt, Required: false},
 			},
 		},
+		{
+			// 能管理其他使用者的帳號（有效權限含帳號管理，不論來源）只有 passkey、未啟用驗證器 App。
+			// 由週期性檢查以系統主體產生，目標為該帳號；同一次進入這個狀態只發一則。
+			// 帳號補綁驗證器 App、失去權限或不再有 passkey 後，使用者清單上的標示自動消失；告警本身照常人工處置。
+			Type:            port.SystemAlertPasskeyOnlyAdmin,
+			Group:           SystemAlertGroupIdentityPrivilege,
+			DefaultSeverity: model.AlertSeverityMedium,
+			Targets:         []port.SystemAlertTargetKind{port.SystemAlertTargetUser},
+			SystemActor:     true,
+			Params: []SystemAlertParamSpec{
+				// 該帳號的登入帳號（落地面以目標使用者識別碼在同一交易補查）
+				{Name: "target_username", Kind: SystemAlertParamOpaque, Required: true},
+				{Name: "passkey_count", Kind: SystemAlertParamInt, Required: true},
+				// 帳號管理權限的來源摘要（可省略）
+				{Name: "path", Kind: SystemAlertParamOpaque, Required: false},
+			},
+		},
 	}
 }
 

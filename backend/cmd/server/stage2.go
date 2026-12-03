@@ -532,6 +532,15 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	// 產品版本號：與 /health 同一個 Version 變數（建置時注入，單一事實源），
 	// 經登入回應與 GET /auth/me 帶給介面側欄——只給登入後的人看
 	authService.SetProductVersion(Version)
+	// passkey 的網域與允許來源：與外部單一登入回呼位址同一個對外位址設定（不另設欄位）
+	authService.SetPasskeyPublicBaseURL(cfg.OIDC.PublicBaseURL)
+	// 須保留驗證器 App 的判定：以帳號編號當下解析有效權限（含群組與外部群組映射），解析失敗即拒絕
+	authService.SetTOTPRequirementResolver(identity.AuthzTOTPRequirement{})
+	// passkey 挑戰值只活 5 分鐘：每次啟動清空，升級前或還原自備份的挑戰值不能在之後使用。
+	// 清不掉就不啟動——留下的列可能來自備份
+	if err := identity.ClearAllChallenges(database.DB); err != nil {
+		return fail("passkeyChallengeClear", err)
+	}
 	mark("authService")
 
 	// 初始化資產服務（憑證加解密走信封 key manager）
@@ -712,6 +721,8 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	userService.SetOwnerTransferGuard(authz.SelfGrantGuard{})
 	userService.SetSecurityPolicies(policyService)
 	userService.SetSessionTerminator(sessionService)
+	// 帳號詳情的逐把 passkey 清單：「目前是否可用」與本人清單讀同一個設定來源
+	userService.SetPasskeyRelyingParty(authService.PasskeyRelyingParty)
 	agentTokens := identity.NewAgentTokenService(database.DB, auditTxSink)
 	agentTokens.SetSessionTerminator(sessionService)
 	userService.SetAgentTokenService(agentTokens)
@@ -1407,6 +1418,16 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	starts[1].start, starts[1].stop = reviewReminderScheduler.Start, reviewReminderScheduler.Stop
 	inactivityService := identity.NewInactivityService(database.DB, policyService, userService, auditService)
 	inactivityScheduler := scheduler.NewInactivityCleanupScheduler(inactivityService)
+	// 認證流程短效資料的定期清除：外部單一登入的流程狀態與交棒憑證、passkey 挑戰值
+	inactivityScheduler.AddHousekeeping("oidc_flow_state", func(time.Time) { oidcLoginService.CleanupExpired() })
+	inactivityScheduler.AddHousekeeping("webauthn_challenges", func(now time.Time) {
+		identity.CleanupExpiredChallenges(database.DB, now)
+	})
+	// 只有 passkey 的管理者：以當下狀態判定，同一次進入只發一則系統告警（進入的路徑含成批操作，故不在寫入點判定）
+	passkeyOnlyAdminAlerter := identity.NewPasskeyOnlyAdminAlerter(database.DB, systemAlertSink, identity.AuthzTOTPRequirement{})
+	inactivityScheduler.AddHousekeeping("passkey_only_admin_alert", func(now time.Time) {
+		_, _ = passkeyOnlyAdminAlerter.ScanPasskeyOnlyAdmins(now) // 結果與錯誤由檢查器自行記錄
+	})
 	starts[2].start, starts[2].stop = inactivityScheduler.Start, inactivityScheduler.Stop
 	kekRetirementScheduler := scheduler.NewKEKRetirementScheduler(kekRetirementMonitor)
 	starts[3].start, starts[3].stop = kekRetirementScheduler.Start, kekRetirementScheduler.Stop

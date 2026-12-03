@@ -36,6 +36,7 @@ var frozenSystemAlertTable = map[port.SystemAlertType][2]string{
 	port.SystemAlertUnmanagedPrivilegedAccount:   {"identity_privilege", "high"},
 	port.SystemAlertPrivilegedAPITokenCreated:    {"identity_privilege", "high"},
 	port.SystemAlertAPITokenCredentialAttached:   {"identity_privilege", "medium"},
+	port.SystemAlertPasskeyOnlyAdmin:             {"identity_privilege", "medium"},
 }
 
 // nonSecretParamNames 名稱含秘密字樣但值不是秘密的參數：逐一列出並寫明理由，不放寬字樣判準本身。
@@ -82,8 +83,8 @@ func TestSystemAlertCatalogRegistry(t *testing.T) {
 			t.Errorf("%s 分組或預設分級與凍結表不符: %s/%s vs %v", d.Type, d.Group, d.DefaultSeverity, want)
 		}
 		groups[d.Group]++
-		if d.SystemActor != (d.Type == port.SystemAlertConcurrentInstanceDetected) {
-			t.Errorf("%s 的 SystemActor 旗標為 %v：只有 concurrent_instance_detected 可由系統主體產生", d.Type, d.SystemActor)
+		if d.SystemActor != (d.Type == port.SystemAlertConcurrentInstanceDetected || d.Type == port.SystemAlertPasskeyOnlyAdmin) {
+			t.Errorf("%s 的 SystemActor 旗標為 %v：只有 concurrent_instance_detected 與 passkey_only_admin 可由系統主體產生", d.Type, d.SystemActor)
 		}
 		if len(d.Targets) == 0 {
 			t.Errorf("%s 沒有宣告目標種類", d.Type)
@@ -102,7 +103,7 @@ func TestSystemAlertCatalogRegistry(t *testing.T) {
 			}
 		}
 	}
-	if groups["address_transport"] != 5 || groups["secret"] != 1 || groups["identity_privilege"] != 8 ||
+	if groups["address_transport"] != 5 || groups["secret"] != 1 || groups["identity_privilege"] != 9 ||
 		groups["security_settings"] != 7 || groups["notification"] != 1 {
 		t.Errorf("分組計數不符: %v", groups)
 	}

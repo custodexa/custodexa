@@ -34,7 +34,7 @@ func setupRehashEnv(t *testing.T) (*AuthService, *gorm.DB) {
 	}
 	seedAuthzState(t, db)
 	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.SecurityPolicy{},
-		&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
+		&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
 		// audit_logs：角色指派與其審計列同交易寫入（role-assignment-integrity）
 		&model.AuditLog{}, &model.UserRole{}); err != nil {
 		t.Fatalf("migrate: %v", err)

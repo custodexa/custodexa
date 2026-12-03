@@ -452,6 +452,78 @@ func TestAuthzBaselineToolingCases(t *testing.T) {
 		}
 	})
 
+	t.Run("body_object_added", func(t *testing.T) {
+		const id = "R/S01/GET /api/v1/auth/me"
+		user := func(name string) map[string]any { return map[string]any{"username": name, "totp_enabled": false} }
+		oldBody := map[string]any{"id": 1.0, "username": "alice", "user": user("alice"), "data": []any{user("a"), user("b")}}
+		newBody := deepCopyJSON(oldBody).(map[string]any)
+		newBody["passkey_count"] = 0.0
+		newBody["user"].(map[string]any)["passkey_count"] = 0.0
+		for _, x := range newBody["data"].([]any) {
+			x.(map[string]any)["passkey_count"] = 0.0
+			x.(map[string]any)["totp_required_missing"] = false
+		}
+		sel := approvedSelector{Group: "R", Subjects: []string{"S01"}, Keys: []string{"GET /api/v1/auth/me"}, Fields: []string{"body"}}
+		edits := []any{
+			map[string]any{"path": "$", "added": map[string]any{"passkey_count": 0.0}},
+			map[string]any{"path": "user", "added": map[string]any{"passkey_count": 0.0}},
+			map[string]any{"path": "data[]", "added": map[string]any{"passkey_count": 0.0, "totp_required_missing": false}},
+		}
+		ad := approvedDiffs{Entries: []approvedEntry{entry("AD-P", sel, map[string]any{bodyEditKey: map[string]any{"object_added": edits}})}}
+		if err := ad.validate(); err != nil {
+			t.Fatalf("valid object_added rejected: %v", err)
+		}
+		rec := func(b any) map[string]map[string]any {
+			return map[string]map[string]any{id: {"id": id, "status": 200.0, "body": deepCopyJSON(b)}}
+		}
+		for name, golden := range map[string]any{"full golden": oldBody, "summarized golden": forceSummarizeBody(deepCopyJSON(oldBody))} {
+			if r := compareRecords(rec(golden), rec(newBody), ad); r.failed() {
+				t.Errorf("%s: the declared object additions must pass: %s", name, r.summary(5))
+			}
+			mutate := map[string]func(m map[string]any){
+				"added field with another value": func(m map[string]any) { m["passkey_count"] = 2.0 },
+				"an undeclared added field":      func(m map[string]any) { m["user"].(map[string]any)["extra"] = true },
+				"an existing field changed":      func(m map[string]any) { m["username"] = "bob" },
+				"declared field missing on root": func(m map[string]any) { delete(m, "passkey_count") },
+				"declared field missing on one array element": func(m map[string]any) {
+					delete(m["data"].([]any)[1].(map[string]any), "totp_required_missing")
+				},
+				"array element with another value": func(m map[string]any) { m["data"].([]any)[0].(map[string]any)["totp_required_missing"] = true },
+				"an existing field removed":        func(m map[string]any) { delete(m["user"].(map[string]any), "totp_enabled") },
+			}
+			for what, f := range mutate {
+				b := deepCopyJSON(newBody).(map[string]any)
+				f(b)
+				if r := compareRecords(rec(golden), rec(b), ad); !r.failed() {
+					t.Errorf("%s: %s must fail", name, what)
+				}
+			}
+			missingPath := approvedDiffs{Entries: []approvedEntry{entry("AD-P", sel, map[string]any{bodyEditKey: map[string]any{"object_added": []any{
+				edits[0], edits[1], edits[2], map[string]any{"path": "absent", "added": map[string]any{"passkey_count": 0.0}},
+			}}})}}
+			if r := compareRecords(rec(golden), rec(newBody), missingPath); !r.failed() {
+				t.Errorf("%s: a path that reaches no object must fail", name)
+			}
+		}
+		// Wide conditions are refused: a declared value must be one concrete scalar,
+		// the path names object keys only, and nothing besides path and added.
+		for what, bad := range map[string]map[string]any{
+			"no added":         {"path": "user"},
+			"empty added":      {"path": "user", "added": map[string]any{}},
+			"object value":     {"path": "user", "added": map[string]any{"passkey_count": map[string]any{"any": true}}},
+			"list value":       {"path": "user", "added": map[string]any{"passkey_count": []any{0.0, 1.0}}},
+			"wildcard segment": {"path": "*", "added": map[string]any{"passkey_count": 0.0}},
+			"empty segment":    {"path": "user..x", "added": map[string]any{"passkey_count": 0.0}},
+			"nested root":      {"path": "user.$", "added": map[string]any{"passkey_count": 0.0}},
+			"unknown key":      {"path": "user", "added": map[string]any{"passkey_count": 0.0}, "match": map[string]any{"username": "alice"}},
+		} {
+			x := approvedDiffs{Entries: []approvedEntry{entry("AD-P", sel, map[string]any{bodyEditKey: map[string]any{"object_added": []any{bad}}})}}
+			if x.validate() == nil {
+				t.Errorf("object_added with %s must be rejected", what)
+			}
+		}
+	})
+
 	t.Run("seed_ledger", func(t *testing.T) {
 		l := seedLedgerFile{Version: 1, Golden: map[string]int{"audit_logs": 3},
 			Additions: []seedAddition{{Table: "audit_logs", Count: 1, Row: map[string]any{"resource": "x", "action": "create"}, Reason: "r"}}}

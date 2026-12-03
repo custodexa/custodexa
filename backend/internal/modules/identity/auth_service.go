@@ -68,6 +68,9 @@ type AuthService struct {
 	mfaNow func() time.Time
 	// mfaStageHook 密鑰覆寫與啟用在「讀取狀態之後、寫入之前」的觀測點；nil＝不觸發（僅測試注入）
 	mfaStageHook func(stage string)
+	// passkeyBase 對外位址設定值（passkey 的網域與允許來源由它推導，見 passkey_rp.go）；
+	// 未注入＝未設定＝passkey 不可用
+	passkeyBase passkeyBaseURL
 	// ldapResolver LDAP 登入路徑的單次設定解析。
 	// nil 表示本組裝完全不接目錄，登入流程跳過 LDAP 路徑；
 	// 「有接但未設定／已停用」由解析結果的 unavailable 態表達，兩者不混用
@@ -104,6 +107,8 @@ type AuthService struct {
 	productVersion string
 	// acctOps 帳號身分操作關卡（管理端停用 MFA）；nil 時只有控制權、沒有留痕落地面
 	acctOps *ProtectedAccountOps
+	// totpRequirement 判定帳號是否須保留驗證器 App（見 passkey_constraint.go）；nil＝不受約束
+	totpRequirement TOTPRequirementResolver
 }
 
 // SetProductVersion 注入產品版本號，供登入回應與 GET /auth/me 的使用者資訊帶出
@@ -232,11 +237,28 @@ type LoginResponse struct {
 	// MFA 兩階段登入：第一階段僅回 mfa_required + pending_token
 	MFARequired  bool   `json:"mfa_required,omitempty"`
 	PendingToken string `json:"pending_token,omitempty"`
+	// MFAMethods 第二步此刻可用的方式（totp、passkey）；只在需要第二步時出現。
+	// 以指標表達「有出現但為空」：空陣列代表沒有可用方式，原因在 MFAUnavailableReason
+	MFAMethods           *[]string `json:"mfa_methods,omitempty"`
+	MFAUnavailableReason string    `json:"mfa_unavailable_reason,omitempty"`
+
+	// 補綁驗證器 App：須保留驗證器 App 的帳號以 passkey 通過第二步後，不直接發正式會話，
+	// 改回此旗標與只能用於驗證器 App 設定與確認的憑證，完成綁定後才換發正式會話
+	MFATOTPBindRequired bool   `json:"mfa_totp_bind_required,omitempty"`
+	TOTPBindToken       string `json:"totp_bind_token,omitempty"`
 
 	// MFA 強制註冊（8.4.2）：受強制但未註冊 TOTP 者密碼驗證通過後回此，
 	// 持 enrollment_token 走 TOTP 綁定端點，綁定完成直接換發正式 token
 	MFAEnrollmentRequired bool   `json:"mfa_enrollment_required,omitempty"`
 	EnrollmentToken       string `json:"enrollment_token,omitempty"`
+	// EnrollmentMethods 註冊步驟可選的方式（totp，passkey 功能可用且帳號不須保留驗證器 App 時加上 passkey）
+	EnrollmentMethods []string `json:"enrollment_methods,omitempty"`
+	// EnrollmentTOTPRequired 帳號須保留驗證器 App 而註冊步驟只列驗證器 App 時為真；其他情形不出現
+	EnrollmentTOTPRequired bool `json:"enrollment_totp_required,omitempty"`
+
+	// MFAFactor／PasskeyName 本次第二步所用的因子種類與 passkey 名稱，僅供 handler 審計標註
+	MFAFactor   string `json:"-"`
+	PasskeyName string `json:"-"`
 
 	// 強制改密（8.3.5/2.2.2）：密碼（與 MFA，如有）驗證通過但須先改密，
 	// 回 change_token（僅可打 /auth/change-password），改密成功直接換發正式 token。
@@ -289,7 +311,10 @@ type UserInfo struct {
 	DisplayName string   `json:"display_name"`
 	Active      bool     `json:"active"`
 	Roles       []string `json:"roles"`
-	TOTPEnabled bool     `json:"totp_enabled"`
+	// TOTPEnabled 驗證器 App 是否已啟用（只代表驗證器 App，不代表 passkey）
+	TOTPEnabled bool `json:"totp_enabled"`
+	// PasskeyCount 帳號登錄的 passkey 數量（不論目前網域是否可用）
+	PasskeyCount int64 `json:"passkey_count"`
 	// IsLDAP：目錄服務供應的影子帳號——密碼由 LDAP 管理，前端據此隱藏自助改密
 	IsLDAP bool `json:"is_ldap"`
 	// ExternalCredential：憑證由外部提供者管理，一切本地密碼路徑皆不適用。
@@ -366,17 +391,25 @@ func (s *AuthService) Login(req *LoginRequest) (*LoginResponse, error) {
 		}
 	}
 
+	// 「有第二因子」＝驗證器 App 已啟用或至少一把 passkey（不論是否可用）。
+	// 查詢失敗 fail-close：不得當成沒有第二因子而直接發正式會話
+	hasSecondFactor, err := s.hasSecondFactor(user)
+	if err != nil {
+		return nil, err
+	}
+	enrollmentRequired := s.mfaEnrollmentRequired(user, hasSecondFactor)
+
 	// MFA 兩階段的 gate 依賴持久化旗標（第二階段重載使用者、明文不可得），
 	// 偵測命中但寫入失敗時 fail-close 拒絕進入第二階段——否則暫時性 DB 故障
 	// 會讓違規判定遺失、不合規者過完 MFA 取得正式會話。
 	// 純密碼路徑不受此限：in-memory 旗標在本請求內即完成 gate
-	if persistFailed && (user.TOTPEnabled || s.mfaEnrollmentRequired(user)) {
+	if persistFailed && (hasSecondFactor || enrollmentRequired) {
 		return nil, fmt.Errorf("登入時政策偵測狀態寫入失敗，拒絕進入 MFA 階段（user=%d）", user.ID)
 	}
 
-	// MFA 用戶：密碼/目錄驗證正確仍不發正式 token，改發短效 pending token 進入第二階段。
+	// 有第二因子的用戶：密碼/目錄驗證正確仍不發正式 token，改發短效 pending token 進入第二階段。
 	// 失敗計數歸零留給第二階段全過後（否則被竊密碼者可反覆過一階段重置 TOTP 失敗計數）
-	if user.TOTPEnabled {
+	if hasSecondFactor {
 		pendingToken, err := s.jwtManager.GenerateScopedToken(
 			user.ID, user.Username, user.EmailString(), primaryRoleOf(user),
 			crypto.ScopeMFAPending, mfaPendingTokenTTL, authCtx,
@@ -384,9 +417,15 @@ func (s *AuthService) Login(req *LoginRequest) (*LoginResponse, error) {
 		if err != nil {
 			return nil, err
 		}
+		methods, reason, err := s.secondStepMethods(user)
+		if err != nil {
+			return nil, err
+		}
 		return &LoginResponse{
 			MFARequired:                true,
 			PendingToken:               pendingToken,
+			MFAMethods:                 &methods,
+			MFAUnavailableReason:       reason,
 			PendingUserID:              user.ID,
 			PendingUsername:            user.Username,
 			AuthSource:                 authSource,
@@ -394,9 +433,9 @@ func (s *AuthService) Login(req *LoginRequest) (*LoginResponse, error) {
 		}, nil
 	}
 
-	// 受強制但未註冊 TOTP：密碼驗證通過，改發 enrollment token 走綁定流程，
+	// 受強制但沒有任何第二因子：密碼驗證通過，改發 enrollment token 走綁定流程，
 	// 綁定完成前不得取得正式會話。同樣不歸零計數（留給綁定完成後 finishLogin）
-	if s.mfaEnrollmentRequired(user) {
+	if enrollmentRequired {
 		enrollmentToken, err := s.jwtManager.GenerateScopedToken(
 			user.ID, user.Username, user.EmailString(), primaryRoleOf(user),
 			crypto.ScopeMFAEnrollment, mfaEnrollmentTokenTTL, authCtx,
@@ -404,9 +443,15 @@ func (s *AuthService) Login(req *LoginRequest) (*LoginResponse, error) {
 		if err != nil {
 			return nil, err
 		}
+		enrollMethods, totpRequired, err := s.enrollmentMethods(user)
+		if err != nil {
+			return nil, err
+		}
 		return &LoginResponse{
 			MFAEnrollmentRequired:      true,
 			EnrollmentToken:            enrollmentToken,
+			EnrollmentMethods:          enrollMethods,
+			EnrollmentTOTPRequired:     totpRequired,
 			PendingUserID:              user.ID,
 			PendingUsername:            user.Username,
 			AuthSource:                 authSource,
@@ -634,9 +679,10 @@ func (s *AuthService) auditExternalLocalLoginAttempt(user *model.User) {
 }
 
 // mfaEnrollmentRequired 判定用戶是否受 MFA 強制且尚未註冊：
-// 政策 off→從不；admin_only→僅 admin 角色；all→所有人。已註冊 TOTP 者不需 enrollment
-func (s *AuthService) mfaEnrollmentRequired(user *model.User) bool {
-	if user.TOTPEnabled || s.policies == nil {
+// 政策 off→從不；admin_only→僅 admin 角色；all→所有人。已有任一種第二因子者不需 enrollment。
+// hasSecondFactor 由呼叫端以 hasSecondFactor 取得（同一請求只查一次，兩個判斷點用同一個值）
+func (s *AuthService) mfaEnrollmentRequired(user *model.User, hasSecondFactor bool) bool {
+	if hasSecondFactor || s.policies == nil {
 		return false
 	}
 	switch s.policies.Get(policy.PolicyMFARequired) {
@@ -1211,6 +1257,7 @@ func (s *AuthService) buildLoginResponse(user *model.User, authCtx crypto.AuthCo
 		Active:             user.Active,
 		Roles:              roles,
 		TOTPEnabled:        user.TOTPEnabled,
+		PasskeyCount:       passkeyCountForDisplay(user.ID),
 		IsLDAP:             user.IsLDAP,
 		ExternalCredential: user.ExternalCredential,
 		ProvisioningOrigin: user.ProvisioningOrigin,
@@ -1312,9 +1359,14 @@ func (s *AuthService) LoginWithExternalIdentity(user *model.User, authCtx crypto
 	// 與走密碼進來，稽核面看到的必須是同一件事
 	s.checkRoleStateOnLogin(user)
 
-	// MFA 疊加：已註冊 TOTP 者不直接發正式會話，進入既有兩階段流程；
-	// scoped token 攜帶本次認證脈絡，使 MFA 完成點能複查 provider 與世代
-	if user.TOTPEnabled {
+	// MFA 疊加：有第二因子者（驗證器 App 或 passkey）不直接發正式會話，進入既有兩階段流程；
+	// scoped token 攜帶本次認證脈絡，使 MFA 完成點能複查 provider 與世代。
+	// 查詢失敗 fail-close，不得當成沒有第二因子
+	hasSecondFactor, err := s.hasSecondFactor(user)
+	if err != nil {
+		return nil, err
+	}
+	if hasSecondFactor {
 		pendingToken, err := s.jwtManager.GenerateScopedToken(
 			user.ID, user.Username, user.EmailString(), primaryRoleOf(user),
 			crypto.ScopeMFAPending, mfaPendingTokenTTL, authCtx,
@@ -1322,13 +1374,18 @@ func (s *AuthService) LoginWithExternalIdentity(user *model.User, authCtx crypto
 		if err != nil {
 			return nil, err
 		}
+		methods, reason, err := s.secondStepMethods(user)
+		if err != nil {
+			return nil, err
+		}
 		return &LoginResponse{
 			MFARequired: true, PendingToken: pendingToken,
+			MFAMethods: &methods, MFAUnavailableReason: reason,
 			PendingUserID: user.ID, PendingUsername: user.Username,
 			AuthSource: model.AuthSourceOIDC,
 		}, nil
 	}
-	if s.mfaEnrollmentRequired(user) {
+	if s.mfaEnrollmentRequired(user, hasSecondFactor) {
 		enrollmentToken, err := s.jwtManager.GenerateScopedToken(
 			user.ID, user.Username, user.EmailString(), primaryRoleOf(user),
 			crypto.ScopeMFAEnrollment, mfaEnrollmentTokenTTL, authCtx,
@@ -1336,9 +1393,13 @@ func (s *AuthService) LoginWithExternalIdentity(user *model.User, authCtx crypto
 		if err != nil {
 			return nil, err
 		}
+		enrollMethods, totpRequired, err := s.enrollmentMethods(user)
+		if err != nil {
+			return nil, err
+		}
 		return &LoginResponse{
-			MFAEnrollmentRequired: true, EnrollmentToken: enrollmentToken,
-			PendingUserID: user.ID, PendingUsername: user.Username,
+			MFAEnrollmentRequired: true, EnrollmentToken: enrollmentToken, EnrollmentMethods: enrollMethods,
+			EnrollmentTOTPRequired: totpRequired, PendingUserID: user.ID, PendingUsername: user.Username,
 			AuthSource: model.AuthSourceOIDC,
 		}, nil
 	}
@@ -1406,6 +1467,7 @@ func (s *AuthService) GetUserByID(userID uint) (*UserInfo, error) {
 		Active:             user.Active,
 		Roles:              roles,
 		TOTPEnabled:        user.TOTPEnabled,
+		PasskeyCount:       passkeyCountForDisplay(user.ID),
 		IsLDAP:             user.IsLDAP,
 		ExternalCredential: user.ExternalCredential,
 		ProvisioningOrigin: user.ProvisioningOrigin,
@@ -1537,4 +1599,15 @@ func (s *AuthService) loadDirectoryVariants(username string) (*directoryVariantS
 		}
 	}
 	return set, nil
+}
+
+// passkeyCountForDisplay 回應用的 passkey 數量（顯示性欄位）。查詢失敗不阻斷回應，記日誌後回 0；
+// 「是否需要第二步」不讀這個欄位，一律由 HasSecondFactor 判定並在失敗時拒絕。
+func passkeyCountForDisplay(userID uint) int64 {
+	n, err := CountPasskeys(database.DB, userID)
+	if err != nil {
+		log.Printf("[Passkey] 讀取 passkey 數量失敗 (userID=%d): %v", userID, err)
+		return 0
+	}
+	return n
 }

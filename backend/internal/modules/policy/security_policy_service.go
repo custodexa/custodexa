@@ -422,7 +422,7 @@ var policyDefs = []PolicyDef{
 		Key: PolicyMFARequired, Type: PolicyTypeEnum, Default: MFARequiredOff,
 		// PCI 8.4.2：CDE 全員 MFA（出廠 off 為易用取向）
 		EnumOrder: []string{MFARequiredOff, MFARequiredAdminOnly, MFARequiredAll},
-		Label:     "多因子驗證強制範圍",
+		Label:     "兩步驟驗證強制範圍",
 	},
 	{
 		// Web 會話 sliding 閒置窗口：距上次活動逾此分鐘數則刷新被拒、須重登。

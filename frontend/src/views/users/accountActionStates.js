@@ -4,7 +4,7 @@
  * 既有條件（與抽出前的列表頁相同，只依目標列本身）：
  * - 密碼與外部身分動作：agent 不出現；
  * - 設定密碼：外部憑證帳號為停用；
- * - 停用多因素驗證：只有已啟用才出現；
+ * - 停用多因素驗證：有任一種第二因子才出現（驗證器 App 已啟用，或至少一把 passkey）；
  * - 停用／啟用：依帳號狀態二選一；解鎖：鎖定期間才出現。
  *
  * 在既有條件上疊加伺服器下發的保護分類（`account_ops`，只有單筆讀取才有）：
@@ -31,6 +31,15 @@ export const isExternalAccount = (row) =>
   row?.external_credential === true ||
   (row?.external_credential === undefined && row?.is_ldap === true)
 
+/** 帳號登錄的 passkey 數量；舊後端或查詢失敗時欄位缺席，視為 0。 */
+export const passkeyCount = (row) => {
+  const n = Number(row?.passkey_count)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+}
+
+/** 有任一種第二因子：驗證器 App 已啟用，或至少一把 passkey（停用時一併移除）。 */
+export const hasSecondFactor = (row) => Boolean(row?.totp_enabled) || passkeyCount(row) > 0
+
 /** 鎖定期間：locked_until 未到才算。 */
 export const isLocked = (row) =>
   Boolean(row?.locked_until) && new Date(row.locked_until) > new Date()
@@ -51,7 +60,7 @@ function baseState(key, row) {
     case 'set_password':
       return { visible: !agent, disabled: isExternalAccount(row), reason: isExternalAccount(row) ? 'users.externalPasswordShort' : '' }
     case 'disable_mfa':
-      return { visible: Boolean(row?.totp_enabled), disabled: false, reason: '' }
+      return { visible: hasSecondFactor(row), disabled: false, reason: '' }
     case 'bind_identity':
       return { visible: !agent, disabled: false, reason: '' }
     case 'unbind_identity':

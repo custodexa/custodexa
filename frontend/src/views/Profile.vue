@@ -42,12 +42,25 @@
             </el-space>
           </el-descriptions-item>
           <el-descriptions-item :label="$t('profile.mfaLabel')">
+            <!-- 兩種因子分開寫：綠色標籤只寫「已啟用」，旁邊用一般文字列出有哪幾種 -->
             <el-tag
-              :type="mfaEnabled ? 'success' : 'info'"
+              :type="anyFactor ? 'success' : 'info'"
               size="small"
+              data-test="mfa-status-tag"
             >
-              {{ mfaEnabled ? $t('profile.statusEnabled') : $t('profile.statusDisabled') }}
+              {{ anyFactor ? $t('passkey.profile.on') : $t('profile.statusDisabled') }}
             </el-tag>
+            <span
+              v-if="anyFactor"
+              class="mfa-status-parts"
+              data-test="mfa-status-parts"
+            >
+              <span
+                v-for="(part, i) in factorParts"
+                :key="i"
+                class="mfa-status-part"
+              >{{ part }}{{ i < factorParts.length - 1 ? $t('passkey.profile.partSep') : '' }}</span>
+            </span>
           </el-descriptions-item>
         </el-descriptions>
         <!-- 身分欄位為權威、唯讀（PAM 治理）；LDAP 帳號另註明由目錄服務管理 -->
@@ -194,42 +207,110 @@
         </el-form>
       </div>
 
-      <!-- MFA 管理（自 MainLayout 安全設定 dialog 遷入，流程不變） -->
+      <!-- 兩步驟驗證：整列寬，驗證器 App 與 passkey 兩區 -->
       <div
         v-loading="infoLoading"
-        class="profile-card"
+        class="profile-card profile-wide"
+        data-test="mfa-card"
       >
         <div class="card-title">
           {{ $t('profile.mfaCardTitle') }}
         </div>
-        <template v-if="mfaEnabled">
-          <el-alert
-            :title="$t('profile.mfaEnabledTitle')"
-            :description="$t('profile.mfaEnabledDesc')"
-            type="success"
-            :closable="false"
-          />
+        <div class="card-hint">
+          {{ $t('passkey.profile.cardDesc') }}
+        </div>
+
+        <!-- 只剩無法使用的 passkey、沒有驗證器 App -->
+        <el-alert
+          v-if="onlyOldPasskeys"
+          type="warning"
+          :closable="false"
+          data-test="mfa-only-old"
+          :title="$t('passkey.profile.onlyOldTitle')"
+          :description="$t('passkey.profile.onlyOldDesc')"
+        />
+
+        <!-- 驗證器 App 一區 -->
+        <div
+          class="mfa-sec"
+          data-test="totp-section"
+        >
+          <div class="mfa-sec-head">
+            <div class="mfa-sec-main">
+              <div class="mfa-sec-title">
+                {{ $t('passkey.profile.totpTitle') }}
+                <el-tag
+                  :type="mfaEnabled ? 'success' : 'info'"
+                  size="small"
+                >
+                  {{ mfaEnabled ? $t('passkey.profile.on') : $t('passkey.profile.off') }}
+                </el-tag>
+              </div>
+              <div class="mfa-sec-desc">
+                {{ mfaEnabled ? $t('passkey.profile.totpDescOn') : $t('passkey.profile.totpDescOff') }}
+              </div>
+            </div>
+            <div class="mfa-sec-actions">
+              <template v-if="mfaEnabled">
+                <el-button
+                  v-if="!resetOpen"
+                  v-preview-write
+                  size="small"
+                  data-test="mfa-reset-open"
+                  :disabled="keepTotp"
+                  @click="openReset"
+                >
+                  {{ $t('profile.mfaResetTitle') }}
+                </el-button>
+                <el-button
+                  v-if="!disableOpen && !resetOpen"
+                  v-preview-write
+                  size="small"
+                  :type="keepTotp ? undefined : 'danger'"
+                  data-test="mfa-disable-open"
+                  :disabled="keepTotp"
+                  @click="openDisable"
+                >
+                  {{ $t('passkey.profile.totpDisable') }}
+                </el-button>
+              </template>
+              <el-button
+                v-else-if="!mfaSetup"
+                v-preview-write
+                size="small"
+                data-test="mfa-setup"
+                :loading="setupLoading"
+                :disabled="onlyOldPasskeys || totpSetupBlockedByOrigin"
+                @click="handleGenerateMFASetup"
+              >
+                {{ $t('profile.generateSecret') }}
+              </el-button>
+            </div>
+          </div>
+
+          <!-- 管理者有 passkey：不能重新設定或停用 -->
           <div
-            class="mfa-reset"
+            v-if="mfaEnabled && keepTotp"
+            class="mfa-sec-body"
+          >
+            <div
+              class="mfa-gray"
+              data-test="mfa-keep-totp"
+            >
+              {{ $t('passkey.profile.adminKeepTotp') }}
+            </div>
+          </div>
+
+          <!-- 重新設定驗證器：須輸入目前驗證器的驗證碼（沿用現況） -->
+          <div
+            v-if="mfaEnabled && resetOpen"
+            class="mfa-sec-body mfa-reset"
             data-test="mfa-reset"
           >
-            <div class="setup-label">
-              {{ $t('profile.mfaResetTitle') }}
+            <div class="mfa-reset-desc">
+              {{ $t('profile.mfaResetDesc') }}
             </div>
-            <template v-if="!resetOpen">
-              <div class="mfa-reset-desc">
-                {{ $t('profile.mfaResetDesc') }}
-              </div>
-              <el-button
-                v-preview-write
-                data-test="mfa-reset-open"
-                @click="openReset"
-              >
-                {{ $t('profile.mfaResetTitle') }}
-              </el-button>
-            </template>
             <el-form
-              v-else
               label-position="top"
               @submit.prevent
             >
@@ -238,83 +319,99 @@
                   v-model="resetCode"
                   maxlength="6"
                   inputmode="numeric"
+                  class="mfa-code-input"
                   :placeholder="$t('login.codePlaceholder')"
                   data-test="mfa-reset-code"
                   @input="handleResetCodeInput"
                   @keyup.enter="handleResetMFA"
                 />
               </el-form-item>
-              <div
-                v-if="resetError"
-                class="mfa-reset-error"
-                data-test="mfa-reset-error"
-              >
-                {{ resetError }}
-              </div>
-              <div class="mfa-reset-desc">
-                {{ $t('profile.mfaResetLostHint') }}
-              </div>
-              <div class="mfa-reset-actions">
-                <el-button @click="closeReset">
-                  {{ $t('common.cancel') }}
-                </el-button>
-                <el-button
-                  v-preview-write
-                  type="primary"
-                  :loading="resetting"
-                  data-test="mfa-reset-submit"
-                  @click="handleResetMFA"
-                >
-                  {{ $t('profile.mfaResetContinue') }}
-                </el-button>
-              </div>
             </el-form>
+            <div
+              v-if="resetError"
+              class="mfa-reset-error"
+              data-test="mfa-reset-error"
+            >
+              {{ resetError }}
+            </div>
+            <div class="mfa-reset-desc">
+              {{ $t('profile.mfaResetLostHint') }}
+            </div>
+            <div class="mfa-reset-actions">
+              <el-button
+                size="small"
+                @click="closeReset"
+              >
+                {{ $t('common.cancel') }}
+              </el-button>
+              <el-button
+                v-preview-write
+                size="small"
+                type="primary"
+                :loading="resetting"
+                data-test="mfa-reset-submit"
+                @click="handleResetMFA"
+              >
+                {{ $t('profile.mfaResetContinue') }}
+              </el-button>
+            </div>
           </div>
-          <el-form
-            label-position="top"
-            @submit.prevent
-          >
-            <el-form-item :label="$t('profile.disableMfaLabel')">
-              <el-input
-                v-model="disablePassword"
-                type="password"
-                :placeholder="$t('profile.currentPassword')"
-                show-password
-                @keyup.enter="handleDisableMFA"
-              />
-            </el-form-item>
-          </el-form>
-          <el-button
-            v-preview-write
-            type="danger"
-            :loading="disabling"
-            :disabled="!disablePassword"
-            @click="handleDisableMFA"
-          >
-            {{ $t('common.disableMfa') }}
-          </el-button>
-        </template>
 
-        <template v-else>
-          <el-alert
-            :title="$t('profile.mfaDisabledTitle')"
-            :description="$t('profile.mfaDisabledDesc')"
-            type="info"
-            :closable="false"
-          />
-
-          <el-button
-            v-if="!mfaSetup"
-            v-preview-write
-            type="primary"
-            :loading="setupLoading"
-            class="mfa-generate-btn"
-            @click="handleGenerateMFASetup"
+          <!-- 停用驗證器 App：按下才展開密碼欄 -->
+          <div
+            v-if="mfaEnabled && disableOpen"
+            class="mfa-sec-body"
+            data-test="mfa-disable-form"
           >
-            {{ $t('profile.generateSecret') }}
-          </el-button>
+            <el-form
+              label-position="top"
+              @submit.prevent
+            >
+              <el-form-item :label="$t('profile.disableMfaLabel')">
+                <el-input
+                  ref="disableInputRef"
+                  v-model="disablePassword"
+                  type="password"
+                  class="mfa-password-input"
+                  :placeholder="$t('profile.currentPassword')"
+                  show-password
+                  @keyup.enter="handleDisableMFA"
+                />
+              </el-form-item>
+            </el-form>
+            <div
+              class="mfa-gray"
+              data-test="mfa-disable-note"
+            >
+              {{ passkeys.length ? $t('passkey.profile.disableKeepPasskeys') : $t('passkey.profile.disableNoPasskeys') }}
+            </div>
+            <div class="mfa-reset-actions">
+              <el-button
+                size="small"
+                @click="closeDisable"
+              >
+                {{ $t('common.cancel') }}
+              </el-button>
+              <el-button
+                v-preview-write
+                size="small"
+                type="danger"
+                data-test="mfa-disable-submit"
+                :loading="disabling"
+                :disabled="!disablePassword"
+                @click="handleDisableMFA"
+              >
+                {{ $t('passkey.profile.totpDisable') }}
+              </el-button>
+            </div>
+          </div>
 
-          <template v-else>
+          <!-- K-3 就地顯示 QR code 與密鑰（沿用現況的設定內容） -->
+          <div
+            v-if="!mfaEnabled && mfaSetup"
+            class="mfa-sec-body"
+            data-test="mfa-setup-panel"
+          >
             <el-alert
               v-if="resetWarning"
               :title="$t('profile.mfaResetWarnTitle')"
@@ -324,78 +421,115 @@
               show-icon
               data-test="mfa-reset-warning"
             />
-            <div class="setup-field">
-              <div class="setup-label">
-                {{ $t('profile.scanQr') }}
-              </div>
+            <div class="mfa-setup">
               <MfaQrCode :value="mfaSetup.otpauth_url" />
-            </div>
-            <div class="setup-field">
-              <div class="setup-label">
-                {{ $t('profile.otpauthLabel') }}
-              </div>
-              <div class="setup-value">
-                <code>{{ mfaSetup.otpauth_url }}</code>
-                <el-button
-                  size="small"
-                  text
-                  @click="copyToClipboard(mfaSetup.otpauth_url)"
+              <div class="mfa-setup-fields">
+                <div class="setup-field">
+                  <div class="setup-label">
+                    {{ $t('profile.scanQr') }}
+                  </div>
+                  <div class="setup-value">
+                    <code>{{ mfaSetup.secret }}</code>
+                    <el-button
+                      size="small"
+                      text
+                      @click="copyToClipboard(mfaSetup.secret)"
+                    >
+                      {{ $t('common.copy') }}
+                    </el-button>
+                  </div>
+                </div>
+                <div class="setup-field">
+                  <div class="setup-label">
+                    {{ $t('profile.otpauthLabel') }}
+                  </div>
+                  <div class="setup-value">
+                    <code>{{ mfaSetup.otpauth_url }}</code>
+                    <el-button
+                      size="small"
+                      text
+                      @click="copyToClipboard(mfaSetup.otpauth_url)"
+                    >
+                      {{ $t('common.copy') }}
+                    </el-button>
+                  </div>
+                </div>
+                <el-form
+                  label-position="top"
+                  @submit.prevent
                 >
-                  {{ $t('common.copy') }}
-                </el-button>
-              </div>
-            </div>
-            <div class="setup-field">
-              <div class="setup-label">
-                {{ $t('profile.secretManualLabel') }}
-              </div>
-              <div class="setup-value">
-                <code>{{ mfaSetup.secret }}</code>
-                <el-button
-                  size="small"
-                  text
-                  @click="copyToClipboard(mfaSetup.secret)"
-                >
-                  {{ $t('common.copy') }}
-                </el-button>
-              </div>
-            </div>
-            <el-form
-              label-position="top"
-              @submit.prevent
-            >
-              <el-form-item :label="$t('profile.enableCodeLabel')">
-                <el-input
-                  v-model="enableCode"
-                  maxlength="6"
-                  inputmode="numeric"
-                  :placeholder="$t('login.codePlaceholder')"
-                  @input="handleEnableCodeInput"
-                  @keyup.enter="handleEnableMFA"
+                  <el-form-item :label="$t('profile.enableCodeLabel')">
+                    <el-input
+                      v-model="enableCode"
+                      maxlength="6"
+                      inputmode="numeric"
+                      class="mfa-code-input"
+                      :placeholder="$t('login.codePlaceholder')"
+                      @input="handleEnableCodeInput"
+                      @keyup.enter="handleEnableMFA"
+                    />
+                  </el-form-item>
+                </el-form>
+                <el-alert
+                  v-if="waitHint"
+                  :title="$t('profile.mfaResetWaitTitle')"
+                  :description="$t('profile.mfaResetWaitDesc')"
+                  type="info"
+                  :closable="false"
+                  show-icon
+                  data-test="mfa-reset-wait"
                 />
-              </el-form-item>
-            </el-form>
-            <el-alert
-              v-if="waitHint"
-              :title="$t('profile.mfaResetWaitTitle')"
-              :description="$t('profile.mfaResetWaitDesc')"
-              type="info"
-              :closable="false"
-              show-icon
-              data-test="mfa-reset-wait"
-            />
-            <el-button
-              v-preview-write
-              type="primary"
-              :loading="enabling"
-              :disabled="enableCode.length !== 6"
-              @click="handleEnableMFA"
-            >
-              {{ $t('profile.enableMFA') }}
-            </el-button>
-          </template>
-        </template>
+                <div class="mfa-reset-actions">
+                  <el-button
+                    size="small"
+                    data-test="mfa-setup-cancel"
+                    @click="cancelSetup"
+                  >
+                    {{ $t('common.cancel') }}
+                  </el-button>
+                  <el-button
+                    v-preview-write
+                    size="small"
+                    type="primary"
+                    :loading="enabling"
+                    :disabled="enableCode.length !== 6"
+                    @click="handleEnableMFA"
+                  >
+                    {{ $t('profile.enableMFA') }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- passkey 一區 -->
+        <PasskeySection
+          :passkeys="passkeys"
+          :available="passkeyAvailable"
+          :limit="passkeyLimit"
+          :totp-enabled="mfaEnabled"
+          :constrained="constrained"
+          :only-old="onlyOldPasskeys"
+          :loading="passkeysLoading"
+          :origin="passkeyOrigin"
+          @added="loadPasskeys"
+          @renamed="onPasskeyRenamed"
+          @deleted="loadPasskeys"
+        />
+        <div
+          v-if="passkeysError"
+          class="mfa-reset-error"
+          data-test="pk-load-error"
+        >
+          {{ passkeysError }}
+        </div>
       </div>
+
+      <TotpPasskeyConfirmDialog
+        v-model="totpConfirmOpen"
+        @confirmed="onTotpConfirmed"
+      />
 
       <!-- API token：全寬放在最下方，與密碼、兩步驟驗證同屬「本人的登入與存取設定」 -->
       <ApiTokenSection
@@ -407,11 +541,13 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import MfaQrCode from '@/components/MfaQrCode.vue'
 import ApiTokenSection from '@/components/api-token/ApiTokenSection.vue'
+import PasskeySection from '@/components/passkey/PasskeySection.vue'
+import TotpPasskeyConfirmDialog from '@/components/passkey/TotpPasskeyConfirmDialog.vue'
 import { roleLabel } from '@/constants/roles'
 import { t } from '@/i18n'
 import { resolveApiError } from '@/api/error'
@@ -425,6 +561,8 @@ import {
   changePassword,
   updateProfileDisplayName,
 } from '@/api/auth'
+import { listPasskeys } from '@/api/passkeys'
+import { isOriginMismatch } from '@/utils/webauthn'
 import { previewWrite as vPreviewWrite } from '@/directives/previewWrite'
 
 const MFA_CODE_LENGTH = 6
@@ -459,6 +597,54 @@ const identityNote = computed(() => {
 const displayNameInput = ref('')
 const displayNameError = ref('')
 const displayNameSaving = ref(false)
+
+// —— passkey（清單、功能可用狀態）——
+const passkeys = ref([])
+const passkeyAvailable = ref(true)
+const passkeyLimit = ref(10)
+const passkeysLoading = ref(false)
+const passkeysError = ref('')
+// 清單回應的 origin（唯一允許的來源）；舊後端沒有這個值
+const passkeyOrigin = ref('')
+
+const loadPasskeys = async () => {
+  passkeysLoading.value = true
+  passkeysError.value = ''
+  try {
+    const res = await listPasskeys()
+    passkeys.value = Array.isArray(res?.data) ? res.data : []
+    passkeyAvailable.value = res?.available !== false
+    passkeyLimit.value = Number(res?.limit) || 10
+    passkeyOrigin.value = typeof res?.origin === 'string' ? res.origin : ''
+  } catch (error) {
+    passkeysError.value = t('passkey.profile.loadFailed')
+    console.error('取得 passkey 清單失敗:', error?.response?.data?.code || error?.message)
+  } finally {
+    passkeysLoading.value = false
+  }
+}
+
+const onPasskeyRenamed = ({ id, name }) => {
+  passkeys.value = passkeys.value.map((p) => (p.id === id ? { ...p, name } : p))
+}
+
+// 可以管理其他使用者的帳號：須保留驗證器 App（以 /auth/me 的有效權限判定，強制點在後端）
+const constrained = computed(
+  () => Array.isArray(account.value.permissions) && account.value.permissions.includes('user:manage')
+)
+const anyFactor = computed(() => mfaEnabled.value || passkeys.value.length > 0)
+const factorParts = computed(() => {
+  const parts = []
+  if (mfaEnabled.value) parts.push(t('passkey.profile.partTotp'))
+  if (passkeys.value.length) parts.push(t('passkey.profile.partPasskeys', { n: passkeys.value.length }))
+  return parts
+})
+// 只剩登錄於另一個位址的 passkey、又沒有驗證器 App：沒有辦法確認本人
+const onlyOldPasskeys = computed(
+  () => !mfaEnabled.value && passkeys.value.length > 0 && passkeys.value.every((p) => !p.usable_now)
+)
+// 管理者有 passkey 時必須保留驗證器 App：不能重新設定或停用
+const keepTotp = computed(() => constrained.value && passkeys.value.length > 0)
 
 const loadAccount = async () => {
   infoLoading.value = true
@@ -599,6 +785,9 @@ const enableCode = ref('')
 const enabling = ref(false)
 const disablePassword = ref('')
 const disabling = ref(false)
+const disableOpen = ref(false)
+const disableInputRef = ref(null)
+const totpConfirmOpen = ref(false)
 
 // 已啟用 MFA 時重新設定驗證器：須輸入目前驗證器的驗證碼
 const resetOpen = ref(false)
@@ -662,7 +851,47 @@ const handleResetMFA = async () => {
   }
 }
 
+// 設定驗證器 App 要先以 passkey 確認、而目前是自其他網址開啟：動手前擋下（說明在 passkey 一區）
+const totpSetupBlockedByOrigin = computed(
+  () => passkeys.value.some((p) => p.usable_now) && isOriginMismatch(passkeyOrigin.value)
+)
+
+// 設定驗證器 App：帳號已有 passkey 時先以既有 passkey 確認（K-1），否則直接產生密鑰（沿用現況）
 const handleGenerateMFASetup = async () => {
+  if (totpSetupBlockedByOrigin.value) return
+  if (passkeys.value.some((p) => p.usable_now)) {
+    totpConfirmOpen.value = true
+    return
+  }
+  await generateMFASetup()
+}
+
+const onTotpConfirmed = (setup) => {
+  mfaSetup.value = { secret: setup.secret, otpauth_url: setup.otpauth_url }
+  enableCode.value = ''
+}
+
+// 出現 QR code 後按取消：驗證器 App 維持未啟用（K-5 右）
+const cancelSetup = () => {
+  mfaSetup.value = null
+  enableCode.value = ''
+  waitHint.value = false
+  resetWarning.value = false
+}
+
+const openDisable = async () => {
+  disableOpen.value = true
+  disablePassword.value = ''
+  await nextTick()
+  disableInputRef.value?.focus()
+}
+
+const closeDisable = () => {
+  disableOpen.value = false
+  disablePassword.value = ''
+}
+
+const generateMFASetup = async () => {
   setupLoading.value = true
   try {
     const response = await getMFASetup()
@@ -695,7 +924,7 @@ const handleEnableMFA = async () => {
     } else {
       await enableMFA({ code: enableCode.value })
     }
-    ElMessage.success(t('profile.mfaEnabledTitle'))
+    ElMessage.success(t('passkey.profile.totpEnabled'))
     mfaEnabled.value = true
     mfaSetup.value = null
     resetWarning.value = false
@@ -718,9 +947,10 @@ const handleDisableMFA = async () => {
   disabling.value = true
   try {
     await disableMFA({ password: disablePassword.value })
-    ElMessage.success(t('profile.mfaDisabledMessage'))
+    // 帳號還有 passkey 時兩步驟驗證仍在（用 passkey），只說停用了驗證器 App
+    ElMessage.success(passkeys.value.length ? t('passkey.profile.totpDisabled') : t('profile.mfaDisabledMessage'))
     mfaEnabled.value = false
-    disablePassword.value = ''
+    closeDisable()
   } catch (error) {
     console.error('停用 MFA 失敗:', error)
   } finally {
@@ -740,6 +970,7 @@ const copyToClipboard = async (text) => {
 
 onMounted(() => {
   void loadAccount()
+  void loadPasskeys()
 })
 </script>
 
@@ -796,15 +1027,103 @@ onMounted(() => {
   margin-bottom: var(--ot-space-md);
 }
 
-.mfa-generate-btn {
-  align-self: flex-start;
+.mfa-status-parts {
+  margin-left: 6px;
+  font-size: var(--ot-font-size-sm);
+  color: var(--ot-text-secondary);
+}
+
+/* 每一項不拆行（「passkey 1 把」不在數字前斷開） */
+.mfa-status-part {
+  white-space: nowrap;
+}
+
+/* 兩步驟驗證卡內的一區（驗證器 App、passkey 共用同一個外框樣式） */
+.mfa-sec {
+  border: 1px solid var(--ot-border-subtle);
+  border-radius: var(--ot-radius-md);
+  background-color: var(--ot-bg-page);
+}
+
+.mfa-sec-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ot-space-md);
+  padding: 14px 16px;
+}
+
+.mfa-sec-main {
+  min-width: 0;
+}
+
+.mfa-sec-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ot-space-sm);
+  font-size: var(--ot-font-size-md);
+  font-weight: 600;
+  color: var(--ot-text-primary);
+}
+
+.mfa-sec-desc {
+  margin-top: 4px;
+  font-size: var(--ot-font-size-sm);
+  color: var(--ot-text-secondary);
+  line-height: 1.6;
+}
+
+.mfa-sec-actions {
+  display: flex;
+  gap: var(--ot-space-sm);
+  flex: none;
+  align-items: center;
+}
+
+.mfa-sec-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.mfa-sec-body {
+  border-top: 1px solid var(--ot-border-subtle);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mfa-gray {
+  font-size: var(--ot-font-size-sm);
+  color: var(--ot-text-secondary);
+  line-height: 1.6;
+}
+
+.mfa-code-input,
+.mfa-password-input {
+  max-width: 260px;
+}
+
+.mfa-setup {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.mfa-setup-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mfa-setup-fields .el-form-item {
+  margin-bottom: 0;
 }
 
 .mfa-reset {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  margin: 16px 0;
 }
 
 .mfa-reset-desc {

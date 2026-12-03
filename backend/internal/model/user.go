@@ -83,6 +83,20 @@ type User struct {
 	// 單筆讀取的處理路徑填值（真假都填），其他共用本型別的回應維持 nil、鍵不出現。
 	ApproverOnly *bool `gorm:"-" json:"approver_only,omitempty"`
 
+	// PasskeyCount 帳號登錄的 passkey 數量；TOTPRequiredMissing 帳號具帳號管理權限、有 passkey 而未啟用
+	// 驗證器 App（須補綁）。兩者皆為查詢時視圖欄位：只在使用者列表與單筆讀取的處理路徑填值（真假都填），
+	// 其他共用本型別的回應維持 nil、鍵不出現。
+	PasskeyCount        *int64 `gorm:"-" json:"passkey_count,omitempty"`
+	TOTPRequiredMissing *bool  `gorm:"-" json:"totp_required_missing,omitempty"`
+
+	// Passkeys 帳號的逐把 passkey（名稱、加入與最後使用時間、目前是否可用），只讀。查詢時視圖欄位：只在
+	// 單筆讀取的處理路徑填值（沒有 passkey 時為空陣列），使用者列表與其他共用本型別的回應維持 nil、鍵不出現。
+	Passkeys *[]PasskeyView `gorm:"-" json:"passkeys,omitempty"`
+
+	// PasskeyAdminAlertedAt 「只有 passkey 的管理者」系統告警的去重標記：發出告警時寫入，週期性檢查看到
+	// 帳號已離開該狀態時清空。只由該檢查以單欄更新寫入，不出現在任何回應。
+	PasskeyAdminAlertedAt *time.Time `json:"-"`
+
 	// CredentialEpoch 使用者級憑證世代（單調遞增）。
 	//
 	// provider 級的 AuthEpoch 只能涵蓋「與某 provider 有關」的失效；下列操作與

@@ -13,15 +13,34 @@ import (
 // user_roles／user_group_members 同時被 User／Role／UserGroup 的 many2many 標籤隱式宣告：
 // 與這些 model 同批遷移時，關聯表會先以兩欄形態建出，之後缺 scope_kind 等欄位，
 // 解析器查詢即以 no such column 失敗。分兩批遷移可確保關聯表以完整 model 為準。
+//
+// 遷移 User 時一併遷移 passkey 表：登入第一步之後以「驗證器 App 已啟用或至少一把 passkey」
+// 判定是否需要第二步，該查詢在正式庫恆有表（migration 建立），測試庫缺表會使登入以錯誤結束。
+// 挑戰值表同理：刪除帳號在同一交易刪除該帳號的 passkey 與未用完的挑戰值。
 func migrateWithAuthz(db *gorm.DB, models ...interface{}) error {
 	var rest, tail []interface{}
+	hasUser, hasPasskey, hasChallenge := false, false, false
 	for _, m := range models {
 		switch m.(type) {
 		case *model.UserRole, *model.UserGroupMember, *model.UserGroupRole, *model.RoleBindingNode:
 			tail = append(tail, m)
 		default:
+			switch m.(type) {
+			case *model.User:
+				hasUser = true
+			case *model.WebAuthnCredential:
+				hasPasskey = true
+			case *model.WebAuthnChallenge:
+				hasChallenge = true
+			}
 			rest = append(rest, m)
 		}
+	}
+	if hasUser && !hasPasskey {
+		rest = append(rest, &model.WebAuthnCredential{})
+	}
+	if hasUser && !hasChallenge {
+		rest = append(rest, &model.WebAuthnChallenge{})
 	}
 	if len(rest) > 0 {
 		if err := db.AutoMigrate(rest...); err != nil {

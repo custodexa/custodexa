@@ -321,6 +321,12 @@
       "text": "{actor} used API token \"{token_name}\" to import assets; {asset_count} of them reference {credential_count} stored credential(s)."
     }
   },
+  "passkey_only_admin": {
+    "default": {
+      "title": "Administrator hasn't set up an authenticator app",
+      "text": "\"{target_username}\" can manage other users but has only passkeys ({passkey_count}) and no authenticator app[; permission granted via: {path}]. This account won't be able to sign in if the system address changes. They'll be asked to set up an authenticator app at next sign-in; the flag on the user list disappears once they do."
+    }
+  },
   "notification_delivery_abandoned": {
     "default": {
       "title": "Notification delivery abandoned",

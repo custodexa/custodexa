@@ -491,6 +491,23 @@ var migrations = []Migration{
 		Up:      applyTargetedNotification,
 		Down:    rollbackTargetedNotification,
 	},
+	{
+		// passkey：新表 webauthn_credentials（帳號登錄的 passkey）與 webauthn_challenges（短效挑戰值）。
+		// 純新增，不動 users，無資料步驟。**不提供 Down**：回退只走還原升級前備份，
+		// 發行清單不宣告可直接降回前一版。
+		Version: "20261201_webauthn",
+		Name:    "webauthn",
+		Up:      applyWebAuthn,
+		Down:    rollbackWebAuthn,
+	},
+	{
+		// 只有 passkey 的管理者告警的去重標記：users 加 passkey_admin_alerted_at（可空）。
+		// 純加法，無資料步驟。Down 刪欄（有損，只供 parity 守衛與開發環境）。
+		Version: "20261201_passkey_admin_alert_mark",
+		Name:    "passkey_admin_alert_mark",
+		Up:      applyPasskeyAdminAlertMark,
+		Down:    rollbackPasskeyAdminAlertMark,
+	},
 }
 
 // schemaDDLStatements 全部 schema DDL：baseline ＋ baseline 之後的增量建表／加欄／刪欄。
@@ -568,7 +585,9 @@ func schemaDDLStatements() []string {
 	out = append(out, notificationDeliveryLayerDDL()...)
 	out = append(out, notificationDeliveryLastFailedDDL()...)
 	out = append(out, notificationDeliveryEndedAtDDL()...)
-	return append(out, targetedNotificationDDL()...)
+	out = append(out, targetedNotificationDDL()...)
+	out = append(out, webauthnDDL()...)
+	return append(out, passkeyAdminAlertMarkDDL()...)
 }
 
 // applyMigrationsAfterBaseline 依序執行 baseline 之後的全部增量（pg parity

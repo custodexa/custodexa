@@ -20,6 +20,18 @@ func AgentRouteDecision(method, path string) (allowed, registered bool) {
 		"GET /api/v1/identity-sources/:type/:sourceId/external-groups",
 		"PUT /api/v1/identity-sources/:type/:sourceId/external-groups/:externalGroupId":
 		return false, true
+	// passkey：登入第二步、強制註冊、自助管理與確認。只接受人類使用者的憑證，對 agent 一律關閉
+	case "POST /api/v1/auth/mfa/passkey/options",
+		"POST /api/v1/auth/mfa/passkey/verify",
+		"POST /api/v1/auth/mfa/enroll/passkey/options",
+		"POST /api/v1/auth/mfa/enroll/passkey/finish",
+		"GET /api/v1/auth/passkeys",
+		"POST /api/v1/auth/passkeys/register/options",
+		"POST /api/v1/auth/passkeys/register/finish",
+		"POST /api/v1/auth/passkeys/confirm/options",
+		"PATCH /api/v1/auth/passkeys/:id",
+		"DELETE /api/v1/auth/passkeys/:id":
+		return false, true
 	case "GET /api/v1/agent-tasks/:requestId", "GET /api/v1/agent-tasks", "GET /api/v1/users/:id/agent-breaker/events":
 		return false, true
 	case "GET /api/v1/my/agents", "POST /api/v1/my/agents":

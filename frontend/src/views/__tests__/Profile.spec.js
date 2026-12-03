@@ -25,6 +25,16 @@ vi.mock('@/api/auth', () => ({
   updateProfileDisplayName: (...a) => updateProfileDisplayNameMock(...a),
 }))
 
+// passkey 一區另有專屬測試（ProfilePasskey.spec.js）；此處給空清單，讓本檔只驗其他卡片
+vi.mock('@/api/passkeys', () => ({
+  listPasskeys: vi.fn().mockResolvedValue({ data: [], total: 0, limit: 10, available: true, unavailable_reason: '' }),
+  passkeyRegisterOptions: vi.fn(),
+  passkeyRegisterFinish: vi.fn(),
+  passkeyConfirmOptions: vi.fn(),
+  renamePasskey: vi.fn(),
+  deletePasskey: vi.fn(),
+}))
+
 // API token 區塊另有專屬測試；此處給空清單，讓本檔只驗其他卡片
 vi.mock('@/api/apiTokens', () => ({
   getMyApiTokens: vi.fn().mockResolvedValue({ data: [], eligibility: { can_create: false }, restore: {} }),

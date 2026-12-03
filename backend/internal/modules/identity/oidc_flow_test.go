@@ -36,7 +36,7 @@ func setupOIDCEnv(t *testing.T) (*OIDCLoginService, *OIDCProviderService, *gorm.
 	sqlDB.SetMaxOpenConns(1)
 
 	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.SecurityPolicy{},
-		&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
+		&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
 		&model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{},
 		&model.OIDCFlowState{}, &model.OIDCLoginTicket{},
 		// 群組映射兩表：登入路徑在 provider 未設群組宣告名時會對規則表做一次

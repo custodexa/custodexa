@@ -58,6 +58,9 @@ var tableOwner = map[string]string{
 	// 個人 API token 兩表：與 agent_tokens 同屬憑證生命週期，建立與撤銷都在帳號層級鎖內，由 identity 維護
 	"api_tokens":      "identity",
 	"api_token_roles": "identity",
+	// passkey 與其挑戰值：第二因子的集合與儀式狀態，登錄、取用與清除都在使用者級憑證鎖內，由 identity 維護
+	"webauthn_credentials": "identity",
+	"webauthn_challenges":  "identity",
 	// 使用者對版本說明的關閉狀態：只存個人偏好，由 identity 的本人服務讀寫
 	"user_release_guidance":    "identity",
 	"users":                    "identity",
@@ -219,6 +222,7 @@ var nonTableModelStructs = map[string]bool{
 	"request_origins":                true, // RequestOrigin：請求識別與來源位址的值物件（放在 context），不是表
 	"request_origin_keys":            true, // requestOriginKey：請求識別與來源位址的 context 鍵型別，不是表
 	"audit_attributions":             true, // auditAttribution：稽核歸因標示的值物件（放在交易 context），不是表
+	"passkey_views":                  true, // PasskeyView：passkey 清單一列的回應形狀（本人清單與帳號詳情共用），不是表
 }
 
 // infraTables 不屬於任何業務模組的基礎設施表／系統目錄。

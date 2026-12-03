@@ -97,7 +97,7 @@ func orphanMigrate(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	seedAuthzState(t, db)
 	if err := db.AutoMigrate(&model.APIToken{}, &model.APITokenRole{}, &model.User{}, &model.Role{}, &model.SecurityPolicy{},
-		&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
+		&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
 		&model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{},
 		&model.OIDCFlowState{}, &model.OIDCLoginTicket{},
 		&model.GroupRoleMapping{}, &model.UserRoleMapping{},

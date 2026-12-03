@@ -89,6 +89,8 @@ var principalConstructionSites = []constructionSite{
 		"被指派帳號是否為超級管理者，不得套用操作者的限定"},
 	{"TokenFacts{}", "internal/modules/identity/protected_account_ops.go", "ProtectedAccountOps.Gate", 1, classTarget, dispFullIdentity,
 		"被操作帳號是否持保護角色，不得套用操作者的限定"},
+	{"TokenFacts{}", "internal/modules/identity/passkey_constraint.go", "AuthzTOTPRequirement.RequiresTOTP", 1, classTarget, dispFullIdentity,
+		"帳號本身是否具帳號管理權限（須保留驗證器 App），以帳號完整身分判定，不得套用任何請求的限定"},
 	{"TokenFacts{}", "internal/modules/authz/self_grant_guard.go", "SelfGrantGuard.CheckOwnerTransfer", 1, classTarget, dispFullIdentity,
 		"agent 新擁有者帳號的連線豁免資格"},
 

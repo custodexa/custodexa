@@ -1,13 +1,13 @@
 {
  "commit": "daca3314",
  "captured_at": "2026-10-15",
- "routes": 371,
- "routes_sha256": "a9e897ecb6bce7763b706d8ebf3a58d8b80267d23505f64a910a987e88df075d",
+ "routes": 381,
+ "routes_sha256": "7813c06613c8b04d7d2aa6db6ea0dd38157a19e1391affeab45d8f2f4c08226a",
  "entry_rules": 37,
  "groups": {
   "B": 82,
   "I": 27,
-  "R": 5565,
+  "R": 5715,
   "T": 9
  },
  "schema": {
@@ -1098,6 +1098,7 @@
   "2026-11-14 R: Add four single-read routes: one node, one user group, one authorization rule and one asset account, each answering as the caller's own list shows that item; no existing record changes (recapture at commit 5d174d173-worktree)",
   "2026-11-15 R: Two single-rule read routes join the external group mapping API, one per rule kind; no existing recorded answer or write changes (recapture at commit 291007cff)",
   "2026-11-20 R: Notification delivery layer: new read-only delivery records route for notification channels (recapture on a working tree based on commit efd39134f)",
-  "2026-11-23 R: Add alert batch review route (recapture at commit unknown)"
+  "2026-11-23 R: Add alert batch review route (recapture at commit unknown)",
+  "2026-12-01 R: Add passkey routes: sign-in second step, first-time enrollment with a passkey, and self-service passkey management (recapture at commit unknown)"
  ]
 }

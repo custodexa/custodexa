@@ -144,7 +144,7 @@ describe('ApplyPreviewDialog — 會把人鎖在門外的變更', () => {
 
     const warning = wrapper.find('[data-test="preview-warning-mfa_required"]')
     expect(warning.exists()).toBe(true)
-    expect(warning.text()).toContain('管理員自己已完成綁定')
+    expect(warning.text()).toContain('管理員自己已設定驗證器 App')
     // 警語在該列內，不是對話框底部的一段通則
     expect(
       wrapper.find('[data-test="preview-change-mfa_required"]').text()

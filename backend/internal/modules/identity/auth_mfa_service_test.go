@@ -68,8 +68,13 @@ func TestGenerateMFASetup_Success(t *testing.T) {
 
 	mock.ExpectQuery(`SELECT .+ FROM "users" WHERE .+ LIMIT`).
 		WillReturnRows(mockUserWithTOTP(1, "mfauser", "", "", false))
+	// 未啟用驗證器 App：先查帳號有沒有 passkey（有就要先以 passkey 確認）
+	expectNoPasskeys(mock)
 
+	// 寫入在使用者級鎖內：取鎖、重查 passkey 數量（免確認產生的密鑰不得與 passkey 並存）、條件式寫入
 	mock.ExpectBegin()
+	expectUserCredentialLock(mock)
+	expectNoPasskeys(mock)
 	mock.ExpectExec(`UPDATE "users" SET`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -107,8 +112,11 @@ func TestEnableMFA_Success(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE "users" SET`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-	// 再 UPDATE totp_enabled=true
+	// 再於使用者級鎖內重讀帳號、UPDATE totp_enabled=true
 	mock.ExpectBegin()
+	expectUserCredentialLock(mock)
+	mock.ExpectQuery(`SELECT .+ FROM "users" WHERE .+ LIMIT`).
+		WillReturnRows(mockUserWithTOTP(1, "mfauser", "", secretEnc, false))
 	mock.ExpectExec(`UPDATE "users" SET`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -203,7 +211,12 @@ func TestDisableMFA_Success(t *testing.T) {
 	mock.ExpectQuery(`SELECT .+ FROM "users" WHERE .+ LIMIT`).
 		WillReturnRows(mockUserWithTOTP(1, "mfauser", string(hashed), secretEnc, true))
 
+	// 使用者級鎖內重讀帳號、查 passkey（沒有就不必解析權限）、清除
 	mock.ExpectBegin()
+	expectUserCredentialLock(mock)
+	mock.ExpectQuery(`SELECT .+ FROM "users" WHERE .+ LIMIT`).
+		WillReturnRows(mockUserWithTOTP(1, "mfauser", string(hashed), secretEnc, true))
+	expectNoPasskeys(mock)
 	mock.ExpectExec(`UPDATE "users" SET`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -236,12 +249,15 @@ func TestAdminDisableMFA_Success(t *testing.T) {
 	svc := newMFAAuthService(t)
 	secretEnc := encryptTestSecret(t, svc)
 
+	// 使用者級鎖內重讀帳號，清除驗證器 App、全部 passkey 與未用完的挑戰值
+	mock.ExpectBegin()
+	expectUserCredentialLock(mock)
 	mock.ExpectQuery(`SELECT .+ FROM "users" WHERE .+ LIMIT`).
 		WillReturnRows(mockUserWithTOTP(2, "lockedout", "", secretEnc, true))
-
-	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE "users" SET`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`DELETE FROM "webauthn_credentials"`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM "webauthn_challenges"`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 
 	err := svc.AdminDisableMFA(2)

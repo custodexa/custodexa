@@ -54,7 +54,7 @@ func newApproverOnlyEnv(t *testing.T) *approverOnlyEnv {
 	} else {
 		base = newRoleDefEnv(t)
 	}
-	require.NoError(t, base.db.AutoMigrate(&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{},
+	require.NoError(t, base.db.AutoMigrate(&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{},
 		&model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.UserRoleMapping{}))
 	g := NewAssignmentGuard(FullCatalog())
 	g.SetNodeExistenceReader(liveNodesStub{})

@@ -259,9 +259,11 @@ var (
 		"winrm_ca_cert": {wrAbsentInWrite, "寫入回應與列表一樣只帶 has_winrm_ca_cert，不回 CA 憑證本體；單筆讀取回本體供編輯表單回填"},
 	}
 	wrOmitUserDetailProjections = wrOmission{
-		"role_sets":     {wrAbsentInWrite, "使用者詳情的附加投影：有效角色拆成管理者指派集與映射集，只在單筆讀取"},
-		"account_ops":   {wrAbsentInWrite, "使用者詳情的附加投影：對目前操作者的保護身分分類，只在單筆讀取"},
-		"approver_only": {wrAbsentInWrite, "使用者詳情的附加投影：僅審批者標記，只在單筆讀取"},
+		"role_sets":             {wrAbsentInWrite, "使用者詳情的附加投影：有效角色拆成管理者指派集與映射集，只在單筆讀取"},
+		"account_ops":           {wrAbsentInWrite, "使用者詳情的附加投影：對目前操作者的保護身分分類，只在單筆讀取"},
+		"approver_only":         {wrAbsentInWrite, "使用者詳情的附加投影：僅審批者標記，只在單筆讀取"},
+		"passkey_count":         {wrAbsentInWrite, "使用者詳情的附加投影：passkey 數量，只在列表與單筆讀取"},
+		"totp_required_missing": {wrAbsentInWrite, "使用者詳情的附加投影：具帳號管理權限、有 passkey 而未啟用驗證器 App，只在列表與單筆讀取"},
 	}
 	wrOmitCredentialAggregateState = wrOmission{
 		"aggregate_state": {wrAbsentInWrite, "憑證詳情在資源物件之外並列的輪替進度補充資訊（執行期狀態，取不到時整個鍵不出現）；寫入回應是憑證物件本身，不帶進度"},

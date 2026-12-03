@@ -110,6 +110,16 @@ PATCH	/api/v1/auth/me	closed	unclassified	unclassified
 GET	/api/v1/auth/me/release-guidance/:version	closed	unclassified	unclassified
 PUT	/api/v1/auth/me/release-guidance/:version	closed	unclassified	unclassified
 GET	/api/v1/auth/methods	closed	unclassified	unclassified
+POST	/api/v1/auth/mfa/passkey/options	closed	unclassified	unclassified
+POST	/api/v1/auth/mfa/passkey/verify	closed	unclassified	unclassified
+POST	/api/v1/auth/mfa/enroll/passkey/options	closed	unclassified	unclassified
+POST	/api/v1/auth/mfa/enroll/passkey/finish	closed	unclassified	unclassified
+GET	/api/v1/auth/passkeys	closed	unclassified	unclassified
+POST	/api/v1/auth/passkeys/register/options	closed	unclassified	unclassified
+POST	/api/v1/auth/passkeys/register/finish	closed	unclassified	unclassified
+POST	/api/v1/auth/passkeys/confirm/options	closed	unclassified	unclassified
+PATCH	/api/v1/auth/passkeys/:id	closed	unclassified	unclassified
+DELETE	/api/v1/auth/passkeys/:id	closed	unclassified	unclassified
 POST	/api/v1/auth/mfa/disable	closed	unclassified	unclassified
 POST	/api/v1/auth/mfa/enable	closed	unclassified	unclassified
 POST	/api/v1/auth/mfa/enroll/confirm	closed	unclassified	unclassified

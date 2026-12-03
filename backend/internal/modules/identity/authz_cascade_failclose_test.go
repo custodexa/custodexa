@@ -38,7 +38,7 @@ func setupCascadeFailCloseDB(t *testing.T) *gorm.DB {
 	seedAuthzState(t, db)
 	if err := db.AutoMigrate(&model.User{}, &model.UserGroupRole{}, &model.Role{}, &model.UserGroup{}, &model.Asset{},
 		&model.AssetAuthorization{}, &model.ApproverScope{}, &model.AuditLog{},
-		&model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.Session{}, &model.UserRole{}); err != nil {
+		&model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.Session{}, &model.UserRole{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return db

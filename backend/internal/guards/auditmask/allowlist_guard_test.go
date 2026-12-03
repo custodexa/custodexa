@@ -112,12 +112,17 @@ var knownAccountabilityVoids = map[string]string{
 	// Logout／Refresh 不再綁定任何 request body
 	//（憑證改由 httpOnly cookie 攜帶），故已無綁定點可登記——留著即成化石，
 	// 由 TestNoStaleAccountabilityVoidEntries 擋下
-	"POST /api/v1/auth/mfa/disable | api.(*AuthHandler).MFADisable":              "password 為密碼本體",
-	"POST /api/v1/auth/mfa/enable | api.(*AuthHandler).MFAEnable":                "code 為 TOTP 一次性碼",
-	"POST /api/v1/auth/mfa/setup | api.(*AuthHandler).MFASetup":                  "code 為 TOTP 一次性碼；驗證器重設事實由審計列的 mfa_reset 細節課責",
-	"POST /api/v1/auth/mfa/enroll/confirm | api.(*AuthHandler).MFAEnrollConfirm": "code 為 TOTP 一次性碼",
-	"POST /api/v1/auth/mfa/verify | api.(*AuthHandler).MFAVerify":                "code 為一次性碼、pending_token 為持有型憑證",
-	"PUT /api/v1/users/:id/password | api.(*UserHandler).ChangePassword":         "password 為密碼本體；改密事實由路徑與 resource_id 課責",
+	"POST /api/v1/auth/mfa/disable | api.(*AuthHandler).MFADisable":                           "password 為密碼本體",
+	"POST /api/v1/auth/mfa/enable | api.(*AuthHandler).MFAEnable":                             "code 為 TOTP 一次性碼",
+	"POST /api/v1/auth/mfa/setup | api.(*AuthHandler).MFASetup":                               "code 為 TOTP 一次性碼；驗證器重設事實由審計列的 mfa_reset 細節課責",
+	"POST /api/v1/auth/mfa/enroll/confirm | api.(*AuthHandler).MFAEnrollConfirm":              "code 為 TOTP 一次性碼",
+	"POST /api/v1/auth/mfa/enroll/passkey/finish | api.(*AuthHandler).MFAEnrollPasskeyFinish": "credential 為驗證器的登錄回應；成功列由 mfa_factor 與 passkey_name 細節課責",
+	"POST /api/v1/auth/passkeys/register/finish | api.(*AuthHandler).PasskeyRegisterFinish":   "credential 為驗證器的登錄回應；成功列的 resource_id 為新 passkey 編號、細節帶名稱",
+	"POST /api/v1/auth/passkeys/confirm/options | api.(*AuthHandler).PasskeyConfirmOptions":   "只發挑戰值、不改變狀態；被保護的那一個請求（刪除）自帶 passkey 編號為 resource_id",
+	"POST /api/v1/auth/mfa/passkey/options | api.(*AuthHandler).MFAPasskeyOptions":            "pending_token 為持有型憑證",
+	"POST /api/v1/auth/mfa/passkey/verify | api.(*AuthHandler).MFAPasskeyVerify":              "credential 為驗證器的簽章回應、pending_token 為持有型憑證；成功列由 mfa_factor 與 passkey_name 細節課責",
+	"POST /api/v1/auth/mfa/verify | api.(*AuthHandler).MFAVerify":                             "code 為一次性碼、pending_token 為持有型憑證",
+	"PUT /api/v1/users/:id/password | api.(*UserHandler).ChangePassword":                      "password 為密碼本體；改密事實由路徑與 resource_id 課責",
 	"PUT /api/v1/assets/:id/accounts/:accountId/credential | api.(*CredentialHandler).RebindAccount": "credential_id 命中 G3 機密語義片段（credential）故不放行，" +
 		"且 G3 的過度攔截是刻意的安全側，不為個案開名稱例外；" +
 		"「哪一台的哪一個掛載改用了哪一筆憑證」由憑證服務自寫的專屬審計列課責" +

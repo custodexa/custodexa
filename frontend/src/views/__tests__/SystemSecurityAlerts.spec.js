@@ -98,6 +98,24 @@ describe('系統告警目錄', () => {
     expect(wrapper.find('[data-test="catalog-adjusted-asset_address_changed"]').exists()).toBe(false)
   })
 
+  // passkey 加入後：新類型「管理者只有 passkey」與改寫的既有類型說明
+  it('passkey_only_admin 與系統安全管理員帳號被操作：名稱與說明照畫稿文字', async () => {
+    getTypesMock.mockResolvedValue({
+      types: [
+        typeRow('security_admin_account_operated', 'identity_privilege', 'high', 'high'),
+        typeRow('passkey_only_admin', 'identity_privilege', 'medium', 'medium'),
+      ],
+    })
+    const wrapper = mountCatalog()
+    await flushPromises()
+    const row = wrapper.get('[data-test="catalog-row-passkey_only_admin"]').text()
+    expect(row).toContain('管理者只有 passkey')
+    expect(row).toContain('能管理其他使用者的帳號只綁了 passkey、沒有驗證器 App；系統網址改變時這個帳號會無法登入')
+    expect(wrapper.get('[data-test="catalog-row-security_admin_account_operated"]').text()).toContain(
+      '他人替系統安全管理員改密、停用兩步驟驗證或綁定外部身分'
+    )
+  })
+
   it('API 帶筆數時顯示近 30 天欄', async () => {
     getTypesMock.mockResolvedValue({ types: catalogRows(true) })
     const wrapper = mountCatalog()

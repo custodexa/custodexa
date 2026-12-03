@@ -111,7 +111,7 @@ func newNodeRaceEnv(t *testing.T) *nodeRaceEnv {
 		base = newRoleDefEnvOn(t, pgDB)
 	}
 	db := base.db
-	require.NoError(t, db.AutoMigrate(&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{},
+	require.NoError(t, db.AutoMigrate(&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{},
 		&model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.UserRoleMapping{},
 		&model.Asset{}, &model.AssetNode{}, &model.ApproverScope{}, &model.Credential{}, &model.UserExternalIdentity{}))
 

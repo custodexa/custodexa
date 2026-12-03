@@ -175,7 +175,7 @@
             <el-table-column
               prop="created_at"
               :label="$t('common.time')"
-              width="180"
+              width="170"
             >
               <template #default="{ row }">
                 {{ formatDateTime(row.created_at) }}
@@ -185,7 +185,7 @@
             <el-table-column
               prop="username"
               :label="$t('common.user')"
-              width="170"
+              width="120"
             >
               <template #default="{ row }">
                 <span>{{ row.username }}</span>
@@ -209,12 +209,13 @@
             <el-table-column
               prop="action"
               :label="$t('auditLogs.action')"
-              width="190"
+              width="140"
             >
               <template #default="{ row }">
                 <el-tag
                   :type="getActionTagType(row.action)"
                   size="small"
+                  class="audit-action-tag"
                 >
                   {{ actionText(row) }}
                 </el-tag>
@@ -223,7 +224,7 @@
                   :key="tag.mark"
                   :type="tag.type"
                   size="small"
-                  class="grant-mark"
+                  class="grant-mark audit-action-tag"
                   data-test="grant-mark"
                 >
                   {{ tag.label }}
@@ -234,7 +235,7 @@
             <el-table-column
               prop="resource"
               :label="$t('auditLogs.resource')"
-              width="160"
+              width="120"
             >
               <template #default="{ row }">
                 <span data-test="audit-resource">{{ resourceText(row) }}</span>
@@ -244,7 +245,7 @@
             <el-table-column
               prop="status"
               :label="$t('common.status')"
-              width="90"
+              width="100"
             >
               <template #default="{ row }">
                 <el-tag
@@ -261,6 +262,23 @@
               :label="$t('auditLogs.ipAddress')"
               width="140"
             />
+
+            <!-- 摘要（I-1）：兩步驟驗證相關的列一句話寫出發生了什麼（驗證碼還是 passkey、
+                 哪一把、失敗是哪一類），其餘列留空。順序照畫稿接在 IP 之後。
+                 前面各欄的寬度與本欄的 min-width 一起算過：1440 寬（側欄展開）時表格可視寬約 1138，
+                 扣掉右側固定的操作欄 100，前七欄合計不超過 1038，IP 與摘要才不必橫捲、也不被操作欄蓋住；
+                 耗時與路徑在橫捲之後。調任何一欄的寬度都要重算這個合計 -->
+            <el-table-column
+              :label="$t('passkey.audit.colSummary')"
+              min-width="248"
+            >
+              <template #default="{ row }">
+                <span
+                  class="audit-summary"
+                  data-test="audit-summary"
+                >{{ passkeyAuditSummary(row) || '-' }}</span>
+              </template>
+            </el-table-column>
 
             <el-table-column
               prop="duration"
@@ -746,6 +764,52 @@
           </dl>
         </el-descriptions-item>
 
+        <!-- 兩步驟驗證相關的列（I-2、I-3）：第二步用了哪一種、哪一把、第一步怎麼過的；
+             失敗列寫原因類別與是否計入鎖定。這些列不再另列原始 details -->
+        <el-descriptions-item
+          v-if="passkeyBlock === 'changes'"
+          :label="$t('auditLogs.changeDetails')"
+          :span="2"
+        >
+          <dl
+            class="token-create-detail"
+            data-test="audit-detail-passkey"
+          >
+            <dt>{{ $t('passkey.audit.colFactor') }}</dt>
+            <dd data-test="audit-detail-passkey-factor">
+              {{ passkeyDetail.factor === 'passkey' ? $t('passkey.audit.factorPasskey') : $t('passkey.profile.totpTitle') }}
+            </dd>
+            <template v-if="passkeyDetail.passkeyName">
+              <dt>{{ $t('passkey.audit.colName') }}</dt>
+              <dd data-test="audit-detail-passkey-name">
+                {{ passkeyDetail.passkeyName }}
+              </dd>
+            </template>
+            <template v-if="passkeyDetail.firstStep">
+              <dt>{{ $t('passkey.audit.colFirstStep') }}</dt>
+              <dd data-test="audit-detail-passkey-first-step">
+                {{ passkeyDetail.firstStep }}
+              </dd>
+            </template>
+          </dl>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="passkeyBlock === 'reason'"
+          :label="$t('auditLogs.reason')"
+          :span="2"
+        >
+          <div data-test="audit-detail-passkey-reason">
+            {{ passkeyDetail.detailReason || passkeyDetail.summary }}
+          </div>
+          <div
+            v-if="passkeyDetail.reason && passkeyDetail.reason.countsLock"
+            class="via-token__meta"
+            data-test="audit-detail-passkey-lock"
+          >
+            {{ $t('passkey.audit.countsLock') }}
+          </div>
+        </el-descriptions-item>
+
         <!-- 沒有變更明細時不留空區塊，改列原因與原始 details -->
         <el-descriptions-item
           v-if="detailBlocks.changes.length"
@@ -773,7 +837,7 @@
           <span data-test="log-reason">{{ reasonText(selectedLog) }}</span>
         </el-descriptions-item>
         <el-descriptions-item
-          v-if="detailBlocks.raw && !tokenCreateDetail"
+          v-if="detailBlocks.raw && !tokenCreateDetail && !passkeyBlock"
           :label="$t('auditLogs.detailsRaw')"
           :span="2"
         >
@@ -931,6 +995,7 @@ import { useDailyReviewBadge } from '@/composables/useDailyReviewBadge'
 import { formatDateTime } from '@/utils/format'
 import { apiErrorSummary } from '@/api/redact'
 import { logDetailBlocks, reasonText } from '@/components/daily-review/auditReason'
+import { passkeyAuditInfo, passkeyAuditSummary } from '@/utils/passkeyAudit'
 import { grantMarkTags } from '@/components/audit/grantMarks'
 import { requestFilterChipText, requestIdFromQuery, withRequestId } from '@/components/audit/requestFilter'
 import {
@@ -978,6 +1043,15 @@ const loading = ref(false)
 const detailsVisible = ref(false)
 const selectedLog = ref(null)
 const detailBlocks = computed(() => logDetailBlocks(selectedLog.value))
+const passkeyDetail = computed(() => passkeyAuditInfo(selectedLog.value))
+// 兩步驟驗證相關列的詳情呈現：成功列列出變更明細、失敗列寫原因；兩者都沒有時照舊列原始 details
+const passkeyBlock = computed(() => {
+  const info = passkeyDetail.value
+  // 沒有可用驗證方式的列（第一步成功或第二步失敗）不一定帶 mfa_factor，但有原因類別
+  if (!info?.factor && !info?.reason) return ''
+  if (selectedLog.value?.status === 'success' && info.factor) return 'changes'
+  return info.summary ? 'reason' : ''
+})
 const timeRange = ref([])
 // 同一請求篩選（?request_id= 或詳情裡的連結帶入）
 const requestId = ref('')
@@ -1470,6 +1544,26 @@ watch(() => route?.query, (query) => applyQuery(query || {}), { immediate: true 
   margin-left: var(--ot-space-xs);
 }
 
+/* 操作欄的標籤（操作名稱與授權分級標記）放不下就在標籤內換行，不截掉：
+   英文與日文的操作名稱常比欄寬長，截掉就看不出是哪一種操作 */
+.audit-action-tag.el-tag {
+  height: auto;
+  margin: 1px var(--ot-space-xs) 1px 0;
+  max-width: 100%;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  line-height: 1.4;
+  white-space: normal;
+  text-align: left;
+}
+.grant-mark.audit-action-tag {
+  margin-left: 0;
+}
+.audit-action-tag :deep(.el-tag__content) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .list-card {
   padding: var(--ot-space-md);
   background-color: var(--ot-bg-surface);
@@ -1605,6 +1699,7 @@ watch(() => route?.query, (query) => applyQuery(query || {}), { immediate: true 
 /* token 名稱是辨認「哪一把」的唯一線索，不截成省略號：放不下就換行 */
 .via-token {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 4px;
   min-width: 0;
@@ -1644,5 +1739,10 @@ watch(() => route?.query, (query) => applyQuery(query || {}), { immediate: true 
 }
 .token-create-detail dd {
   margin: 0;
+}
+.audit-summary {
+  font-size: var(--ot-font-size-sm);
+  line-height: 1.5;
+  word-break: break-word;
 }
 </style>

@@ -57,7 +57,7 @@ func setupRegressionEnv(t *testing.T) *regressionEnv {
 	sqlDB.SetMaxOpenConns(1)
 
 	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.SecurityPolicy{},
-		&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AuditLog{},
+		&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AuditLog{},
 		&model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

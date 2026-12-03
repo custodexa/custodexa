@@ -54,7 +54,7 @@ func setupMappingDB(t *testing.T) *gorm.DB {
 	// 排在它之前的關聯 model 宣告，建出的表少一欄且編譯與 vet 都看不出來
 	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.UserRole{},
 		&model.AuditLog{}, &model.LDAPDirectory{}, &model.OIDCProvider{},
-		&model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.Session{},
+		&model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.Session{},
 		&model.GroupRoleMapping{}, &model.UserRoleMapping{}, &model.ExternalGroup{},
 		&model.GroupUserGroupMapping{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
 		&model.UserGroup{}, &model.UserGroupMember{}); err != nil {

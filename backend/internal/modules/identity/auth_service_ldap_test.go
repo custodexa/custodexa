@@ -115,6 +115,7 @@ func TestLoginLDAP_FirstLoginProvisionsShadowUser(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
+	expectNoPasskeys(mock)
 	expectFinishLoginUpdate(mock)
 
 	resp, err := authService.Login(&LoginRequest{Username: "testldap", Password: "ldappass123"})
@@ -148,6 +149,7 @@ func TestLoginLDAP_SecondLoginDoesNotReprovision(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(2, "user"))
 	expectVariantQuery(mock, variantNameRows(42, "testldap"), ldapUserRows(42, "testldap", "testldap@example.org", true, true, false, "random-bcrypt"))
 
+	expectNoPasskeys(mock)
 	expectFinishLoginUpdate(mock)
 
 	resp, err := authService.Login(&LoginRequest{Username: "testldap", Password: "ldappass123"})
@@ -212,6 +214,7 @@ func TestLoginLDAP_DirectoryDownLocalUnaffected(t *testing.T) {
 		WillReturnRows(ldapUserRows(7, "localuser", "local@example.com", true, false, false, string(hashed)))
 	expectEmptyRolesPreload(mock)
 
+	expectNoPasskeys(mock)
 	expectFinishLoginUpdate(mock)
 
 	resp, err := authService.Login(&LoginRequest{Username: "localuser", Password: password})

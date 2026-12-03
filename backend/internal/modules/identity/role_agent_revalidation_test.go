@@ -87,7 +87,7 @@ func newRevalEnv(t *testing.T, auditSink port.TxSink, alerts port.SystemAlertSin
 	} else {
 		base = newRoleDefEnvOn(t, db)
 	}
-	require.NoError(t, base.db.AutoMigrate(&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{},
+	require.NoError(t, base.db.AutoMigrate(&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{},
 		&model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.UserRoleMapping{}))
 	if auditSink == nil {
 		auditSink = audit.NewTxSink()

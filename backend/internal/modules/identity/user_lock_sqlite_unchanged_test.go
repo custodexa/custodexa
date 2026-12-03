@@ -101,7 +101,7 @@ func TestUserLockSQLiteUnchanged(t *testing.T) {
 		rule = model.GroupRoleMapping{OIDCProviderID: &p, ExternalGroupID: extGroup, MatchValue: "unchanged-group", RoleID: e.roles["auditor"], Enabled: true, CreatedBy: e.admin}
 		return tx.Create(&rule).Error
 	}))
-	require.NoError(t, e.db.AutoMigrate(&model.RefreshToken{}, &model.AgentToken{}))
+	require.NoError(t, e.db.AutoMigrate(&model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.AgentToken{}))
 	for _, uid := range []uint{a, c} {
 		require.NoError(t, e.db.Create(&model.UserRoleMappingRuleSupport{UserID: uid, RoleID: e.roles["auditor"], Channel: channel, RuleID: rule.ID}).Error)
 		require.NoError(t, e.db.Create(&model.UserRoleMapping{UserID: uid, RoleID: e.roles["auditor"], Channel: channel, MatchedAt: time.Now()}).Error)

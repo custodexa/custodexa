@@ -216,111 +216,29 @@
         </el-button>
       </el-form>
 
-      <!-- MFA 強制註冊（8.4.2）：受政策強制但未綁定者，掃碼綁定後直接換發正式 token -->
-      <div
+      <!-- MFA 強制註冊（8.4.2）與以 passkey 通過後補綁驗證器 App：綁定完成直接換發正式 token -->
+      <LoginEnrollStep
         v-else-if="step === 'mfa_enrollment'"
-        class="mfa-panel"
-      >
-        <el-alert
-          class="change-hint"
-          type="info"
-          :closable="false"
-          show-icon
-          :title="t('login.enrollAlertTitle')"
-          :description="t('login.enrollAlertDesc')"
-        />
-        <div
-          v-if="enrollLoading"
-          class="enroll-loading"
-        >
-          {{ t('login.generatingSecret') }}
-        </div>
-        <template v-else>
-          <MfaQrCode
-            v-if="enrollOtpauthUrl"
-            :value="enrollOtpauthUrl"
-          />
-          <div class="enroll-secret">
-            <span class="enroll-secret-label">{{ t('login.manualSecretLabel') }}</span>
-            <code class="enroll-secret-value">{{ enrollSecret }}</code>
-          </div>
-          <el-input
-            ref="enrollInputRef"
-            v-model="enrollCode"
-            class="mfa-input"
-            size="large"
-            maxlength="6"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            :placeholder="t('login.codePlaceholder')"
-            @input="handleEnrollInput"
-            @keyup.enter="handleConfirmEnrollment"
-          />
-          <el-alert
-            v-if="enrollError"
-            class="change-error"
-            type="error"
-            :title="enrollError"
-            :closable="false"
-            show-icon
-          />
-          <el-button
-            type="primary"
-            class="login-btn mfa-verify-btn"
-            size="large"
-            :loading="enrolling"
-            :disabled="enrollCode.length !== 6"
-            @click="handleConfirmEnrollment"
-          >
-            {{ t('login.confirmEnrollment') }}
-          </el-button>
-        </template>
-        <el-button
-          text
-          class="mfa-back-btn"
-          @click="handleBackToCredentials"
-        >
-          {{ t('login.backToCredentials') }}
-        </el-button>
-      </div>
+        :key="enrollKey"
+        :token="enrollmentToken"
+        :methods="enrollmentMethods"
+        :mode="enrollMode"
+        :totp-required="enrollmentTotpRequired"
+        @success="handleEnrollSuccess"
+        @back="handleBackToCredentials"
+      />
 
-      <div
+      <!-- 第二步：驗證碼與 passkey 擇一 -->
+      <LoginSecondStep
         v-else-if="step === 'mfa'"
-        class="mfa-panel"
-      >
-        <p class="mfa-hint">
-          {{ t('login.mfaHint') }}
-        </p>
-        <el-input
-          ref="mfaInputRef"
-          v-model="mfaCode"
-          class="mfa-input"
-          size="large"
-          maxlength="6"
-          inputmode="numeric"
-          autocomplete="one-time-code"
-          :placeholder="t('login.codePlaceholder')"
-          @input="handleMfaInput"
-          @keyup.enter="handleVerifyMFA"
-        />
-        <el-button
-          type="primary"
-          class="login-btn mfa-verify-btn"
-          size="large"
-          :loading="verifying"
-          :disabled="mfaCode.length !== 6"
-          @click="handleVerifyMFA"
-        >
-          {{ t('login.verify') }}
-        </el-button>
-        <el-button
-          text
-          class="mfa-back-btn"
-          @click="handleBackToCredentials"
-        >
-          {{ t('login.backToCredentials') }}
-        </el-button>
-      </div>
+        :key="pendingToken"
+        :pending-token="pendingToken"
+        :methods="mfaMethods"
+        :unavailable-reason="mfaUnavailableReason"
+        @success="handleSecondStepSuccess"
+        @locked="handleSecondStepLocked"
+        @back="handleBackToCredentials"
+      />
 
       <!-- SSO 區塊：只在 credentials 分支顯示——MFA／改密分支已在
            流程中段，此時再給一個「換個方式登入」的入口只會讓人半途跳出。
@@ -355,24 +273,19 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock, ChevronDown, CircleAlert } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { BRAND } from '@/brand'
 import { SUPPORTED_LOCALES, LOCALE_LABELS, setLanguage } from '@/i18n'
-import MfaQrCode from '@/components/MfaQrCode.vue'
+import LoginSecondStep from '@/components/login/LoginSecondStep.vue'
+import LoginEnrollStep from '@/components/login/LoginEnrollStep.vue'
 import LoginBanner from '@/components/LoginBanner.vue'
 import LoginTestNotice from '@/components/LoginTestNotice.vue'
 import { useLoginTestSource } from '@/composables/useLoginTestSource'
-import {
-  login,
-  verifyMFA,
-  changePassword,
-  mfaEnrollSetup,
-  mfaEnrollConfirm,
-} from '@/api/auth'
+import { login, changePassword } from '@/api/auth'
 import { getAuthMethods, buildOIDCBeginURL, exchangeSSOTicket } from '@/api/oidc'
 import { getLoginBanner } from '@/api/loginBanner'
 import {
@@ -389,8 +302,6 @@ import {
 } from '@/utils/reloginContext'
 import { setAccessToken, announceLogin } from '@/utils/session'
 import { resetCapabilities } from '@/composables/useCapabilities'
-
-const MFA_CODE_LENGTH = 6
 
 // callback 失敗 slug → 使用者可讀訊息（對外收斂，細節只落審計與伺服端日誌）。
 // 三類分流：准入未通過／帳號需管理員處理／流程失敗可重試
@@ -413,12 +324,12 @@ const loginFormRef = ref(null)
 const loading = ref(false)
 
 // 多步登入狀態（登入狀態機）：
-// credentials → mfa（TOTP 驗證）→ mfa_enrollment（強制註冊）→ password_change（強制改密）
+// credentials → mfa（驗證碼或 passkey）→ mfa_enrollment（強制註冊或補綁驗證器 App）→ password_change（強制改密）
 const step = ref('credentials')
 const pendingToken = ref('')
-const mfaCode = ref('')
-const mfaInputRef = ref(null)
-const verifying = ref(false)
+// 第二步此刻可用的方式（mfa_methods）；舊後端沒有這個欄位時為 null，由第二步元件視為只有驗證碼
+const mfaMethods = ref(null)
+const mfaUnavailableReason = ref('')
 
 // 帳號鎖定明示訊息（後端 423 回應）
 const lockedMessage = ref('')
@@ -431,15 +342,13 @@ const bannerBody = ref('')
 // 留下脈絡，本頁 onMounted 讀後即清
 const insecureTransportNotice = ref(false)
 
-// MFA 強制註冊狀態
+// MFA 強制註冊狀態（enroll：第一次註冊；bind：以 passkey 通過後補綁驗證器 App）
 const enrollmentToken = ref('')
-const enrollSecret = ref('')
-const enrollOtpauthUrl = ref('')
-const enrollCode = ref('')
-const enrollInputRef = ref(null)
-const enrollLoading = ref(false)
-const enrolling = ref(false)
-const enrollError = ref('')
+const enrollmentMethods = ref(null)
+const enrollmentTotpRequired = ref(false)
+const enrollMode = ref('enroll')
+// 每次進入註冊步驟換一個 key，讓元件從頭開始（不沿用上一次的密鑰或名稱）
+const enrollKey = ref(0)
 
 // 強制改密狀態
 const changeFormRef = ref(null)
@@ -559,19 +468,15 @@ const handleLogin = async () => {
         const response = await login(payload)
         keepRedirectNext(response?.redirect_next)
 
-        // MFA 用戶：進入第二階段驗證碼輸入
+        // 有第二因子的用戶：進入第二步
         if (response.mfa_required) {
-          pendingToken.value = response.pending_token
-          mfaCode.value = ''
-          step.value = 'mfa'
-          await nextTick()
-          mfaInputRef.value?.focus()
+          enterSecondStep(response)
           return
         }
 
         // 受強制但未註冊 MFA：進入強制註冊流程
         if (response.mfa_enrollment_required) {
-          await enterEnrollmentStep(response)
+          enterEnrollmentStep(response)
           return
         }
 
@@ -595,59 +500,61 @@ const handleLogin = async () => {
   })
 }
 
-// 進入 MFA 強制註冊步驟：取 enrollment token 後拉 TOTP 設定（secret 供掃碼/手輸）
-const enterEnrollmentStep = async (response) => {
+// 進入第二步：可用方式來自登入回應（mfa_methods、mfa_unavailable_reason）
+const enterSecondStep = (response) => {
+  pendingToken.value = response.pending_token
+  mfaMethods.value = Array.isArray(response.mfa_methods) ? response.mfa_methods : null
+  mfaUnavailableReason.value = response.mfa_unavailable_reason || ''
+  step.value = 'mfa'
+}
+
+// 進入 MFA 強制註冊步驟（enrollment_methods 決定是否出現選擇畫面）
+const enterEnrollmentStep = (response) => {
   enrollmentToken.value = response.enrollment_token
-  enrollCode.value = ''
-  enrollError.value = ''
-  enrollSecret.value = ''
-  enrollOtpauthUrl.value = ''
+  enrollmentMethods.value = Array.isArray(response.enrollment_methods) ? response.enrollment_methods : null
+  enrollmentTotpRequired.value = response.enrollment_totp_required === true
+  enrollMode.value = 'enroll'
+  enrollKey.value += 1
   step.value = 'mfa_enrollment'
-  enrollLoading.value = true
-  try {
-    const setup = await mfaEnrollSetup(enrollmentToken.value)
-    enrollSecret.value = setup.secret
-    enrollOtpauthUrl.value = setup.otpauth_url || ''
-    await nextTick()
-    enrollInputRef.value?.focus()
-  } catch (error) {
-    enrollError.value =
-      resolveApiError(error.response?.data, error.response?.status, t('login.enrollSetupFailed'))
-    console.error('MFA 註冊設定錯誤:', error)
-  } finally {
-    enrollLoading.value = false
-  }
 }
 
-const handleEnrollInput = (value) => {
-  enrollCode.value = value.replace(/\D/g, '')
+// 以 passkey 通過第二步、帳號須保留驗證器 App：持補綁憑證走驗證器 App 的設定與確認
+const enterTotpBindStep = (response) => {
+  enrollmentToken.value = response.totp_bind_token
+  enrollmentMethods.value = ['totp']
+  enrollMode.value = 'bind'
+  enrollKey.value += 1
+  step.value = 'mfa_enrollment'
 }
 
-const handleConfirmEnrollment = async () => {
-  if (enrollCode.value.length !== MFA_CODE_LENGTH) return
-
-  enrolling.value = true
-  enrollError.value = ''
-  try {
-    const response = await mfaEnrollConfirm(enrollCode.value, enrollmentToken.value)
-    // 綁定後可能仍須強制改密
-    if (response.password_change_required) {
-      enterPasswordChangeStep(response)
-      return
-    }
-    completeLogin(response, redirectNext.value)
-  } catch (error) {
-    enrollError.value =
-      resolveApiError(error.response?.data, error.response?.status, t('login.enrollConfirmFailed'))
-    if (error.response?.status === 401) {
-      enrollError.value += t('login.linkExpiredSuffix')
-    }
-    enrollCode.value = ''
-    enrollInputRef.value?.focus()
-    console.error('MFA 綁定錯誤:', error)
-  } finally {
-    enrolling.value = false
+// 註冊或補綁完成：可能仍須強制改密；以 passkey 註冊時在歡迎訊息前註明登錄了哪一把
+const handleEnrollSuccess = (response, info = {}) => {
+  if (response.password_change_required) {
+    enterPasswordChangeStep(response)
+    return
   }
+  const prefix = info.passkeyName ? t('passkey.enroll.registered', { name: info.passkeyName }) : ''
+  completeLogin(response, redirectNext.value, prefix)
+}
+
+// 第二步通過：補綁驗證器 App、強制改密或直接進入
+const handleSecondStepSuccess = (response) => {
+  if (response.mfa_totp_bind_required) {
+    enterTotpBindStep(response)
+    return
+  }
+  // MFA 通過但須先改密（改密 gate 排在 MFA 之後）
+  if (response.password_change_required) {
+    enterPasswordChangeStep(response)
+    return
+  }
+  completeLogin(response, redirectNext.value)
+}
+
+// 鎖定（與密碼共用計數）：退回帳密步驟並在卡片內明示
+const handleSecondStepLocked = (message) => {
+  lockedMessage.value = message
+  handleBackToCredentials()
 }
 
 // 進入強制改密步驟（密碼與 MFA 已驗證，改密成功後端直接換發正式 token）
@@ -701,7 +608,7 @@ const handleChangePassword = async () => {
 
 // 儲存 token 和使用者資訊並導向儀表板（SSO 帶 redirect_next 時導向該站內路徑；
 // next 已由後端白名單化為同源相對路徑，前端不再自行解析外部 URL）
-const completeLogin = (response, next) => {
+const completeLogin = (response, next, messagePrefix = '') => {
   // access token 只存頁面記憶體；續期憑證由後端以 httpOnly cookie 下發，
   // 瀏覽器自動收存，script 讀不到也就帶不走。兩者都不落瀏覽器持久儲存
   setAccessToken(response.token)
@@ -711,52 +618,15 @@ const completeLogin = (response, next) => {
   // 通知停在登入頁的其他分頁可以自行前進
   announceLogin()
   ElMessage.success(
-    t('login.welcomeBack', {
-      // 歡迎訊息走後端 resolved display_name（單一事實源：前端不重寫 fallback 鏈；
-      // 後端 resolver 已含 full_name 回退）。username 僅為舊快取的保底，與側欄一致
-      name: response.user.display_name || response.user.username,
-    })
+    messagePrefix +
+      t('login.welcomeBack', {
+        // 歡迎訊息走後端 resolved display_name（單一事實源：前端不重寫 fallback 鏈；
+        // 後端 resolver 已含 full_name 回退）。username 僅為舊快取的保底，與側欄一致
+        name: response.user.display_name || response.user.username,
+      })
   )
   const target = typeof next === 'string' && next.startsWith('/') && next !== '/' ? next : '/dashboard'
   router.push(target)
-}
-
-// 僅允許輸入數字
-const handleMfaInput = (value) => {
-  mfaCode.value = value.replace(/\D/g, '')
-}
-
-const handleVerifyMFA = async () => {
-  if (mfaCode.value.length !== MFA_CODE_LENGTH) return
-
-  verifying.value = true
-  try {
-    const response = await verifyMFA({
-      pending_token: pendingToken.value,
-      code: mfaCode.value,
-    })
-
-    // MFA 通過但須先改密（改密 gate 排在 MFA 之後）
-    if (response.password_change_required) {
-      enterPasswordChangeStep(response)
-      return
-    }
-
-    completeLogin(response, redirectNext.value)
-  } catch (error) {
-    // 鎖定（TOTP 失敗共用計數）退回帳密步驟並明示；其餘清空驗證碼重試
-    if (error.response?.status === 423) {
-      lockedMessage.value =
-        resolveApiError(error.response?.data, error.response?.status, t('login.lockedFallback'))
-      handleBackToCredentials()
-      return
-    }
-    console.error('MFA 驗證錯誤:', error)
-    mfaCode.value = ''
-    mfaInputRef.value?.focus()
-  } finally {
-    verifying.value = false
-  }
 }
 
 // 返回帳號密碼輸入畫面。記憶體中的目的地一併清掉：下一次帳密登入重新以網址上的 next
@@ -765,14 +635,15 @@ const handleBackToCredentials = () => {
   redirectNext.value = ''
   step.value = 'credentials'
   pendingToken.value = ''
-  mfaCode.value = ''
+  mfaMethods.value = null
+  mfaUnavailableReason.value = ''
   changeToken.value = ''
   changeError.value = ''
   changeForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
   enrollmentToken.value = ''
-  enrollSecret.value = ''
-  enrollCode.value = ''
-  enrollError.value = ''
+  enrollmentMethods.value = null
+  enrollmentTotpRequired.value = false
+  enrollMode.value = 'enroll'
   loginForm.value.password = ''
 }
 
@@ -870,15 +741,11 @@ const exchangeSSOLogin = async (ticket) => {
     keepRedirectNext(res?.redirect_next)
 
     if (payload.mfa_required) {
-      pendingToken.value = payload.pending_token
-      mfaCode.value = ''
-      step.value = 'mfa'
-      await nextTick()
-      mfaInputRef.value?.focus()
+      enterSecondStep(payload)
       return
     }
     if (payload.mfa_enrollment_required) {
-      await enterEnrollmentStep(payload)
+      enterEnrollmentStep(payload)
       return
     }
     if (payload.password_change_required) {
@@ -1021,25 +888,6 @@ onMounted(() => {
   width: 100%;
 }
 
-.mfa-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ot-space-md);
-}
-
-.mfa-hint {
-  margin: 0;
-  color: var(--ot-text-secondary);
-  font-size: var(--ot-font-size-sm);
-  text-align: center;
-}
-
-.mfa-input :deep(input) {
-  text-align: center;
-  font-size: var(--ot-font-size-lg);
-  letter-spacing: 0.5em;
-}
-
 .mfa-back-btn {
   margin-left: 0;
   color: var(--ot-text-secondary);
@@ -1083,6 +931,11 @@ onMounted(() => {
 
 .locked-alert {
   margin-bottom: var(--ot-space-md);
+}
+
+/* 鎖定訊息會換行：標題右側讓出關閉鈕的位置，否則第一行的字壓在叉叉底下 */
+.locked-alert :deep(.el-alert__title) {
+  padding-right: var(--ot-space-md);
 }
 
 .sso-alert {
@@ -1167,35 +1020,5 @@ onMounted(() => {
 
 .change-error {
   margin-bottom: var(--ot-space-md);
-}
-
-.enroll-loading {
-  text-align: center;
-  color: var(--ot-text-secondary);
-  font-size: var(--ot-font-size-sm);
-  padding: var(--ot-space-md) 0;
-}
-
-.enroll-secret {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ot-space-xs);
-  padding: var(--ot-space-sm) var(--ot-space-md);
-  background-color: var(--ot-bg-page);
-  border: 1px solid var(--ot-border-subtle);
-  border-radius: var(--ot-radius-md);
-}
-
-.enroll-secret-label {
-  font-size: var(--ot-font-size-xs);
-  color: var(--ot-text-secondary);
-}
-
-.enroll-secret-value {
-  font-family: var(--ot-font-mono, monospace);
-  font-size: var(--ot-font-size-md);
-  letter-spacing: 0.15em;
-  color: var(--ot-text-primary);
-  word-break: break-all;
 }
 </style>

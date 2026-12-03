@@ -42,7 +42,7 @@ func restoreTestDB(t *testing.T) *gorm.DB {
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Role{}, &model.SecurityPolicy{}, &model.PasswordHistory{},
-		&model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AgentToken{}, &model.AuditLog{}, &model.UserRole{}, &model.AuthzState{},
+		&model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AgentToken{}, &model.AuditLog{}, &model.UserRole{}, &model.AuthzState{},
 		&model.AssetAuthorization{}, &model.Asset{}))
 	require.NoError(t, db.Exec("INSERT INTO authz_state (id, version) VALUES (1, 5)").Error)
 	return db

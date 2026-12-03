@@ -41,6 +41,20 @@ func setupAuthMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock, *gorm.DB) {
 	return db, mock, gormDB
 }
 
+// expectNoPasskeys mock 第一步之後的「帳號有第二因子」判定：驗證器 App 未啟用時查 passkey 數量，
+// 本套測試的帳號都沒有 passkey（回 0），維持原本直接進入 finishLogin 的路徑
+// expectUserCredentialLock mock 使用者級憑證鎖（postgres 方言）：advisory lock 與帳號列鎖。
+func expectUserCredentialLock(mock sqlmock.Sqlmock) {
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT "id" FROM "users" WHERE "id" = .+ FOR NO KEY UPDATE`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+}
+
+func expectNoPasskeys(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`SELECT count\(\*\) FROM "webauthn_credentials" WHERE user_id`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+}
+
 // expectFinishLoginUpdate mock finishLogin：先 SELECT locked_until 複查（LOCK-2），
 // 再計數歸零＋last_login_at 更新（認證全過後的固定寫入），
 // 最後 buildLoginResponse 發放 refresh 憑證——本套 sqlmock 測試皆無
@@ -99,6 +113,7 @@ func TestLogin_Success(t *testing.T) {
 	mock.ExpectQuery(`SELECT .+ FROM "roles"`).
 		WillReturnRows(roleRows)
 
+	expectNoPasskeys(mock)
 	expectFinishLoginUpdate(mock)
 
 	// 執行登入
@@ -244,6 +259,7 @@ func TestLogin_MultipleRoles(t *testing.T) {
 	mock.ExpectQuery(`SELECT .+ FROM "roles"`).
 		WillReturnRows(roleRows)
 
+	expectNoPasskeys(mock)
 	expectFinishLoginUpdate(mock)
 
 	req := &LoginRequest{
@@ -287,6 +303,7 @@ func TestLogin_NoRoles(t *testing.T) {
 	mock.ExpectQuery(`SELECT .+ FROM "user_roles"`).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id", "role_id"}))
 
+	expectNoPasskeys(mock)
 	expectFinishLoginUpdate(mock)
 
 	req := &LoginRequest{
@@ -427,6 +444,7 @@ func TestLogin_TokenValidation(t *testing.T) {
 	mock.ExpectQuery(`SELECT .+ FROM "roles"`).
 		WillReturnRows(roleRows)
 
+	expectNoPasskeys(mock)
 	expectFinishLoginUpdate(mock)
 
 	// 執行登入
@@ -517,6 +535,7 @@ func TestLogin_PrimaryRoleSelection(t *testing.T) {
 					WillReturnRows(roleRows)
 			}
 
+			expectNoPasskeys(mock)
 			expectFinishLoginUpdate(mock)
 
 			req := &LoginRequest{

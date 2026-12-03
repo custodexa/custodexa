@@ -36,6 +36,7 @@ const (
 	SystemAlertUnmanagedPrivilegedAccount   SystemAlertType = "unmanaged_privileged_account"
 	SystemAlertPrivilegedAPITokenCreated    SystemAlertType = "privileged_api_token_created"
 	SystemAlertAPITokenCredentialAttached   SystemAlertType = "api_token_credential_attached"
+	SystemAlertPasskeyOnlyAdmin             SystemAlertType = "passkey_only_admin"
 )
 
 // SystemAlertTargetKind 告警目標種類。每個類型在目錄中宣告自己允許的目標種類。

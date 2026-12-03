@@ -10,6 +10,8 @@ import {
   accountKind,
   deleteConfirmCopy,
   disableMFAConfirmCopy,
+  disableMFADescCopy,
+  disableMFADescText,
   renderDeleteConfirm,
   renderDisableMFAConfirm,
 } from '../accountActionCopy'
@@ -146,7 +148,7 @@ describe('確認框內容渲染（實際文案）', () => {
     const text = renderText(renderDisableMFAConfirm(ROWS.oidcBound, t))
     expect(text).toContain('身分提供者端的驗證不受影響')
     expect(text).not.toContain('只需密碼')
-    expect(text).toContain('下次登入時會要求重新綁定驗證器')
+    expect(text).toContain('下次登入時會要求重新設定。')
   })
 
   it('英文介面渲染英文文案', () => {
@@ -154,5 +156,89 @@ describe('確認框內容渲染（實際文案）', () => {
     const text = renderText(renderDeleteConfirm(ROWS.oidcBound, t, 'en-US'))
     expect(text).toContain('deleting it also unlinks them')
     expect(text).toContain('Disable MFA')
+  })
+})
+
+// passkey 加入後：停用多因素驗證會一併移除全部 passkey，確認框要寫出幾把；
+// 詳情頁的說明要列出此人有哪幾種第二因子，後半依登入方式換句
+describe('停用 MFA 與 passkey（H-2 到 H-6）', () => {
+  it('H-2 本地帳號有驗證器 App 與 4 把 passkey：主句、紅框寫移除 4 把、政策提醒', () => {
+    const row = { ...ROWS.local, username: 'lin.mei', totp_enabled: true, passkey_count: 4 }
+    const wrapper = mount({ render: () => renderDisableMFAConfirm(row, t) })
+    expect(wrapper.find('.account-action-main').text()).toBe(
+      '確定要停用使用者 lin.mei 的兩步驟驗證（MFA）嗎？停用後，此人下次登入只需密碼。'
+    )
+    expect(wrapper.find('.account-action-passkeys').text()).toBe(
+      '會一併移除此人的 4 把 passkey（安全金鑰或手機）。之後要再使用，需由本人重新登錄。'
+    )
+    expect(wrapper.find('.account-action-note').text()).toBe(
+      '若安全政策要求此帳號使用兩步驟驗證，下次登入時會要求重新設定。'
+    )
+    // 紅框在主句與政策提醒之間（畫稿順序）
+    const order = wrapper.findAll('p').map((p) => p.classes()[0])
+    expect(order).toEqual(['account-action-main', 'account-action-passkeys', 'account-action-note'])
+  })
+
+  it('H-3 本地加外部身分、只有 passkey 2 把：主句改「完成本系統的第二步」，紅框寫 2 把', () => {
+    const row = { ...ROWS.localBound, totp_enabled: false, passkey_count: 2 }
+    const text = renderText(renderDisableMFAConfirm(row, t))
+    expect(text).toContain('都不需要再完成本系統的第二步')
+    expect(text).not.toContain('驗證碼')
+    expect(text).toContain('會一併移除此人的 2 把 passkey')
+  })
+
+  it('H-4 只經身分提供者、只有驗證器 App：沒有紅框，主句改「完成本系統的第二步」', () => {
+    const row = { ...ROWS.oidcBound, totp_enabled: true, passkey_count: 0 }
+    const wrapper = mount({ render: () => renderDisableMFAConfirm(row, t) })
+    expect(wrapper.find('.account-action-passkeys').exists()).toBe(false)
+    expect(wrapper.text()).toContain('不需要再完成本系統的第二步；身分提供者端的驗證不受影響')
+    expect(disableMFAConfirmCopy(row).passkeys).toBeNull()
+  })
+
+  it('H-5 目錄帳號 1 把：主句不變，紅框寫 1 把', () => {
+    const row = { ...ROWS.ldap, totp_enabled: true, passkey_count: 1 }
+    const text = renderText(renderDisableMFAConfirm(row, t))
+    expect(text).toContain('此人下次登入只需目錄帳號密碼')
+    expect(text).toContain('會一併移除此人的 1 把 passkey')
+  })
+
+  it('舊後端沒有 passkey_count：不出現紅框（不寫 0 把）', () => {
+    const row = { ...ROWS.local, totp_enabled: true }
+    expect(disableMFAConfirmCopy(row).passkeys).toBeNull()
+  })
+
+  it('英文確認框的紅框與政策提醒', () => {
+    setLanguage('en-US')
+    const row = { ...ROWS.local, totp_enabled: true, passkey_count: 3 }
+    const text = renderText(renderDisableMFAConfirm(row, t))
+    expect(text).toContain('This also removes their 3 passkeys (security keys or phones).')
+    expect(text).toContain("they'll be asked to set it up again at next sign-in")
+  })
+
+  it.each([
+    ['local', true, 4, 'passkey.admin.opDesc.localBoth', 'passkey.admin.factorBoth'],
+    ['local', true, 0, 'passkey.admin.opDesc.localOne', 'passkey.admin.factorTotp'],
+    ['localBound', false, 2, 'passkey.admin.opDesc.mixedOne', 'passkey.admin.factorPasskeys'],
+    ['oidcBound', true, 1, 'passkey.admin.opDesc.externalBoth', 'passkey.admin.factorBoth'],
+    ['ldap', false, 3, 'passkey.admin.opDesc.ldapOne', 'passkey.admin.factorPasskeys'],
+  ])('H-6 詳情說明選鍵：%s totp=%s passkey=%s → %s', (name, totp, n, key, factorKey) => {
+    const copy = disableMFADescCopy({ ...ROWS[name], totp_enabled: totp, passkey_count: n })
+    expect(copy.key).toBe(key)
+    expect(copy.factors.key).toBe(factorKey)
+  })
+
+  it('H-6 詳情說明的實際句子（兩種都有、本地帳號）', () => {
+    const row = { ...ROWS.local, totp_enabled: true, passkey_count: 4 }
+    expect(disableMFADescText(row, t)).toBe(
+      '此人已啟用兩步驟驗證（驗證器 App、passkey 4 把）；停用後兩種都會移除，下次登入只需密碼。'
+    )
+  })
+
+  it('H-6 只有 passkey、只經身分提供者：不說兩種、不說只需密碼', () => {
+    const row = { ...ROWS.oidcBound, totp_enabled: false, passkey_count: 2 }
+    const text = disableMFADescText(row, t)
+    expect(text).toBe(
+      '此人已啟用兩步驟驗證（passkey 2 把）；停用後會移除，下次經身分提供者登入時，不需要再完成本系統的第二步。'
+    )
   })
 })

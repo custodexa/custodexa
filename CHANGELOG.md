@@ -2,6 +2,179 @@
 
 All notable changes to Custodexa will be documented in this file.
 
+## 1.28.0 — passkeys as a second step at sign-in (2026-12-03)
+
+Schema change. Upgrading runs two migrations. They add two tables for passkeys and one field to
+accounts; no existing value is changed. A 1.17.x to 1.27.x package deployment upgrades with
+`custodexa.sh upgrade 1.28.0`. Coming from 1.26.x or earlier, the upgrade
+also runs the migrations of the releases in between and, with the bundled database on 1.22.x or
+earlier, converts it to PostgreSQL 18, so read "What you need to do" in each of those releases'
+notes below before you start, and on 1.17.x also [Upgrading to 1.18.0][1280-sop-1180] in the upgrade
+SOP. Once the migrations have run, `custodexa.sh rollback` does not switch back, and going back
+means restoring the backup taken before the upgrade ([Upgrading to 1.28.0][1280-sop]). The
+exception is an upgrade that also converts the bundled database to PostgreSQL 18, coming from
+1.22.x or earlier: there `rollback` goes back on the PostgreSQL 16 data folder the upgrade kept, as
+described under 1.23.0 below.
+
+### What you need to do
+
+- Passkeys work only when `PUBLIC_BASE_URL` is an https address whose host is a domain name, or an
+  address whose host is `localhost`. A host name without a dot, such as `https://bastion`, does not
+  count as a domain name. With an empty value, an http address with any other host, or an IP address
+  as the host, nobody can register or use a passkey, and accounts without passkeys sign in as
+  before. Check the value before you tell people to register passkeys; the backend reads it when it
+  starts.
+- Settle the host name first. Each passkey is tied to the host name it was registered under. After
+  `PUBLIC_BASE_URL` gets another host name, or a value under which passkeys cannot be used, every
+  passkey registered before stops working. People who also have an authenticator app sign in with a
+  code and register again. People whose only second step is a passkey cannot sign in until an
+  administrator uses **Disable MFA** on their account. This also applies after a standby takeover or
+  a restore when the host name in `PUBLIC_BASE_URL` changes; the steps are in [Passkeys and the
+  public address][1280-limits], [Standby Takeover][1280-standby] and [Backup and
+  Restore][1280-restore].
+- An account that can manage users has to keep an authenticator app. It cannot register a passkey
+  before it has one, and it cannot turn off or reset its authenticator app while it has passkeys.
+  This holds whatever the multi-factor policy is set to, so that an administrator can still sign in
+  and help the others after the address changes. Tell your administrators before they try.
+- An account with passkeys and no authenticator app that gains the right to manage users is marked
+  "Admin without authenticator app" in the user list, raises the new system security alert
+  `passkey_only_admin` (medium by default), and has to set up an authenticator app at its next
+  sign-in. Check that your notification channels reach the people who should see the alert, and look
+  for the mark in the user list before you change the address.
+- **Disable MFA** under Users now removes the account's passkeys together with its authenticator
+  app. A script that calls `POST /api/v1/users/:id/mfa/disable` gets the number of passkeys removed
+  in `passkeys_removed`.
+- A client of your own that signs in through the API has to read `mfa_methods` in the sign-in
+  response. An account whose second step is a passkey cannot complete it with a code, and the
+  passkey step needs a browser.
+- Tell people which choice to pick before they register. The window that opens belongs to the
+  browser, or to a password manager extension that shows its prompt first, and lists several places
+  to keep the passkey. For a security key, a person passes the request on from the password
+  manager's prompt, picks the choice for a phone, tablet or security key in the browser's window,
+  and touches the key ([Passkeys and the public address][1280-limits]).
+- A phone used as a passkey for a sign-in on a computer needs Bluetooth turned on and internet
+  access on both. Where the network does not allow that, use security keys.
+- Do not start an earlier release on a database that 1.28.0 has migrated. Go back the way the first
+  paragraph of these notes describes; the pre-upgrade backup holds no passkey.
+
+### New capabilities
+
+#### Passkeys as a second step at sign-in
+
+- **Signing in.** After the password, an account with a passkey sees "Use security key or phone".
+  The browser opens its own window; the person touches the security key or confirms on the phone,
+  and is signed in. An account with both a passkey and an authenticator app sees both on the same
+  step and uses either one. Local, directory and single sign-on accounts all get the same second
+  step.
+- **What counts as a passkey.** Security keys, phones, the authenticators built into computers and
+  passkeys kept in a password manager are accepted. No make or model is required, and a security key
+  without a PIN can be used.
+- **Registering.** The Profile page has a passkey list under two-step verification. A person adds
+  a passkey, gives it a name of up to 64 characters, and can keep up to ten. Names are unique
+  within the account, without regard to case.
+- **Confirming it is you.** Adding or deleting a passkey needs a confirmation with something the
+  account already has: the current code when it has an authenticator app, otherwise one of its
+  passkeys. The first passkey or authenticator app of an account that has neither needs none.
+  Setting up an authenticator app on an account that has only passkeys needs a passkey. Renaming
+  needs no confirmation. One confirmation covers one action.
+- **When something goes wrong.** Closing the browser window or waiting too long changes nothing
+  and does not count as a failed attempt. A passkey that fails the check counts toward the same
+  lockout as a wrong password or code, and the page says the check did not pass without saying
+  why; the reason is in the operation log.
+- **Opening the site at another address.** The sign-in page and the Profile page say which address
+  to use when the site was opened at an address other than the one in `PUBLIC_BASE_URL`.
+- **Passkeys from an earlier address.** They stay on the list, labelled "Registered at a different
+  address; can't be used now", and are not offered at sign-in. An account that has one still needs
+  its second step.
+
+#### Enrollment when two-step verification is required
+
+- When the security policy requires two-step verification and an account has none, the person
+  chooses at sign-in between the authenticator app and a passkey, sets it up, and is signed in. An
+  account with only a passkey meets the requirement.
+- An account that can manage users is offered only the authenticator app, with the reason.
+- On the Security Policy page the policy "MFA enforcement scope" is now named "Two-step
+  verification required for". Its values and behaviour are unchanged.
+
+#### For administrators
+
+- **Users.** The user list marks an administrator who has passkeys but no authenticator app. The
+  detail page of every account shows its authenticator app state and lists its passkeys with the
+  time each was added and last used, and labels the ones that cannot be used at the current
+  address. The list is read-only: only the owner adds, renames or deletes a passkey.
+- **Disable MFA.** The action appears for an account with an authenticator app or a passkey. Its
+  confirmation is worded for how the account signs in and says how many passkeys will be removed.
+- **System security alert.** `passkey_only_admin` is raised once each time an account that can
+  manage users comes to have passkeys and no authenticator app, within ten minutes. The mark in the
+  user list goes away when the account sets up an authenticator app; the alert is handled like any
+  other system alert.
+- **Operation log.** The list has a Summary column that says in one sentence what happened with a
+  passkey: which one was registered and how the person confirmed, a rename with the old and new
+  name, a deletion or one that was refused, a sign-in with the second step used, a sign-in that
+  passed the first step while the account had no second step it could use, and an administrator
+  turning off two-step verification with what was removed. The detail of a failed
+  passkey check gives the kind of reason and whether it counted toward the lockout.
+
+### API
+
+- The sign-in response adds `mfa_methods` whenever `mfa_required` is true: the second-step methods
+  the account can use at that moment (`totp`, `passkey`). An empty array means that none can be used
+  and no session is issued; `mfa_unavailable_reason` then gives the reason, and it is also present
+  when every passkey of the account was registered at another address. A response that asks for
+  enrollment adds `enrollment_methods`, the choices on offer, and `enrollment_totp_required` when
+  passkeys can be used but the account has to use the authenticator app because it can manage users.
+  An account that signed in with a passkey and has to add an authenticator app gets
+  `mfa_totp_bind_required` with `totp_bind_token` instead of a session, and finishes with that token
+  through `POST /api/v1/auth/mfa/enroll/setup` and `POST /api/v1/auth/mfa/enroll/confirm`.
+- `totp_enabled` refers to the authenticator app only. The account in the sign-in response and in
+  `GET /api/v1/auth/me` adds `passkey_count`; `GET /api/v1/users` and `GET /api/v1/users/:id` add
+  `passkey_count` and `totp_required_missing`, and the latter also `passkeys`, each with `id`,
+  `name`, `created_at`, `last_used_at` and `usable_now`.
+- Second step with a passkey: `POST /api/v1/auth/mfa/passkey/options` and
+  `POST /api/v1/auth/mfa/passkey/verify`. Enrollment with a passkey:
+  `POST /api/v1/auth/mfa/enroll/passkey/options` and `POST /api/v1/auth/mfa/enroll/passkey/finish`.
+- A person's own passkeys: `GET /api/v1/auth/passkeys`, which also reports whether passkeys can be
+  used and the address they need; `POST /api/v1/auth/passkeys/register/options` and
+  `POST /api/v1/auth/passkeys/register/finish`; `POST /api/v1/auth/passkeys/confirm/options`;
+  `PATCH /api/v1/auth/passkeys/:id` and `DELETE /api/v1/auth/passkeys/:id`. These need a person's
+  sign-in and are not open to API tokens or AI agents.
+- `POST /api/v1/users/:id/mfa/disable` returns `passkeys_removed`.
+- `GET /api/v1/system-alert-types` lists `passkey_only_admin`.
+- Operation log entries of sign-in and of passkey changes carry `mfa_factor`, `passkey_name`,
+  `confirmed_with`, `old_name`, `target_username`, `passkeys_removed`, `totp_cleared` and, for a
+  failure, `reason`, where each applies.
+- New error codes: `RULE_PASSKEY_UNAVAILABLE`, `RULE_PASSKEY_NONE_USABLE`,
+  `RULE_PASSKEY_VERIFY_FAILED`, `RULE_PASSKEY_CHALLENGE_EXPIRED`, `VALIDATION_PASSKEY_RESPONSE`,
+  `RULE_PASSKEY_LIMIT_REACHED`, `VALIDATION_PASSKEY_NAME`, `CONFLICT_PASSKEY_NAME`,
+  `NOTFOUND_PASSKEY`, `CONFLICT_PASSKEY_ALREADY_REGISTERED`, `RULE_PASSKEY_REGISTRATION_FAILED`,
+  `RULE_PASSKEY_CONFIRMATION_REQUIRED`, `RULE_PASSKEY_CONFIRMATION_NOT_NEEDED`,
+  `RULE_PASSKEY_CONFIRM_WITH_CODE`, `RULE_PASSKEY_CONFIRMATION_MISMATCH`,
+  `VALIDATION_PASSKEY_CONFIRM_PURPOSE`, `RULE_PASSKEY_ADMIN_REQUIRED`, `RULE_PASSKEY_TOTP_REQUIRED`
+  and `RULE_PASSKEY_DELETE_FIRST`.
+
+### Fixes
+
+- The SSH library is updated to a version that fixes two denial-of-service issues, in which a
+  malicious or compromised target host could stall the connection between the bastion and itself
+  (CVE-2026-78662, CVE-2026-56855). DSA keys of asset accounts keep working.
+- The authenticator app setup step at sign-in now checks that the sign-in it belongs to is still
+  valid before it stores anything.
+- Short-lived sign-in state of single sign-on that was never completed is now removed
+  periodically.
+- On the sign-in page, the text of an error notice no longer runs under its close button.
+- In the operation log, long action names are shown in full instead of being cut off.
+
+The request and response details are in the [API reference][1280-api], the conditions and recovery
+steps in [Passkeys and the public address][1280-limits], and the upgrade steps in the
+[upgrade SOP][1280-sop].
+
+[1280-api]: docs/API_SPEC.md
+[1280-limits]: docs/ops/deployment-topology-limits.md#passkeys-and-the-public-address
+[1280-standby]: docs/ops/standby-takeover.md#24-passkeys-and-the-standbys-address
+[1280-restore]: docs/ops/backup-and-restore.md#passkeys-after-a-restore
+[1280-sop]: docs/ops/upgrade-sop.md#upgrading-to-1280
+[1280-sop-1180]: docs/ops/upgrade-sop.md#upgrading-to-1180-the-permission-model-migration
+
 ## 1.27.0 — one notification queue with Slack direct messages, bulk alert review and daily sign-off (2026-11-24)
 
 Schema change. Upgrading runs four migrations. They add a table for the content of notifications and

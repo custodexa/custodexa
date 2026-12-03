@@ -74,6 +74,20 @@ var sourceGateEnforcementPoints = []struct {
 		"管理者解鎖他人（依操作者清單）"},
 	{"SFTP", "internal/api/sftp_handler.go", "requireConnectAsset", "SourceOutcome",
 		"檔案端點與傳輸能力查詢端點共用的前置閘：在授權判定之前套用使用者的來源網段限制"},
+	{"passkey #5/#13", "internal/api/passkey_handler.go", "MFAPasskeyVerify", sourceGateHelperName,
+		"以 passkey 完成第二步：驗證通過之後、發正式會話／補綁驗證器 App 的憑證／改密票證之前"},
+	{"passkey #11", "internal/api/passkey_handler.go", "MFAEnrollPasskeyOptions", sourceGateHelperName,
+		"強制註冊的 passkey 登錄選項：寫入挑戰值之前"},
+	{"passkey #6/#12", "internal/api/passkey_handler.go", "MFAEnrollPasskeyFinish", sourceGateHelperName,
+		"強制註冊以 passkey 完成：寫入第二因子與換發正式會話之前"},
+	{"passkey 自助登錄選項", "internal/api/passkey_handler.go", "PasskeyRegisterOptions", sourceGateHelperName,
+		"正式會話下取得登錄選項（含取用確認）：寫入之前"},
+	{"passkey 自助登錄完成", "internal/api/passkey_handler.go", "PasskeyRegisterFinish", sourceGateHelperName,
+		"正式會話下寫入新的 passkey 之前"},
+	{"passkey 刪除", "internal/api/passkey_handler.go", "PasskeyDelete", sourceGateHelperName,
+		"正式會話下刪除 passkey（含取用確認）之前"},
+	{"passkey 確認選項", "internal/api/passkey_handler.go", "PasskeyConfirmOptions", sourceGateHelperName,
+		"正式會話下取得增刪前確認的挑戰值之前"},
 	{"#9", "internal/modules/identity/auth_refresh_service.go", "RefreshSession", "Evaluate",
 		"refresh 輪替：**服務層**判定（交易內、世代複查之後、CAS 撤舊之前），" +
 			"形狀與其餘十七點不同——拒絕時零寫入、不消耗憑證，故不走 handler helper"},
@@ -105,6 +119,13 @@ var sourceGateJudged = map[string]string{
 	"POST /api/v1/users/:id/mfa/disable":           "盤點表 #17（依操作者清單）",
 	"PUT /api/v1/users/:id/password":               "盤點表 #18（依操作者清單）",
 	"POST /api/v1/users/:id/unlock":                "盤點表 #19（依操作者清單）",
+	"POST /api/v1/auth/mfa/passkey/verify":         "passkey 第二步完成（與 #5／#13 同一時點）",
+	"POST /api/v1/auth/mfa/enroll/passkey/options": "強制註冊的 passkey 登錄選項（與 #11 同形）",
+	"POST /api/v1/auth/mfa/enroll/passkey/finish":  "強制註冊以 passkey 完成（與 #6／#12 同形）",
+	"POST /api/v1/auth/passkeys/register/options":  "自助登錄 passkey：取得選項（含取用確認）",
+	"POST /api/v1/auth/passkeys/register/finish":   "自助登錄 passkey：寫入",
+	"DELETE /api/v1/auth/passkeys/:id":             "自助刪除 passkey",
+	"POST /api/v1/auth/passkeys/confirm/options":   "增刪前確認的挑戰值",
 }
 
 // sourceGateNotJudged 「明列不判」的閉集合：每條都必須附理由。
@@ -127,6 +148,11 @@ var sourceGateNotJudged = map[string]string{
 		"（判定在 exchange；盤點表 #21，明列不判）",
 	"GET /api/v1/auth/oidc/callback": "IdP 回呼，交棒前（同上；且來源是 IdP 的瀏覽器導向，" +
 		"不是使用者的 API 呼叫）",
+	"POST /api/v1/auth/mfa/passkey/options": "取 passkey 挑戰值：尚未通過第二因子者不得探知來源政策，" +
+		"判定在驗證通過之後（與驗證碼路徑同一時點）",
+	"GET /api/v1/auth/passkeys": "唯讀的自我檢視（自己的 passkey 清單），不寫任何認證狀態",
+	"PATCH /api/v1/auth/passkeys/:id": "只改顯示名稱，不改變認證因子的集合；" +
+		"範圍止於認證因子，擴到一般寫入等於每請求判一次（規格明列的非目標）",
 }
 
 // sourceGateRoutePrefixes 閉集合的射程：這些前綴之下的路由必須被歸類。

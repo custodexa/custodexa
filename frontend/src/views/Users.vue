@@ -222,7 +222,7 @@
         <el-table-column
           prop="username"
           :label="$t('common.username')"
-          min-width="180"
+          :min-width="usernameColWidth"
         >
           <template #default="{ row }">
             <a
@@ -231,6 +231,20 @@
               :href="`/users/${row.id}`"
               @click.prevent="openDetail(row)"
             >{{ row.username }}</a>
+            <!-- 可以管理其他使用者、只有 passkey 沒有驗證器 App（H-7）：網址改變時會登不進來。
+                 標籤只說狀態，原因寫在詳情頁的提醒。標籤排成一行，欄寬見 usernameColWidth -->
+            <div
+              v-if="row.totp_required_missing === true"
+              class="totp-missing"
+            >
+              <el-tag
+                type="warning"
+                size="small"
+                data-test="totp-required-missing"
+              >
+                {{ $t('passkey.admin.listTag') }}
+              </el-tag>
+            </div>
             <!-- 全名以副行呈現：省下一整欄，且「這是誰」本來就該與帳號同讀 -->
             <div
               v-if="row.full_name"
@@ -244,7 +258,7 @@
              與同列的使用者名稱基線對不齊 -->
         <el-table-column
           :label="$t('agentPrincipals.kind')"
-          min-width="190"
+          :min-width="kindColWidth"
         >
           <template #default="{ row }">
             <PrincipalBadge
@@ -604,7 +618,7 @@
 
 <script setup>
 import { expandRowA11y as vExpandRowA11y } from '@/directives/expandRowA11y'
-import { ref, reactive, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -626,7 +640,7 @@ import UserAccountActions from './users/components/UserAccountActions.vue'
 import UserAccountDialogs from './users/components/UserAccountDialogs.vue'
 import { formatDateTime } from '@/utils/format'
 import { apiErrorSummary } from '@/api/redact'
-import { t } from '@/i18n'
+import { t, currentLocale } from '@/i18n'
 import { roleLabel, roleTagType } from '@/constants/roles'
 import { confirmDestructive } from '@/utils/confirm'
 import { isLocked } from './users/accountActionStates'
@@ -653,6 +667,14 @@ const logFailure = (event, error) => console.error(...apiErrorSummary(event, err
 // 資料狀態
 const loading = ref(false)
 const userList = ref([])
+// 使用者名稱欄：平常 180；這一頁有「管理者尚未綁定驗證器 App」標籤時放寬到標籤排得成一行
+// （標籤文字寬：繁中與日文約 162px、英文約 201px，加上儲存格左右內距 24px）。
+// 多出的寬度由主體類型欄讓出（190 起扣，該欄內容是短標籤，負責人名稱本來就可換行），
+// 欄寬總和與後面各欄的位置都和沒有標籤時相同；沒有標籤的頁面完全不變
+const TOTP_TAG_COL_WIDTH = { 'zh-TW': 190, 'ja-JP': 190, 'en-US': 230 }
+const hasTotpTag = computed(() => userList.value.some((u) => u?.totp_required_missing === true))
+const usernameColWidth = computed(() => (hasTotpTag.value ? TOTP_TAG_COL_WIDTH[currentLocale()] || 230 : 180))
+const kindColWidth = computed(() => 190 - (usernameColWidth.value - 180))
 const pagination = reactive({
   page: 1,
   page_size: 20,
@@ -1145,6 +1167,15 @@ onMounted(async () => {
   color: var(--ot-text-secondary);
   font-size: var(--ot-font-size-xs);
   word-break: break-all;
+}
+
+/* 只有 passkey 的管理者標籤：在帳號名與全名之間，排成一行（欄寬由 usernameColWidth 放寬） */
+.totp-missing {
+  margin-top: 2px;
+}
+
+.totp-missing .el-tag {
+  white-space: nowrap;
 }
 
 /* 展開列：次要欄位與閒置豁免開關的落腳處 */

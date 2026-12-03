@@ -7,6 +7,7 @@
 #   bash scripts/custodexa/tests/integration/run.sh <scenario|group>...
 #   bash scripts/custodexa/tests/integration/run.sh list
 #   bash scripts/custodexa/tests/integration/run.sh clean [--cache]
+#   bash scripts/custodexa/tests/integration/run.sh prune          what every run does at its end
 # Environment:
 #   CX_IT_VERSION=1.15.2      the published release whose images back the package
 #   CX_IT_FROM_VERSION=1.15.1 the older release a scenario that upgrades installs first
@@ -20,6 +21,7 @@
 #   CX_IT_STORE=classic|containerd   image store of the scenario hosts (default: the engine's)
 #   CX_IT_REBUILD_BUNDLE=1    rebuild the offline bundle even when the cache holds one
 #   CX_IT_KEEP=1              leave a failed scenario's host running; `run.sh clean` removes it
+#   CX_IT_PRUNE=0             leave the cache as it is at the end of the run (see prune below)
 # Everything this creates on the local Docker carries the label below and the name prefix
 # custodexa-it-; `run.sh clean` removes all of it. Written for bash 3.2 too (macOS).
 set -euo pipefail
@@ -30,6 +32,8 @@ readonly PREFIX=custodexa-it
 readonly LABEL=org.custodexa.integration=1
 readonly HOST_IMAGE=custodexa-it-host:1
 readonly READY_TRIES=60
+# Days the cache keeps things after their last use (prune).
+readonly BUILT_DAYS=7 RELEASE_DAYS=30 RUN_DAYS=30
 cache=${CX_IT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/custodexa-it}
 version=${CX_IT_VERSION:-1.15.2}
 from_version=${CX_IT_FROM_VERSION:-1.15.1}
@@ -60,6 +64,60 @@ clean() {
       custodexa-it-testimage:1 >/dev/null 2>&1 || true
     say "integration: removed $cache and the images built for it"
   fi
+}
+
+# ---- cache retention ----
+# The builder stamps what a run uses (lib/build.sh it_keep): $cache/used/<folder>/<name> holds
+# "built" (made from a working tree, so every change of the tree adds one) or "release" (a
+# release's files). prune removes an entry no run has used for BUILT_DAYS or RELEASE_DAYS; one
+# without a stamp (what an interrupted build left) goes by its own age. A run's logs stay RUN_DAYS;
+# its packages go when it passes (main), or after BUILT_DAYS when it did not.
+
+older() { [ -n "$(find "$1" -maxdepth 0 -mmin "+$(($2 * 1440))" 2>/dev/null)" ]; } # <path> <days>
+
+prune() {
+  local folder e name stamp days ref n=0
+  [ -d "$cache" ] || return 0
+  for folder in bundles local-versions published; do
+    [ -d "$cache/$folder" ] || continue
+    while IFS= read -r e; do
+      name=${e##*/}
+      stamp=$cache/used/$folder/$name
+      days=$BUILT_DAYS
+      ref=$e
+      if [ -f "$stamp" ]; then
+        ref=$stamp
+        [ "$(head -n1 "$stamp")" != release ] || days=$RELEASE_DAYS
+      elif [ "$folder" = published ]; then
+        days=$RELEASE_DAYS
+      fi
+      older "$ref" "$days" || continue
+      rm -rf "$e" "$stamp"
+      n=$((n + 1))
+    done < <(find "$cache/$folder" -mindepth 1 -maxdepth 1)
+  done
+  # Stamps whose entry is gone (a build that stopped before it made one).
+  if [ -d "$cache/used" ]; then
+    while IFS= read -r stamp; do
+      e=$cache/${stamp#"$cache/used/"}
+      [ -e "$e" ] || ! older "$stamp" "$RELEASE_DAYS" || rm -f "$stamp"
+    done < <(find "$cache/used" -mindepth 2 -maxdepth 2 -type f)
+  fi
+  if [ -d "$cache/runs" ]; then
+    while IFS= read -r e; do
+      [ "$e" != "${run:-}" ] || continue
+      # Written when the run starts and not again; the folder's own time moves with every log.
+      ref=$e/images
+      [ -f "$ref" ] || ref=$e
+      if older "$ref" "$RUN_DAYS"; then
+        rm -rf "$e"
+        n=$((n + 1))
+      elif older "$ref" "$BUILT_DAYS"; then
+        rm -rf "$e"/pkg "$e"/pkg-*
+      fi
+    done < <(find "$cache/runs" -mindepth 1 -maxdepth 1 -type d)
+  fi
+  say "== cache: $n unused item(s) removed, $(du -sh "$cache" | awk '{print $1}') in $cache"
 }
 
 host_stop() {
@@ -329,6 +387,7 @@ main() {
     "" | -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
     list) list; exit 0 ;;
     clean) shift; clean "$@"; exit 0 ;;
+    prune) prune; exit 0 ;;
   esac
   # A command substitution, not a process substitution: an unknown name must stop the run here.
   s=$(expand "$@")
@@ -361,6 +420,9 @@ main() {
     scenario_phase "$s" || { rc=1; failed="$failed $s"; }
   done
   say "== done in $(($(date +%s) - t0)) s; failed:${failed:- none}"
+  # A run that passed has no more use for its packages; a failed one keeps them for a look.
+  [ "$rc" -ne 0 ] || rm -rf "$run"/pkg "$run"/pkg-*
+  [ "${CX_IT_PRUNE:-1}" = 0 ] || prune || say "integration: the cache was not pruned"
   return "$rc"
 }
 

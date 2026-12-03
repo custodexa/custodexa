@@ -42,7 +42,9 @@ func newAcctEnv(t *testing.T, alerts port.SystemAlertSink) *acctEnv {
 	)`).Error)
 	require.NoError(t, g.db.AutoMigrate(&model.SystemAlertDetail{}, &model.NotificationDelivery{},
 		&model.SystemAlertSeverityOverride{}, &model.NotificationChannel{},
-		&model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.AssetAuthorization{}))
+		&model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.AssetAuthorization{},
+		// 管理端停用多因素驗證一併清除 passkey 與未用完的挑戰值
+		&model.WebAuthnCredential{}, &model.WebAuthnChallenge{}))
 	if alerts == nil {
 		alerts = audit.NewSystemAlertSink(nil)
 	}

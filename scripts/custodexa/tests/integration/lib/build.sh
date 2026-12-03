@@ -18,6 +18,15 @@ it_arch() {
   esac
 }
 
+# it_keep <built|release> <folder> <name>: this run uses /cache/<folder>/<name>. The stamp
+# /cache/used/<folder>/<name> says so and what it is: "built" from a working tree (every change of
+# the tree makes a new one) or a "release"'s files. run.sh removes what no run has used for a while
+# (its prune). Written before the entry is looked for, so a run that ends meanwhile leaves it.
+it_keep() {
+  mkdir -p "/cache/used/$2"
+  printf '%s\n' "$1" >"/cache/used/$2/$3"
+}
+
 it_build() {
   local arch
   arch=$(it_arch)
@@ -82,6 +91,7 @@ it_release_meta() {
 it_published() {
   local v=$1 arch=$2 d=/cache/published/$1-$2 f
   local -a files=("custodexa-$v.tar.gz" "custodexa-images-$v-$arch.tar")
+  it_keep release published "$v-$arch"
   if [ -f "$d/SHA256SUMS" ] && (cd "$d" && sha256sum -c --quiet SHA256SUMS); then
     it_step "published release $v ($arch): from the cache"
     return 0
@@ -199,6 +209,8 @@ it_bundle() {
   key=$(jq -cS .images "$mf" | sha256sum | cut -c1-16)
   dir=$v-$arch-$key
   file=custodexa-images-$v-$arch.tar
+  # With a docker folder the images are built here (localver.sh); without, they are a release's.
+  if [ -n "$bin" ]; then it_keep built bundles "$dir"; else it_keep release bundles "$dir"; fi
   if [ "${IT_REBUILD_BUNDLE:-0}" = 1 ] || [ ! -f "/cache/bundles/$dir/$file" ]; then
     tmp=/cache/bundles/.tmp-$dir-$$
     mkdir -p /cache/bundles

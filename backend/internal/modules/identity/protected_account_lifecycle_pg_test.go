@@ -71,7 +71,7 @@ func newLifecycleRaceEnv(t *testing.T, targetActive bool) *lifecycleRaceEnv {
 	scoped := base + " search_path=" + pgLifecycleRaceSchema
 	dbA := openPGRaceDB(t, scoped)
 	dbB := openPGRaceDB(t, scoped)
-	require.NoError(t, migrateWithAuthz(dbA, &model.User{}, &model.Role{}, &model.UserRole{}, &model.UserGroup{},
+	require.NoError(t, migrateWithAuthz(dbA, &model.User{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.Role{}, &model.UserRole{}, &model.UserGroup{},
 		&model.UserGroupMember{}, &model.UserGroupRole{}, &model.RoleBindingNode{}, &model.RolePermission{},
 		&model.ExternalGroup{}, &model.GroupRoleMapping{}, &model.AuditLog{}, &model.AssetGroup{},
 		&model.GroupUserGroupMapping{}, &model.UserGroupMappingRuleSupport{}, &model.UserRoleMappingRuleSupport{},

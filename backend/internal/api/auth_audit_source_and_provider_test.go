@@ -435,9 +435,31 @@ func TestLocalLoginAuditKeepsNoProviderDetails(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("MFA 驗證應成功，實得 %d：%s", w.Code, w.Body.String())
 	}
+	// 規格改變（登入成功的稽核標示第二步使用的因子種類）：成功列帶 mfa_factor=totp，
+	// 但本地登入仍不得帶任何身分提供者欄位
+	found := false
 	for _, r := range env.rows(t) {
-		if r.Action == model.ActionLogin && r.Status == model.StatusSuccess && r.Details != "" {
-			t.Errorf("本地登入的成功列不應帶 provider Details，實得 %q", r.Details)
+		if r.Action != model.ActionLogin || r.Status != model.StatusSuccess {
+			continue
 		}
+		found = true
+		var d map[string]any
+		if err := json.Unmarshal([]byte(r.Details), &d); err != nil {
+			t.Fatalf("成功列 Details 應為 JSON，實得 %q", r.Details)
+		}
+		for _, k := range []string{"provider_id", "provider_name", "auth_method"} {
+			if _, ok := d[k]; ok {
+				t.Errorf("本地登入的成功列不應帶 provider 欄位 %q，實得 %q", k, r.Details)
+			}
+		}
+		if d["mfa_factor"] != "totp" {
+			t.Errorf("成功列應標示第二步的因子種類 totp，實得 %q", r.Details)
+		}
+		if len(d) != 1 {
+			t.Errorf("成功列只應帶因子種類，實得 %q", r.Details)
+		}
+	}
+	if !found {
+		t.Fatal("應有一筆登入成功列")
 	}
 }

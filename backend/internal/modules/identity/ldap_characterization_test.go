@@ -156,6 +156,7 @@ func TestCharacterization_ShadowUsernameComesFromRequestInputNotDirectoryAttribu
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
+	expectNoPasskeys(mock)
 	expectFinishLoginUpdate(mock)
 
 	resp, err := authService.Login(&LoginRequest{Username: requestUsername, Password: "any-directory-password"})

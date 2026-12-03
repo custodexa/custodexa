@@ -19,6 +19,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -43,6 +44,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": true,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -67,6 +69,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -91,6 +94,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -115,6 +119,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -140,6 +145,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -165,6 +171,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -190,6 +197,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -214,6 +222,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [],
@@ -236,6 +245,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -274,6 +284,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [
@@ -298,6 +309,7 @@
    "is_ldap": false,
    "local_display_name": null,
    "owns_agents": false,
+   "passkey_count": 0,
    "product_version": "dev",
    "provisioning_origin": "local",
    "roles": [

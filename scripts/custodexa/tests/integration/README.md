@@ -9,6 +9,7 @@ runs in this folder use the real tools, each scenario on its own throw-away Dock
 bash scripts/custodexa/tests/integration/run.sh <scenario|group>...   # e.g. smoke, selfcheck
 bash scripts/custodexa/tests/integration/run.sh list                  # scenarios and groups
 bash scripts/custodexa/tests/integration/run.sh clean [--cache]       # remove everything it left
+bash scripts/custodexa/tests/integration/run.sh prune                 # what a run does at its end (below)
 ```
 
 Each scenario prints `ok - ...` lines, then `PASS <scenario>` and exits 0, or `FAIL <scenario>`.
@@ -103,9 +104,25 @@ to the digest), so repeated runs do not hit Docker Hub's anonymous limits.
 | `local-versions/<version>-<arch>-<hash>.tar` | the images built from the working tree |
 | `bundles/<version>-<arch>-<hash>/` | offline bundle and its `SHA256SUMS` |
 | `published/<version>-<arch>/` | a release's published package and offline bundle, with their lines of its `SHA256SUMS` |
-| `runs/<run>/` | the package of that run (`pkg/`) and one log per scenario |
+| `runs/<run>/` | one log per scenario; the packages of that run (`pkg/`, `pkg-<version>/`) while it runs and when it failed |
+| `used/<folder>/<name>` | written when a run uses that entry of `bundles/`, `local-versions/` or `published/`: `built` or `release` |
 
 The first run downloads about 1.3 GB (offline bundle and database images); later runs reuse it.
+
+Every change of the working tree makes a new offline bundle and new images of the versions built
+from it, so each run ends by removing what is no longer used (`run.sh prune` does the same alone;
+`CX_IT_PRUNE=0` skips it):
+
+| What | Kept |
+|---|---|
+| a bundle or the images of a version built from the working tree (`built`) | 7 days after the last run that used it |
+| a release's bundle, and a published release (`release`) | 30 days after the last run that used it |
+| an entry no run recorded (what an interrupted build left) | by its own age: 7 days, 30 in `published/` |
+| a run's packages | until the run passes; 7 days when it failed |
+| a run's logs | 30 days |
+
+`release/`, `registry/` and `images/` are small and stay. A log worth keeping longer is copied out
+of the cache.
 
 ## Writing a scenario
 

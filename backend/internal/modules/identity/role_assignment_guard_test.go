@@ -26,7 +26,7 @@ type guardEnv struct {
 func newGuardEnv(t *testing.T, full bool) *guardEnv {
 	t.Helper()
 	e := newRoleDefEnv(t)
-	require.NoError(t, e.db.AutoMigrate(&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}))
+	require.NoError(t, e.db.AutoMigrate(&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}))
 	us := NewUserService(e.db, nil)
 	if full {
 		us.SetAssignmentGuard(NewAssignmentGuard(FullCatalog()))

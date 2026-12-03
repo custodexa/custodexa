@@ -234,23 +234,32 @@ func (s *UserService) ChangePasswordBy(op Operator, userID uint, newPassword str
 	return s.setPasswordOp(userID, newPassword, s.forceChangeOnReset(), &op)
 }
 
-// AdminDisableMFABy 帶操作者的管理端停用 MFA：關卡與清除在同一交易。
+// AdminDisableMFABy 帶操作者的管理端停用 MFA：關卡與清除在同一交易（見 AdminDisableMFAByCount）。
 func (s *AuthService) AdminDisableMFABy(op Operator, targetUserID uint) error {
+	_, err := s.AdminDisableMFAByCount(op, targetUserID)
+	return err
+}
+
+// AdminDisableMFAByCount 帶操作者的管理端停用多因素驗證：清除驗證器 App、全部 passkey 與未用完的挑戰值，
+// 回傳實際移除的數量。
+//
+// 「是否實際變更」看驗證器 App 已啟用、留有未啟用的密鑰，或有 passkey。以個人 API token 對本人帳號操作時
+// 只有「不是實際變更」才放行，且不寫入：那條路徑不取使用者級鎖，讀取之後才完成的註冊不會被清掉。
+// 其餘路徑在使用者級鎖內重讀、判定並清除。
+func (s *AuthService) AdminDisableMFAByCount(op Operator, targetUserID uint) (SecondFactorClearResult, error) {
 	db := s.epochDB()
 	ops := accountOpsOrDefault(s.acctOps)
-	return db.Transaction(func(tx *gorm.DB) error {
-		var user model.User
-		if err := tx.First(&user, targetUserID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrUserNotFound
-			}
+	var out SecondFactorClearResult
+	body := func(tx *gorm.DB) error {
+		user, err := loadUserTx(tx, targetUserID)
+		if err != nil {
 			return err
 		}
-		if user.Kind == model.KindAgent {
-			return ErrAgentHumanOnly
+		n, err := CountPasskeys(tx, targetUserID)
+		if err != nil {
+			return err
 		}
-		// 本人沒有啟用兩步驟驗證時，清除不是實際變更
-		enrolled := user.TOTPEnabled || user.TOTPSecretEnc != ""
+		enrolled := user.TOTPEnabled || user.TOTPSecretEnc != "" || n > 0
 		if err := apiTokenSelfChange(op, targetUserID, enrolled); err != nil {
 			return err
 		}
@@ -265,13 +274,27 @@ func (s *AuthService) AdminDisableMFABy(op Operator, targetUserID uint) error {
 			return err
 		}
 		if tokenSelf && !enrolled {
-			// 不是實際變更就不寫入：清除語句會把讀取之後才完成的兩步驟驗證註冊一併清掉
+			// 不是實際變更就不寫入：清除語句會把讀取之後才完成的註冊一併清掉
+			out.TargetUsername = user.Username
 			return record()
 		}
-		if err := tx.Model(&model.User{}).Where("id = ?", targetUserID).
-			Updates(map[string]interface{}{"totp_secret_enc": "", "totp_enabled": false}).Error; err != nil {
+		preWrite()
+		out, err = clearAllSecondFactorsTx(tx, user)
+		if err != nil {
 			return err
 		}
+		out.TargetUsername = user.Username
 		return record()
-	})
+	}
+	var err error
+	if op.ViaAPIToken() && targetUserID == op.UserID {
+		// 本人以 token 操作：只可能放行「不是實際變更」，不寫入，不取使用者級鎖
+		err = db.Transaction(body)
+	} else {
+		err = WithUserCredentialLock(db, targetUserID, body)
+	}
+	if err != nil {
+		return SecondFactorClearResult{}, err
+	}
+	return out, nil
 }

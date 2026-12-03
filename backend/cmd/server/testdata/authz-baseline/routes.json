@@ -1988,6 +1988,108 @@
   },
   {
    "method": "POST",
+   "path": "/api/v1/auth/mfa/passkey/options",
+   "body": {
+    "pending_token": "baseline-pending-token"
+   },
+   "subject_hint": "S00",
+   "body_mode": "minimal",
+   "reason": "Success requires a pending-scoped token from a first login step.",
+   "note": "Public."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/auth/mfa/passkey/verify",
+   "body": {
+    "pending_token": "baseline-pending-token",
+    "credential": {}
+   },
+   "subject_hint": "S00",
+   "body_mode": "minimal",
+   "reason": "Success requires a pending-scoped token plus an authenticator signature over a server-issued challenge.",
+   "note": "Public."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/auth/mfa/enroll/passkey/options",
+   "subject_hint": "S00",
+   "body_mode": "minimal",
+   "reason": "Success requires an enrollment-scoped bearer token, which no subject session carries.",
+   "note": "Public route; reads its own bearer token instead of the session middleware."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/auth/mfa/enroll/passkey/finish",
+   "body": {
+    "name": "Baseline key",
+    "credential": {}
+   },
+   "subject_hint": "S00",
+   "body_mode": "minimal",
+   "reason": "Success requires an enrollment-scoped bearer token plus an authenticator registration response.",
+   "note": "Public route; reads its own bearer token instead of the session middleware."
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/auth/passkeys",
+   "subject_hint": "S02",
+   "body_mode": "full",
+   "note": "Lists only the caller's own passkeys; the seed holds none. Personal API tokens and agent subjects are refused."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/auth/passkeys/register/options",
+   "body": {},
+   "subject_hint": "S02",
+   "body_mode": "minimal",
+   "reason": "A success response carries a random challenge, and availability depends on the public base URL setting."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/auth/passkeys/register/finish",
+   "body": {
+    "name": "Baseline key",
+    "credential": {}
+   },
+   "subject_hint": "S02",
+   "body_mode": "minimal",
+   "reason": "Success requires an authenticator registration response over a server-issued challenge."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/auth/passkeys/confirm/options",
+   "body": {
+    "purpose": "register"
+   },
+   "subject_hint": "S02",
+   "body_mode": "minimal",
+   "reason": "Applies only to accounts holding a passkey without an authenticator app, and a success response carries a random challenge."
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/v1/auth/passkeys/:id",
+   "params": {
+    "id": "999999"
+   },
+   "body": {
+    "name": "Renamed key"
+   },
+   "subject_hint": "S02",
+   "body_mode": "full",
+   "note": "No passkey is seeded; a missing id and another account's id answer the same not-found."
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/auth/passkeys/:id",
+   "params": {
+    "id": "999999"
+   },
+   "subject_hint": "S02",
+   "body_mode": "full",
+   "note": "No passkey is seeded; a missing id and another account's id answer the same not-found."
+  },
+  {
+   "method": "POST",
    "path": "/api/v1/auth/oidc/exchange",
    "body": {
     "ticket": "{oidcTicket.plain}",

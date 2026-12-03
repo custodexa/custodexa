@@ -133,6 +133,8 @@ type UserService struct {
 	grader *GrantGrader
 	// acctOps 帳號身分操作關卡（設定密碼、綁定、解綁）；nil 時只有控制權、沒有留痕落地面
 	acctOps *ProtectedAccountOps
+	// passkeyRP 目前 passkey 設定的讀取來源（帳號詳情的逐把清單用）；nil 時視為功能不可用
+	passkeyRP func() PasskeyRelyingParty
 }
 
 // SetGrantGrader 注入授權變更的分級與留痕。
@@ -422,6 +424,7 @@ func (s *UserService) List(req *ListUsersRequest) (*UserListResponse, error) {
 	}
 	s.fillAuthProviderNames(users)
 	s.fillApproverOnly(users)
+	s.fillSecondFactorFlags(users)
 	decorateSourcePolicyAll(users)
 
 	return &UserListResponse{
@@ -997,6 +1000,10 @@ func (s *UserService) deleteWithSummary(op *Operator, id uint) (DeletedUserSumma
 			summary.ExternalIdentitiesRevoked = revoked.RowsAffected
 			// 該帳號的 API token 同交易標記撤銷（認證入口另以帳號已刪除拒絕）；與建立持同一把帳號層級鎖
 			if err := markAPITokensRevokedForDeletedUserTx(tx, id, op); err != nil {
+				return err
+			}
+			// passkey 與未用完的挑戰值一併刪除：帳號是軟刪除，外鍵的連帶刪除不會觸發
+			if err := deletePasskeyDataForDeletedUserTx(tx, id); err != nil {
 				return err
 			}
 			if err := tx.Delete(&user).Error; err != nil {

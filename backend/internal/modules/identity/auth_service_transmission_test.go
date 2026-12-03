@@ -27,7 +27,7 @@ func setupLDAPGateEnv(t *testing.T, view policy.LDAPRiskView) (*AuthService, *po
 		t.Fatalf("sqlite: %v", err)
 	}
 	seedAuthzState(t, db)
-	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
+	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
 		&model.AuditLog{}, &model.SecurityPolicy{}, &model.PasswordHistory{}, &model.UserRole{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

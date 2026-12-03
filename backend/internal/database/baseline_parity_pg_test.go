@@ -328,6 +328,8 @@ var baselineCheckConstraints = map[string]string{
 	// 委託拓撲的單列常數載體：拓撲是「上鎖的資料金鑰送去哪裡解」的唯一事實源，
 	// 兩列並存時讀取順序決定目的地，而那是一個沒有訊號的錯誤
 	"kek_topologies_singleton_check": "kek_topologies",
+	// passkey 挑戰值的用途值域：被放寬時不認得的用途也能寫入，取用端的用途比對失去唯一的資料層防線
+	"webauthn_challenges_purpose_check": "webauthn_challenges",
 	// 通知投遞層：通知內容的類別、分級、狀態、分派失敗原因值域與「指令告警必指向告警列」；
 	// 待投遞紀錄的類別、分級、終態原因值域，以及區分帶快照與不帶快照的兩條約束。
 	// 後兩條被放寬時，不帶快照的紀錄可帶密文快照（通道停用後仍送往舊網址），

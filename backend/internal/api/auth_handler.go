@@ -292,7 +292,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	// 因素者因此得以探知來源政策
 	if resp.MFARequired {
 		h.auditLogin(c, resp.PendingUserID, resp.PendingUsername, model.StatusSuccess, http.StatusOK,
-			annotateAuthSource("mfa_pending", resp.AuthSource))
+			annotateAuthSource("mfa_pending", resp.AuthSource), firstStepUnavailableDetails(resp))
 		c.JSON(http.StatusOK, resp)
 		return
 	}
@@ -400,10 +400,36 @@ func (h *AuthHandler) auditPasswordNoncompliant(c *gin.Context, resp *identity.L
 	}))
 }
 
-// auditLogin 記錄登入事件（成功與失敗）
-func (h *AuthHandler) auditLogin(c *gin.Context, userID uint, username string, status model.AuditStatus, statusCode int, errMsg string) {
+// firstStepUnavailableReason 第一步通過、但帳號完全沒有可用的第二步驗證方式（回空的方式清單）時的原因，
+// 值與登入回應的 mfa_unavailable_reason 相同；有可用方式或沒有原因時為空。
+func firstStepUnavailableReason(resp *identity.LoginResponse) string {
+	if resp == nil || !resp.MFARequired || resp.MFAMethods == nil || len(*resp.MFAMethods) != 0 {
+		return ""
+	}
+	return resp.MFAUnavailableReason
+}
+
+// firstStepUnavailableDetails 第一步登入列的明細：只在沒有可用方式時帶 reason，其餘為空（不寫明細）。
+func firstStepUnavailableDetails(resp *identity.LoginResponse) string {
+	reason := firstStepUnavailableReason(resp)
+	if reason == "" {
+		return ""
+	}
+	b, err := json.Marshal(map[string]string{"reason": reason})
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// auditLogin 記錄登入事件（成功與失敗）；details 可選（JSON，至多一個，空字串＝不寫明細）。
+func (h *AuthHandler) auditLogin(c *gin.Context, userID uint, username string, status model.AuditStatus, statusCode int, errMsg string, details ...string) {
 	if h.auditService == nil {
 		return
+	}
+	detailsJSON := ""
+	if len(details) > 0 {
+		detailsJSON = details[0]
 	}
 	h.auditService.Log(middleware.AttributeAuditEntry(c, &audit.AuditLogEntry{
 		UserID:     userID,
@@ -416,6 +442,7 @@ func (h *AuthHandler) auditLogin(c *gin.Context, userID uint, username string, s
 		ClientIP:   h.auditSourceIP(c),
 		StatusCode: statusCode,
 		ErrorMsg:   errMsg,
+		Details:    detailsJSON,
 	}))
 }
 
@@ -820,6 +847,11 @@ func (h *AuthHandler) RegisterRoutes(r *gin.RouterGroup, authService *identity.A
 		// 故為公開路由，僅接受 ScopeMFAEnrollment）
 		auth.POST("/mfa/enroll/setup", h.MFAEnrollSetup)
 		auth.POST("/mfa/enroll/confirm", h.MFAEnrollConfirm)
+		// passkey 的登入第二步（pending token 由 body 自帶）與強制註冊（enrollment token 自帶）
+		auth.POST("/mfa/passkey/options", h.MFAPasskeyOptions)
+		auth.POST("/mfa/passkey/verify", h.MFAPasskeyVerify)
+		auth.POST("/mfa/enroll/passkey/options", h.MFAEnrollPasskeyOptions)
+		auth.POST("/mfa/enroll/passkey/finish", h.MFAEnrollPasskeyFinish)
 		// 會話刷新：refresh 憑證由 httpOnly cookie 自帶，access 可能已過期故為公開路由
 		auth.POST("/refresh", h.Refresh)
 
@@ -836,6 +868,13 @@ func (h *AuthHandler) RegisterRoutes(r *gin.RouterGroup, authService *identity.A
 			authenticated.POST("/mfa/setup", h.MFASetup)
 			authenticated.POST("/mfa/enable", h.MFAEnable)
 			authenticated.POST("/mfa/disable", h.MFADisable)
+			// passkey 自助管理（只能操作自己的）
+			authenticated.GET("/passkeys", h.PasskeyList)
+			authenticated.POST("/passkeys/register/options", h.PasskeyRegisterOptions)
+			authenticated.POST("/passkeys/register/finish", h.PasskeyRegisterFinish)
+			authenticated.POST("/passkeys/confirm/options", h.PasskeyConfirmOptions)
+			authenticated.PATCH("/passkeys/:id", h.PasskeyRename)
+			authenticated.DELETE("/passkeys/:id", h.PasskeyDelete)
 		}
 	}
 

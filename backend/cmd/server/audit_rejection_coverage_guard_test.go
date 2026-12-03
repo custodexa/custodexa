@@ -154,15 +154,19 @@ var coverageExemptRoutes = map[[2]string]coverageExemptReason{
 	{"GET", "/api/v1/auth/oidc/callback"}:  exemptPreAuth,
 	{"POST", "/api/v1/auth/oidc/exchange"}: exemptPreAuth,
 
-	{"POST", "/api/v1/auth/change-password"}:    exemptHandlerSelfAuth,
-	{"POST", "/api/v1/auth/mfa/enroll/confirm"}: exemptHandlerSelfAuth,
-	{"POST", "/api/v1/auth/mfa/enroll/setup"}:   exemptHandlerSelfAuth,
-	{"POST", "/api/v1/auth/mfa/verify"}:         exemptHandlerSelfAuth,
-	{"POST", "/api/v1/auth/refresh"}:            exemptHandlerSelfAuth,
-	{"GET", "/api/v1/connect"}:                  exemptHandlerSelfAuth,
-	{"GET", "/api/v1/recordings/stream"}:        exemptHandlerSelfAuth,
-	{"GET", "/api/v1/sessions/:id/monitor"}:     exemptHandlerSelfAuth,
-	{"GET", "/api/v1/sessions/share/:code/ws"}:  exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/change-password"}:            exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/mfa/enroll/confirm"}:         exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/mfa/enroll/setup"}:           exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/mfa/passkey/options"}:        exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/mfa/passkey/verify"}:         exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/mfa/enroll/passkey/options"}: exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/mfa/enroll/passkey/finish"}:  exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/mfa/verify"}:                 exemptHandlerSelfAuth,
+	{"POST", "/api/v1/auth/refresh"}:                    exemptHandlerSelfAuth,
+	{"GET", "/api/v1/connect"}:                          exemptHandlerSelfAuth,
+	{"GET", "/api/v1/recordings/stream"}:                exemptHandlerSelfAuth,
+	{"GET", "/api/v1/sessions/:id/monitor"}:             exemptHandlerSelfAuth,
+	{"GET", "/api/v1/sessions/share/:code/ws"}:          exemptHandlerSelfAuth,
 	// `/api/v1/ssh` **不能移出豁免**：連線票證於 handler 內自解析，
 	// 路由刻意不掛 AuthMiddleware，故 (4) 的反向核對（豁免者鏈中不得含認證中介層）
 	// 正是它成立的條件；移出反而會撞上 (3) 的 default-deny。

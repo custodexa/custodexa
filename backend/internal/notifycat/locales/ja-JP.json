@@ -321,6 +321,12 @@
       "text": "{actor} が API トークン「{token_name}」で資産をインポートし、そのうち {asset_count} 台が保存済みの認証情報 {credential_count} 件を参照しています。"
     }
   },
+  "passkey_only_admin": {
+    "default": {
+      "title": "管理者が認証アプリを設定していません",
+      "text": "「{target_username}」は他のユーザーを管理できますが、パスキー（{passkey_count} 件）のみで認証アプリがありません[（権限の付与経路：{path}）]。システムのアドレスが変わるとこのアカウントはログインできなくなります。次回ログイン時に認証アプリの設定を求められ、設定後、ユーザー一覧の表示は自動的に消えます。"
+    }
+  },
   "notification_delivery_abandoned": {
     "default": {
       "title": "通知の配信を断念しました",

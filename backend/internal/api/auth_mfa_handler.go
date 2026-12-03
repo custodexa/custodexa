@@ -34,8 +34,10 @@ func (h *AuthHandler) MFASetup(c *gin.Context) {
 	}
 
 	// 選填的現行驗證碼：已啟用 MFA 的帳號重新產生密鑰時必填。空本體視為未帶碼
+	// 帳號有 passkey 而未啟用驗證器 App 時，另附以既有 passkey 確認的簽章（用途：綁定驗證器 App）
 	var req struct {
-		Code string `json:"code"`
+		Code             string          `json:"code"`
+		PasskeyAssertion json.RawMessage `json:"passkey_assertion"`
 	}
 	if c.Request.ContentLength != 0 {
 		if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
@@ -44,7 +46,7 @@ func (h *AuthHandler) MFASetup(c *gin.Context) {
 		}
 	}
 
-	resp, err := h.authService.GenerateMFASetup(userID, req.Code)
+	resp, err := h.authService.GenerateMFASetupWithConfirmation(userID, req.Code, extractBearer(c), req.PasskeyAssertion)
 	if err != nil {
 		status := principalErrorStatus(err, http.StatusInternalServerError)
 		auditStatus := model.StatusFailure
@@ -54,10 +56,22 @@ func (h *AuthHandler) MFASetup(c *gin.Context) {
 			status = http.StatusBadRequest
 			auditStatus = model.StatusDenied
 		}
+		passkeyRelated := isPasskeyConfirmError(err)
+		if passkeyRelated {
+			// 以既有 passkey 確認不成立或無法確認：不產生密鑰、帳號狀態不變
+			status = passkeyErrorStatus(err, http.StatusBadRequest)
+			auditStatus = model.StatusDenied
+		}
 		if errors.Is(err, identity.ErrAccountLocked) {
 			// 重設入口的錯碼與登入共用鎖定計數，達門檻或鎖定期間回鎖定
 			status = http.StatusLocked
 			auditStatus = model.StatusDenied
+		}
+		if passkeyRelated {
+			h.auditAuthEventFull(c, userID, username, model.ActionUpdate, auditStatus, status, err.Error(), 0,
+				passkeyAuditDetails("", err))
+			respondPasskeyError(c, status, err, apierror.CodeInternalMFASetup)
+			return
 		}
 		h.auditAuthEvent(c, userID, username, model.ActionUpdate, auditStatus, status, err.Error())
 		respondMFAError(c, status, err, apierror.CodeInternalMFASetup)
@@ -242,10 +256,16 @@ func (h *AuthHandler) MFADisable(c *gin.Context) {
 
 	if err := h.authService.DisableMFA(userID, req.Password); err != nil {
 		status := principalErrorStatus(err, http.StatusInternalServerError)
+		auditStatus := model.StatusFailure
 		if errors.Is(err, identity.ErrInvalidCredentials) {
 			status = http.StatusUnauthorized
 		}
-		h.auditAuthEvent(c, userID, username, model.ActionUpdate, model.StatusFailure, status, err.Error())
+		if errors.Is(err, identity.ErrPasskeysBlockTOTPRemoval) {
+			// 須保留驗證器 App 的帳號有 passkey：被規則擋下，兩種因子皆不變
+			status = http.StatusBadRequest
+			auditStatus = model.StatusDenied
+		}
+		h.auditAuthEvent(c, userID, username, model.ActionUpdate, auditStatus, status, err.Error())
 		respondMFAError(c, status, err, apierror.CodeInternalMFADisable)
 		return
 	}
@@ -332,7 +352,8 @@ func (h *AuthHandler) AdminDisableMFA(c *gin.Context) {
 		return
 	}
 
-	if err := h.authService.AdminDisableMFABy(operatorFromRequest(c), uint(targetID)); err != nil {
+	cleared, err := h.authService.AdminDisableMFAByCount(operatorFromRequest(c), uint(targetID))
+	if err != nil {
 		status := principalErrorStatus(err, http.StatusInternalServerError)
 		if errors.Is(err, identity.ErrUserNotFound) {
 			status = http.StatusNotFound
@@ -342,9 +363,24 @@ func (h *AuthHandler) AdminDisableMFA(c *gin.Context) {
 		return
 	}
 
-	// 救援操作記入 admin 身分 + 目標用戶 ID，防濫用追責
-	h.auditAuthEventWithResource(c, adminID, adminName, model.ActionUpdate, model.StatusSuccess, http.StatusOK, "", uint(targetID))
-	c.JSON(http.StatusOK, gin.H{})
+	// 救援操作記入 admin 身分 + 目標用戶 ID，防濫用追責；一併移除的 passkey 數量寫進 Details
+	h.auditAuthEventFull(c, adminID, adminName, model.ActionUpdate, model.StatusSuccess, http.StatusOK, "", uint(targetID),
+		adminMFAClearDetails(cleared))
+	c.JSON(http.StatusOK, gin.H{"passkeys_removed": cleared.PasskeysRemoved})
+}
+
+// adminMFAClearDetails 管理端停用多因素驗證成功列的 Details：實際移除的 passkey 數量、是否清除驗證器 App，
+// 以及目標帳號的使用者名稱（讀不到時不寫這個鍵）。
+func adminMFAClearDetails(r identity.SecondFactorClearResult) string {
+	m := map[string]any{"passkeys_removed": r.PasskeysRemoved, "totp_cleared": r.TOTPCleared}
+	if r.TargetUsername != "" {
+		m["target_username"] = r.TargetUsername
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // respondMFAError 統一 MFA 失敗回應：5xx 記 cause 後回泛化 internalCode（不洩漏）；
@@ -386,6 +422,8 @@ func mfaSentinelCode(err error) apierror.ErrCode {
 		return apierror.CodeAccountLocked
 	case errors.Is(err, identity.ErrUserNotFound):
 		return apierror.CodeUserNotFound
+	case errors.Is(err, identity.ErrPasskeysBlockTOTPRemoval):
+		return apierror.CodePasskeyDeleteFirst
 	default:
 		return apierror.CodeInternalMFAVerify
 	}
@@ -450,7 +488,7 @@ func (h *AuthHandler) auditAuthEventFull(c *gin.Context, userID uint, username s
 // 本地密碼登入（AuthSource 空）不附 Details，維持既有輸出零變化
 func (h *AuthHandler) auditMFALoginSuccess(c *gin.Context, userID uint, username, note string, resp *identity.LoginResponse) {
 	h.auditAuthEventFull(c, userID, username, model.ActionLogin, model.StatusSuccess, http.StatusOK,
-		annotateAuthSource(note, resp.AuthSource), 0, authProviderDetails(resp))
+		annotateAuthSource(note, resp.AuthSource), 0, mfaSuccessDetails(resp))
 }
 
 // authProviderDetails 建構 provider 標註的 Details JSON；非外部認證回空字串（不寫 Details）

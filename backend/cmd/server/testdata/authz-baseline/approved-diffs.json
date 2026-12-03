@@ -6490,6 +6490,8 @@
             "local_display_name": null,
             "must_change_password": false,
             "owner_user_id": null,
+            "passkey_count": 0,
+            "passkeys": [],
             "provisioning_origin": "local",
             "roles": [
               {
@@ -6501,6 +6503,7 @@
               }
             ],
             "totp_enabled": false,
+            "totp_required_missing": false,
             "updated_at": "<time>",
             "username": "baseline-target"
           },
@@ -6516,7 +6519,7 @@
         ]
       },
       "require_all_keys": true,
-      "reason": "The user detail response carries the account operations the caller may perform on the target user, and the user record states whether the account holds only the approver role (false for this target). The expected body is stated in full; every other field keeps its value."
+      "reason": "The user detail response carries the account operations the caller may perform on the target user, and the user record states whether the account holds only the approver role (false for this target). The expected body is stated in full; every other field keeps its value. The user record also carries the number of passkeys the account has registered (passkey_count, 0) and whether it can manage other users while having passkeys but no authenticator app (totp_required_missing, false). The user record also lists the account's passkeys for the administrator view (passkeys, an empty list here: the baseline target has none)."
     },
     {
       "id": "AD-28b",
@@ -29946,12 +29949,25 @@
               "added": {
                 "min": 7
               }
+            },
+            {
+              "path": "data",
+              "match": {
+                "key": "mfa_required"
+              },
+              "count": 1,
+              "changed": {
+                "label": {
+                  "from": "多因子驗證強制範圍",
+                  "to": "兩步驟驗證強制範圍"
+                }
+              }
             }
           ]
         }
       },
       "require_all_keys": true,
-      "reason": "The policy list gains the keystroke record retention period as a data retention item; every other policy is unchanged apart from the changes already approved for this record."
+      "reason": "The policy list gains the keystroke record retention period as a data retention item; every other policy is unchanged apart from the changes already approved for this record. The display name of the two-step verification requirement setting (mfa_required) now reads as two-step verification, matching the interface wording; its value and options are unchanged."
     },
     {
       "id": "AD-48k-09",
@@ -30187,12 +30203,19 @@
                 "key": "api_token_credential_attached"
               },
               "count": 1
+            },
+            {
+              "path": "types",
+              "match": {
+                "key": "passkey_only_admin"
+              },
+              "count": 1
             }
           ]
         }
       },
       "require_all_keys": true,
-      "reason": "The system alert type list gains one type for an existing stored credential attached to an asset by a request authenticated with an access token; every existing type is unchanged apart from the types already approved for this record."
+      "reason": "The system alert type list gains one type for an existing stored credential attached to an asset by a request authenticated with an access token; every existing type is unchanged apart from the types already approved for this record. The list also gains the type for an account that can manage other users and has passkeys but no authenticator app (passkey_only_admin)."
     },
     {
       "id": "AD-50b-01",
@@ -30231,6 +30254,7 @@
               "local_display_name": null,
               "must_change_password": true,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30242,6 +30266,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "admin"
             },
@@ -30265,6 +30290,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30276,6 +30302,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-ext-target"
             },
@@ -30296,6 +30323,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30307,6 +30335,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s01"
             },
@@ -30327,6 +30356,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30338,6 +30368,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s02"
             },
@@ -30358,6 +30389,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30369,6 +30401,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s03"
             },
@@ -30389,6 +30422,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30400,6 +30434,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s04"
             },
@@ -30420,6 +30455,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30438,6 +30474,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s05"
             },
@@ -30458,6 +30495,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30476,6 +30514,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s06"
             },
@@ -30496,6 +30535,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30514,6 +30554,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s07"
             },
@@ -30534,6 +30575,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30545,6 +30587,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s08"
             },
@@ -30565,8 +30608,10 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s09"
             },
@@ -30587,6 +30632,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30598,6 +30644,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s10"
             },
@@ -30618,6 +30665,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30629,6 +30677,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s13"
             },
@@ -30649,6 +30698,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30660,6 +30710,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-s14"
             },
@@ -30680,6 +30731,7 @@
               "local_display_name": null,
               "must_change_password": false,
               "owner_user_id": null,
+              "passkey_count": 0,
               "provisioning_origin": "local",
               "roles": [
                 {
@@ -30691,6 +30743,7 @@
                 }
               ],
               "totp_enabled": false,
+              "totp_required_missing": false,
               "updated_at": "<time>",
               "username": "baseline-target"
             }
@@ -30705,7 +30758,7 @@
         ]
       },
       "require_all_keys": true,
-      "reason": "The user list reports the page number and page size it applied (the defaults, as the request names neither); every listed account and every other field is unchanged apart from the approver-only marker already approved for this record."
+      "reason": "The user list reports the page number and page size it applied (the defaults, as the request names neither); every listed account and every other field is unchanged apart from the approver-only marker already approved for this record. Each user row also carries the number of passkeys the account has registered (passkey_count) and whether it can manage other users while having passkeys but no authenticator app (totp_required_missing); they are 0 and false for every row here."
     },
     {
       "id": "AD-50b-02",
@@ -30740,6 +30793,7 @@
                   "local_display_name": null,
                   "must_change_password": true,
                   "owner_user_id": null,
+                  "passkey_count": 0,
                   "provisioning_origin": "local",
                   "roles": [
                     {
@@ -30751,6 +30805,7 @@
                     }
                   ],
                   "totp_enabled": false,
+                  "totp_required_missing": false,
                   "updated_at": "<time>",
                   "username": "admin"
                 }
@@ -30786,6 +30841,7 @@
                   "local_display_name": null,
                   "must_change_password": true,
                   "owner_user_id": null,
+                  "passkey_count": 0,
                   "provisioning_origin": "local",
                   "roles": [
                     {
@@ -30797,6 +30853,7 @@
                     }
                   ],
                   "totp_enabled": false,
+                  "totp_required_missing": false,
                   "updated_at": "<time>",
                   "username": "admin"
                 }
@@ -30810,7 +30867,7 @@
           }
         ]
       },
-      "reason": "The user list reads inside this flow report the page number and page size they applied; every other step and field is unchanged apart from the approver-only marker already approved for this flow."
+      "reason": "The user list reads inside this flow report the page number and page size they applied; every other step and field is unchanged apart from the approver-only marker already approved for this flow. The user rows of both reads also carry passkey_count (0) and totp_required_missing (false)."
     },
     {
       "id": "AD-50c-01",
@@ -32941,13 +32998,25 @@
         ]
       },
       "expect": {
-        "body": "additive",
-        "body_added_keys": [
-          "redirect_next"
-        ]
+        "body_edit": {
+          "object_added": [
+            {
+              "path": "$",
+              "added": {
+                "redirect_next": "/"
+              }
+            },
+            {
+              "path": "user",
+              "added": {
+                "passkey_count": 0
+              }
+            }
+          ]
+        }
       },
       "require_all_keys": true,
-      "reason": "Password sign-in now returns the server-validated return path after sign-in (redirect_next). The baseline request carries no destination, so the value is the default path; every existing field keeps its value, and failure responses, rate limiting and the sign-in audit row are unchanged."
+      "reason": "Password sign-in now returns the server-validated return path after sign-in (redirect_next). The baseline request carries no destination, so the value is the default path. The signed-in user object also carries the number of passkeys the account has registered (passkey_count, 0 for every baseline subject). Every existing field keeps its value, and failure responses, rate limiting and the sign-in audit row are unchanged."
     },
     {
       "id": "AD-ndl-17",
@@ -33964,6 +34033,320 @@
       },
       "require_all_keys": true,
       "reason": "The explicit disposition row of a single review now records self_review in its details (whether the reviewer triggered the alert; false here). The request row and every other column of both rows are unchanged."
+    },
+    {
+      "id": "AD-pk-01",
+      "status": "active",
+      "selector": {
+        "group": "R",
+        "subjects": [
+          "S01",
+          "S02",
+          "S03",
+          "S04",
+          "S05",
+          "S06",
+          "S07",
+          "S08",
+          "S09",
+          "S10",
+          "S13",
+          "S14"
+        ],
+        "keys": [
+          "GET /api/v1/auth/me"
+        ],
+        "from_status": [
+          200
+        ],
+        "fields": [
+          "body"
+        ]
+      },
+      "expect": {
+        "body": "additive",
+        "body_added_keys": [
+          "passkey_count",
+          "permissions",
+          "scope_summary"
+        ]
+      },
+      "require_all_keys": true,
+      "reason": "The current-user response carries the number of passkeys the account has registered (passkey_count), on top of the capability and scope summary fields already approved for this response. The added keys are exactly these three; every existing field keeps its value."
+    },
+    {
+      "id": "AD-pk-02",
+      "status": "active",
+      "selector": {
+        "group": "R",
+        "subjects": [
+          "S01",
+          "S02",
+          "S03",
+          "S04",
+          "S05",
+          "S06",
+          "S07",
+          "S08",
+          "S09",
+          "S13",
+          "S14"
+        ],
+        "keys": [
+          "PATCH /api/v1/auth/me"
+        ],
+        "from_status": [
+          200
+        ],
+        "fields": [
+          "body"
+        ]
+      },
+      "expect": {
+        "body": "additive",
+        "body_added_keys": [
+          "passkey_count",
+          "permissions",
+          "scope_summary"
+        ]
+      },
+      "require_all_keys": true,
+      "reason": "The profile update answers with the current-user response, which carries passkey_count on top of the capability and scope summary fields already approved. The added keys are exactly these three; every existing field keeps its value."
+    },
+    {
+      "id": "AD-pk-03",
+      "status": "active",
+      "selector": {
+        "scenarios": [
+          "T/T03"
+        ],
+        "fields": [
+          "steps"
+        ]
+      },
+      "expect": {
+        "steps": [
+          {
+            "body": {
+              "active": true,
+              "can_self_create_agent": false,
+              "display_name": "baseline-s08",
+              "email": "baseline-s08@baseline.test",
+              "external_credential": false,
+              "full_name": "baseline-s08",
+              "id": 9,
+              "is_approver": true,
+              "is_ldap": false,
+              "local_display_name": null,
+              "owns_agents": false,
+              "passkey_count": 0,
+              "permissions": [
+                "asset:view",
+                "ui:approvals",
+                "ui:self-service-actions"
+              ],
+              "product_version": "dev",
+              "provisioning_origin": "local",
+              "roles": [
+                "user"
+              ],
+              "scope_summary": [
+                {
+                  "binding_scope": "global",
+                  "permission": "asset:view"
+                }
+              ],
+              "source_ip": "192.0.2.1",
+              "totp_enabled": false,
+              "username": "baseline-s08"
+            },
+            "name": "before",
+            "status": 200
+          },
+          {
+            "body": {
+              "created_at": "<time>",
+              "description": "baseline",
+              "id": 1,
+              "manual_user_ids": null,
+              "mapped_user_ids": null,
+              "member_sources": null,
+              "name": "baseline-group-1",
+              "updated_at": "<time>",
+              "user_ids": null
+            },
+            "name": "remove-from-group",
+            "status": 200
+          },
+          {
+            "error": {
+              "code": "AUTH_TOKEN_INVALID",
+              "keys": [
+                "code",
+                "error"
+              ],
+              "message": "無效或過期的 token"
+            },
+            "name": "after",
+            "status": 401
+          }
+        ]
+      },
+      "reason": "In this flow the current-user read carries passkey_count (0) on top of the capability and scope summary fields already approved for it; the expected steps are stated in full and every other step is unchanged."
+    },
+    {
+      "id": "AD-pk-04",
+      "status": "active",
+      "selector": {
+        "group": "R",
+        "subjects": [
+          "S00",
+          "S01",
+          "S02",
+          "S03",
+          "S04",
+          "S05",
+          "S06",
+          "S07",
+          "S08",
+          "S09",
+          "S10",
+          "S11",
+          "S13",
+          "S14"
+        ],
+        "keys": [
+          "POST /api/v1/auth/oidc/exchange"
+        ],
+        "fields": [
+          "body"
+        ]
+      },
+      "expect": {
+        "body_edit": {
+          "object_added": [
+            {
+              "path": "login.user",
+              "added": {
+                "passkey_count": 0
+              }
+            }
+          ]
+        }
+      },
+      "require_all_keys": true,
+      "reason": "The signed-in user object inside the single sign-on exchange response carries the number of passkeys the account has registered (passkey_count, 0 for every baseline subject); every other field keeps its value."
+    },
+    {
+      "id": "AD-pk-05",
+      "status": "active",
+      "selector": {
+        "group": "R",
+        "subjects": [
+          "S01",
+          "S02",
+          "S03",
+          "S04",
+          "S05",
+          "S06",
+          "S07",
+          "S08",
+          "S09",
+          "S13",
+          "S14"
+        ],
+        "keys": [
+          "POST /api/v1/auth/change-password"
+        ],
+        "fields": [
+          "body"
+        ]
+      },
+      "expect": {
+        "body_edit": {
+          "object_added": [
+            {
+              "path": "user",
+              "added": {
+                "passkey_count": 0
+              }
+            }
+          ]
+        }
+      },
+      "require_all_keys": true,
+      "reason": "The signed-in user object returned after a password change carries the number of passkeys the account has registered (passkey_count, 0 for every baseline subject); every other field keeps its value."
+    },
+    {
+      "id": "AD-pk-06",
+      "status": "active",
+      "selector": {
+        "group": "R",
+        "subjects": [
+          "S01",
+          "S06",
+          "S13"
+        ],
+        "keys": [
+          "POST /api/v1/users/:id/mfa/disable"
+        ],
+        "fields": [
+          "body"
+        ]
+      },
+      "expect": {
+        "body_edit": {
+          "object_added": [
+            {
+              "path": "$",
+              "added": {
+                "passkeys_removed": 0
+              }
+            }
+          ]
+        }
+      },
+      "require_all_keys": true,
+      "reason": "Turning off multi-factor sign-in for another user now also removes that user's passkeys, and the answer states how many were removed (passkeys_removed, 0 here: the baseline target has none)."
+    },
+    {
+      "id": "AD-pk-07",
+      "status": "active",
+      "selector": {
+        "group": "R",
+        "subjects": [
+          "S01",
+          "S06",
+          "S13"
+        ],
+        "keys": [
+          "POST /api/v1/users/:id/mfa/disable"
+        ],
+        "fields": [
+          "audit"
+        ]
+      },
+      "expect": {
+        "audit_edit": {
+          "details_added_keys": [
+            {
+              "count": 1,
+              "match": {
+                "resource": "auth",
+                "action": "update",
+                "status": "success"
+              },
+              "keys": [
+                "passkeys_removed",
+                "target_username",
+                "totp_cleared"
+              ]
+            }
+          ]
+        }
+      },
+      "require_all_keys": true,
+      "reason": "The success audit row of turning off multi-factor sign-in for another user records how many passkeys were removed, whether an authenticator app was cleared and the target user name (passkeys_removed, totp_cleared, target_username); the row is otherwise unchanged and no row is added or removed."
     }
   ]
 }

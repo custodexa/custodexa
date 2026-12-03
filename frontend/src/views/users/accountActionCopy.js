@@ -13,6 +13,7 @@
  *   - auth_provider_names → 已綁定的身分提供者實例名（只含 OIDC）
  */
 import { h } from 'vue'
+import { passkeyCount } from './accountActionStates'
 
 export const ACCOUNT_KIND = Object.freeze({
   LOCAL: 'local', // 本地帳號，未綁外部身分
@@ -81,12 +82,49 @@ const MFA_KEYS = {
   [ACCOUNT_KIND.LDAP]: 'users.disableMFAConfirmLdap',
 }
 
-/** 停用 MFA 確認框的文案結構：主句依帳號類型，共同句尾為政策提醒。 */
+/**
+ * 停用 MFA 確認框的文案結構：主句依帳號類型；有 passkey 時多一段紅框寫會一併移除幾把；
+ * 共同句尾為政策提醒。
+ */
 export function disableMFAConfirmCopy(row) {
+  const n = passkeyCount(row)
   return {
     main: { key: MFA_KEYS[accountKind(row)], params: { name: row?.username ?? '' } },
+    passkeys: n > 0 ? { key: 'passkey.admin.removePasskeys', params: { n } } : null,
     note: 'users.disableMFAPolicyNote',
   }
+}
+
+const OP_DESC_KIND = {
+  [ACCOUNT_KIND.LOCAL]: 'local',
+  [ACCOUNT_KIND.MIXED]: 'mixed',
+  [ACCOUNT_KIND.EXTERNAL]: 'external',
+  [ACCOUNT_KIND.LDAP]: 'ldap',
+}
+
+/**
+ * 詳情頁帳號動作「停用 MFA」的說明：列出此人有哪幾種第二因子（驗證器 App、passkey 幾把），
+ * 後半依登入方式換句（同確認框）。只回鍵與參數。
+ * @returns {{ key: string, params: Object, factors: null | {key, params} }}
+ */
+export function disableMFADescCopy(row) {
+  const n = passkeyCount(row)
+  const totp = Boolean(row?.totp_enabled)
+  let factors
+  if (totp && n > 0) factors = { key: 'passkey.admin.factorBoth', params: { n } }
+  else if (n > 0) factors = { key: 'passkey.admin.factorPasskeys', params: { n } }
+  else factors = { key: 'passkey.admin.factorTotp', params: {} }
+  const both = totp && n > 0
+  return {
+    key: `passkey.admin.opDesc.${OP_DESC_KIND[accountKind(row)]}${both ? 'Both' : 'One'}`,
+    factors,
+  }
+}
+
+/** 詳情頁「停用 MFA」說明的完整句子。 */
+export function disableMFADescText(row, t) {
+  const copy = disableMFADescCopy(row)
+  return t(copy.key, { factors: t(copy.factors.key, copy.factors.params) })
 }
 
 // MessageBox 內容掛在 body 下（不受頁面 scoped style 影響），版面以行內樣式表達，
@@ -136,11 +174,20 @@ export function renderDeleteConfirm(row, t, locale, extra = {}) {
   return h('div', { class: 'account-action-confirm', style: STYLE.body }, children)
 }
 
-/** 停用 MFA 確認框內容（VNode）：主句＋次要色共同句尾。 */
+/**
+ * 停用 MFA 確認框內容（VNode）：主句、會一併移除的 passkey（紅框，有 passkey 才出現，
+ * 沿用刪除使用者時 API token 的紅框）、次要色共同句尾。
+ */
 export function renderDisableMFAConfirm(row, t) {
   const copy = disableMFAConfirmCopy(row)
-  return h('div', { class: 'account-action-confirm', style: STYLE.body }, [
+  const children = [
     h('p', { class: 'account-action-main', style: STYLE.main }, t(copy.main.key, copy.main.params)),
-    h('p', { class: 'account-action-note', style: STYLE.secondary }, t(copy.note)),
-  ])
+  ]
+  if (copy.passkeys) {
+    children.push(
+      h('p', { class: 'account-action-passkeys', style: STYLE.warn }, t(copy.passkeys.key, copy.passkeys.params))
+    )
+  }
+  children.push(h('p', { class: 'account-action-note', style: STYLE.secondary }, t(copy.note)))
+  return h('div', { class: 'account-action-confirm', style: STYLE.body }, children)
 }

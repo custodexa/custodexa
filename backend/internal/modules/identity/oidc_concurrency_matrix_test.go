@@ -64,7 +64,7 @@ const pgMatrixTestSchema = "oidc_matrix_test"
 // （本檔的競態發生在簽 ticket 與兌換 ticket 兩個點上）
 func matrixMigrate(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
+	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
 		&model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.Session{},
 		&model.OIDCLoginTicket{}, &model.OIDCFlowState{}, &model.SecurityPolicy{},
 		&model.PasswordHistory{},

@@ -1030,3 +1030,188 @@ describe('AuditLogs', () => {
     })
   })
 })
+
+// passkey 加入後：列表的「摘要」欄分得出驗證碼還是 passkey、是哪一把、失敗是哪一類；
+// 詳情列出第二步方式、passkey 名稱、第一步，失敗列寫原因類別與是否計入鎖定
+describe('AuditLogs：兩步驟驗證與 passkey 的列', () => {
+  const ROWS = [
+    { id: 1, username: 'chen.wei', user_id: 16, action: 'create', resource: 'auth', status: 'success', created_at: '2026-12-01T06:36:12Z', client_ip: '172.19.0.5', path: '/api/v1/auth/passkeys/register/finish', resource_id: 5, details: '{"mfa_factor":"passkey","passkey_name":"出差用的第二把金鑰"}' },
+    { id: 2, username: 'chen.wei', user_id: 16, action: 'login', resource: 'auth', status: 'success', created_at: '2026-12-01T06:31:40Z', client_ip: '172.19.0.5', path: '/api/v1/auth/mfa/passkey/verify', details: '{"mfa_factor":"passkey","passkey_name":"辦公室的金鑰"}' },
+    { id: 3, username: '', user_id: 0, action: 'login', resource: 'auth', status: 'failure', created_at: '2026-12-01T06:30:58Z', client_ip: '172.19.0.5', path: '/api/v1/auth/mfa/passkey/verify', error_msg: 'passkey verification failed', details: '{"mfa_factor":"passkey","reason":"credential_not_owned"}' },
+    { id: 4, username: 'lin.mei', user_id: 17, action: 'update', resource: 'auth', status: 'success', created_at: '2026-12-01T06:20:03Z', client_ip: '172.19.0.5', path: '/api/v1/auth/passkeys/3', resource_id: 3, details: '{"mfa_factor":"passkey","passkey_name":"我的 iPhone 15"}' },
+    { id: 5, username: 'lin.mei', user_id: 17, action: 'delete', resource: 'auth', status: 'denied', created_at: '2026-12-01T06:12:47Z', client_ip: '172.19.0.5', path: '/api/v1/auth/passkeys/4', error_msg: 'confirmation required', details: '{"mfa_factor":"passkey"}' },
+    { id: 6, username: 'admin', user_id: 1, action: 'update', resource: 'auth', status: 'success', created_at: '2026-12-01T05:58:30Z', client_ip: '172.19.0.5', path: '/api/v1/users/16/mfa/disable', resource_id: 16, details: '{"passkeys_removed":4,"totp_cleared":false}' },
+    { id: 7, username: 'lin.mei', user_id: 17, action: 'login', resource: 'auth', status: 'success', created_at: '2026-12-01T05:40:05Z', client_ip: '172.19.0.5', path: '/api/v1/auth/mfa/verify', details: '{"mfa_factor":"totp"}' },
+    { id: 8, username: 'ops', user_id: 2, action: 'update', resource: 'asset', status: 'success', created_at: '2026-12-01T05:30:00Z', client_ip: '172.19.0.5', path: '/api/v1/assets/9', details: '' },
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    resetCapabilities()
+    routeState.query = {}
+    getAuditLogsMock.mockResolvedValue({ data: ROWS, total: ROWS.length })
+    getDailyReviewsMock.mockResolvedValue({ data: { items: [], total: 0 } })
+    getDailyReviewStatusMock.mockResolvedValue({ data: { enabled: true, pending_count: 0, overdue_count: 0 } })
+    getDailyReviewPendingMock.mockResolvedValue({ data: { items: [], total: 0 } })
+    getDailyReviewPendingCountMock.mockResolvedValue({ data: { count: 0, overdue_count: 0 } })
+    getDailyReviewStatsMock.mockResolvedValue({ data: null })
+    getAuditFailuresMock.mockResolvedValue({ data: { items: [], total: 0 } })
+  })
+
+  it('欄位順序：IP 位址接在狀態之後、摘要接在 IP 位址之後（1440 寬不必橫捲就看得到 IP）', async () => {
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    const heads = wrapper.findAll('.el-table__header th').map((th) => th.text())
+    const at = (label) => heads.indexOf(label)
+    expect(heads.slice(at('時間'), at('摘要') + 1)).toEqual(['時間', '使用者', '操作', '資源', '狀態', 'IP 位址', '摘要'])
+    expect(at('耗時')).toBeGreaterThan(at('摘要'))
+    expect(at('路徑')).toBeGreaterThan(at('耗時'))
+  })
+
+  it('I-1 列表多一欄「摘要」，每一種 passkey 相關的列各一句；其他列留「-」', async () => {
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    expect(wrapper.findAll('.el-table__header th').map((th) => th.text())).toContain('摘要')
+    expect(wrapper.findAll('[data-test="audit-summary"]').map((n) => n.text())).toEqual([
+      '登錄 passkey「出差用的第二把金鑰」',
+      '第二步：passkey「辦公室的金鑰」',
+      '第二步 passkey 驗證失敗：這把 passkey 不屬於這個帳號',
+      'passkey 改名為「我的 iPhone 15」',
+      '刪除 passkey 被拒：沒有完成身分確認',
+      '停用 使用者 16 的兩步驟驗證：移除 4 把 passkey',
+      '第二步：驗證器 App 的驗證碼',
+      '-',
+    ])
+  })
+
+  it('I-2 以 passkey 完成登入的詳情：變更詳情列第二步方式、passkey 名稱、第一步，不另列原始 details', async () => {
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    wrapper.vm.showDetails(ROWS[1])
+    await flushPromises()
+    const block = wrapper.find('[data-test="audit-detail-passkey"]')
+    expect(block.exists()).toBe(true)
+    expect(block.text()).toContain('第二步方式')
+    expect(wrapper.find('[data-test="audit-detail-passkey-factor"]').text()).toBe('passkey')
+    expect(wrapper.find('[data-test="audit-detail-passkey-name"]').text()).toBe('辦公室的金鑰')
+    expect(wrapper.find('[data-test="audit-detail-passkey-first-step"]').text()).toBe('本地密碼')
+    expect(wrapper.find('[data-test="log-details-raw"]').exists()).toBe(false)
+  })
+
+  it('I-3 passkey 驗證失敗的詳情：原因寫類別並註明計入鎖定；沒有變更詳情', async () => {
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    wrapper.vm.showDetails(ROWS[2])
+    await flushPromises()
+    expect(wrapper.find('[data-test="audit-detail-passkey-reason"]').text()).toBe('第二步 passkey 驗證失敗：這把 passkey 不屬於這個帳號')
+    expect(wrapper.find('[data-test="audit-detail-passkey-lock"]').text()).toBe('計入登入失敗次數（與密碼、驗證碼共用）')
+    expect(wrapper.find('[data-test="audit-detail-passkey"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="log-details-raw"]').exists()).toBe(false)
+  })
+
+  it('管理端停用的詳情維持原始 details（沒有對應的欄名）', async () => {
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    wrapper.vm.showDetails(ROWS[5])
+    await flushPromises()
+    expect(wrapper.find('[data-test="audit-detail-passkey"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="log-details-raw"]').text()).toContain('"passkeys_removed": 4')
+  })
+})
+
+// 明細帶後加的鍵時，列表用完整句型；沒有可用驗證方式的列詳情寫原因類別、不標計入鎖定
+describe('AuditLogs：兩步驟驗證列的完整句型', () => {
+  const FULL = [
+    { id: 11, username: 'chen.wei', user_id: 16, action: 'create', resource: 'auth', status: 'success', created_at: '2026-12-01T06:36:12Z', client_ip: '172.19.0.5', path: '/api/v1/auth/passkeys/register/finish', resource_id: 5, details: '{"mfa_factor":"passkey","passkey_name":"出差用的第二把 GoTrust 金鑰","confirmed_with":"totp"}' },
+    { id: 12, username: 'lin.mei', user_id: 17, action: 'update', resource: 'auth', status: 'success', created_at: '2026-12-01T06:20:03Z', client_ip: '172.19.0.5', path: '/api/v1/auth/passkeys/3', resource_id: 3, details: '{"mfa_factor":"passkey","passkey_name":"我的 iPhone 15","old_name":"iPhone"}' },
+    { id: 13, username: 'lin.mei', user_id: 17, action: 'delete', resource: 'auth', status: 'denied', created_at: '2026-12-01T06:12:47Z', client_ip: '172.19.0.5', path: '/api/v1/auth/passkeys/4', error_msg: 'confirmation required', details: '{"mfa_factor":"passkey","passkey_name":"YubiKey 5C NFC"}' },
+    { id: 14, username: 'admin', user_id: 1, action: 'update', resource: 'auth', status: 'success', created_at: '2026-12-01T05:58:30Z', client_ip: '172.19.0.5', path: '/api/v1/users/16/mfa/disable', resource_id: 16, details: '{"passkeys_removed":4,"totp_cleared":false,"target_username":"chen.wei"}' },
+    { id: 15, username: 'ops.lead', user_id: 22, action: 'login', resource: 'auth', status: 'failure', created_at: '2026-12-01T05:50:00Z', client_ip: '172.19.0.5', path: '/api/v1/auth/mfa/passkey/options', error_msg: 'no usable factor', details: '{"reason":"passkey_registered_elsewhere"}' },
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    resetCapabilities()
+    routeState.query = {}
+    getAuditLogsMock.mockResolvedValue({ data: FULL, total: FULL.length })
+    getDailyReviewsMock.mockResolvedValue({ data: { items: [], total: 0 } })
+    getDailyReviewStatusMock.mockResolvedValue({ data: { enabled: true, pending_count: 0, overdue_count: 0 } })
+    getDailyReviewPendingMock.mockResolvedValue({ data: { items: [], total: 0 } })
+    getDailyReviewPendingCountMock.mockResolvedValue({ data: { count: 0, overdue_count: 0 } })
+    getDailyReviewStatsMock.mockResolvedValue({ data: null })
+    getAuditFailuresMock.mockResolvedValue({ data: { items: [], total: 0 } })
+  })
+
+  it('I-1 完整句型：確認方式、舊名稱、被拒的名稱、帳號名、沒有可用的驗證方式', async () => {
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="audit-summary"]').map((n) => n.text())).toEqual([
+      '登錄 passkey「出差用的第二把 GoTrust 金鑰」（以驗證碼確認）',
+      'passkey 改名：「iPhone」改為「我的 iPhone 15」',
+      '刪除 passkey「YubiKey 5C NFC」被拒：沒有完成身分確認',
+      '停用 chen.wei 的兩步驟驗證：移除 4 把 passkey',
+      '第二步 passkey 驗證失敗：沒有可用的驗證方式',
+    ])
+  })
+
+  it('沒有可用驗證方式的詳情：原因寫類別、不標計入鎖定、不列原始 details', async () => {
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    wrapper.vm.showDetails(FULL[4])
+    await flushPromises()
+    expect(wrapper.find('[data-test="audit-detail-passkey-reason"]').text()).toBe('第二步 passkey 驗證失敗：沒有可用的驗證方式')
+    expect(wrapper.find('[data-test="audit-detail-passkey-lock"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="audit-detail-passkey"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="log-details-raw"]').exists()).toBe(false)
+  })
+
+  // 第一步成功、明細帶沒有可用方式的 reason（沒有 mfa_factor）；沒有 reason 的第一步成功列維持原樣
+  const FIRST_STEP = [
+    { id: 21, username: 'ops.lead', user_id: 22, action: 'login', resource: 'auth', status: 'success', created_at: '2026-12-01T07:10:00Z', client_ip: '172.19.0.5', path: '/api/v1/auth/login', details: '{"auth_method":"local_password","reason":"passkey_registered_elsewhere"}' },
+    { id: 22, username: 'lin.mei', user_id: 17, action: 'login', resource: 'auth', status: 'success', created_at: '2026-12-01T07:05:00Z', client_ip: '172.19.0.5', path: '/api/v1/auth/login', details: '{"auth_method":"local_password"}' },
+  ]
+
+  it('I-1 第一步通過但沒有可用的第二步方式：摘要寫明；沒有 reason 的第一步成功列沒有摘要', async () => {
+    getAuditLogsMock.mockResolvedValue({ data: FIRST_STEP, total: FIRST_STEP.length })
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="audit-summary"]').map((n) => n.text())).toEqual([
+      '第一步通過，但沒有可用的第二步方式',
+      '-',
+    ])
+  })
+
+  it('I-3 第一步通過但沒有可用的第二步方式的詳情：原因寫類別、不標計入鎖定、不列原始 details', async () => {
+    getAuditLogsMock.mockResolvedValue({ data: FIRST_STEP, total: FIRST_STEP.length })
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    wrapper.vm.showDetails(FIRST_STEP[0])
+    await flushPromises()
+    expect(wrapper.find('[data-test="audit-detail-passkey-reason"]').text()).toBe('沒有可用的驗證方式')
+    expect(wrapper.find('[data-test="audit-detail-passkey-lock"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="audit-detail-passkey"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="log-details-raw"]').exists()).toBe(false)
+  })
+
+  it('沒有 reason 的第一步成功列：詳情維持原始 details', async () => {
+    getAuditLogsMock.mockResolvedValue({ data: FIRST_STEP, total: FIRST_STEP.length })
+    setUserRoles(['auditor'])
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    wrapper.vm.showDetails(FIRST_STEP[1])
+    await flushPromises()
+    expect(wrapper.find('[data-test="audit-detail-passkey-reason"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="log-details-raw"]').text()).toContain('"auth_method": "local_password"')
+  })
+})

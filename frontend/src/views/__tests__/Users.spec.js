@@ -1285,3 +1285,92 @@ describe('Users 帳號動作：抽出前後可見性與停用條件相同', () =
     expect(src.default).not.toContain('roleDialogVisible')
   })
 })
+
+// passkey 加入後：停用 MFA 的可見條件改為「有任一種第二因子」；
+// 能管理其他使用者、只有 passkey 的帳號在清單上標示
+describe('Users 列表：passkey 與停用 MFA', () => {
+  const rows = [
+    {
+      id: 16, username: 'chen.wei', kind: 'human', active: true, totp_enabled: false, passkey_count: 2,
+      totp_required_missing: false, provisioning_origin: 'local', roles: [{ name: 'user' }],
+    },
+    {
+      id: 22, username: 'ops.lead', full_name: '周立', kind: 'human', active: true, totp_enabled: false,
+      passkey_count: 1, totp_required_missing: true, provisioning_origin: 'local', roles: [{ name: 'user' }],
+    },
+    {
+      id: 30, username: 'none', kind: 'human', active: true, totp_enabled: false, passkey_count: 0,
+      totp_required_missing: false, provisioning_origin: 'local', roles: [{ name: 'user' }],
+    },
+  ]
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getUserListMock.mockResolvedValue({ data: rows, total: rows.length })
+    getRoleListMock.mockResolvedValue({ data: [] })
+  })
+
+  it('H-1 只有 passkey 的帳號也出現「停用 MFA」；沒有任何第二因子不出現', async () => {
+    document.body.innerHTML = ''
+    mountView()
+    await flushPromises()
+    const menus = Array.from(document.querySelectorAll('.el-dropdown__popper'))
+    const has = (menu) => Array.from(menu.querySelectorAll('.el-dropdown-menu__item')).some((li) => li.textContent.includes('停用 MFA'))
+    expect(menus.map(has)).toEqual([true, true, false])
+    expect(accountActionStates(rows[0]).disable_mfa.visible).toBe(true)
+    expect(accountActionStates(rows[2]).disable_mfa.visible).toBe(false)
+    // 舊後端沒有 passkey_count：只看驗證器 App
+    expect(accountActionStates({ id: 1, kind: 'human', totp_enabled: false }).disable_mfa.visible).toBe(false)
+    expect(accountActionStates({ id: 1, kind: 'human', totp_enabled: true }).disable_mfa.visible).toBe(true)
+  })
+
+  it('H-7 只有 totp_required_missing 為真的列在帳號名下方有黃色標籤，其餘不標', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const tags = wrapper.findAll('[data-test="totp-required-missing"]')
+    expect(tags).toHaveLength(1)
+    expect(tags[0].text()).toBe('管理者尚未綁定驗證器 App')
+    const row = wrapper.findAll('.el-table__row')[1]
+    expect(row.text()).toContain('ops.lead')
+    expect(row.find('[data-test="totp-required-missing"]').exists()).toBe(true)
+  })
+
+  it('清單缺 totp_required_missing（查詢失敗時欄位缺席）不標示', async () => {
+    getUserListMock.mockResolvedValue({ data: [{ ...rows[1], totp_required_missing: undefined }], total: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-test="totp-required-missing"]').exists()).toBe(false)
+  })
+})
+
+// 清單的「管理者尚未綁定驗證器 App」標籤排成一行，使用者名稱欄只在這一頁有標籤時放寬
+describe('Users 列表：標籤不折行的欄寬', () => {
+  const base = { kind: 'human', active: true, totp_enabled: false, provisioning_origin: 'local', roles: [{ name: 'user' }] }
+  afterEach(async () => {
+    const { setLanguage } = await import('@/i18n')
+    setLanguage('zh-TW')
+  })
+
+  it('這一頁沒有標籤：使用者名稱欄維持 180', async () => {
+    getUserListMock.mockResolvedValue({ data: [{ ...base, id: 1, username: 'a', totp_required_missing: false }], total: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.vm.usernameColWidth).toBe(180)
+    expect(wrapper.vm.kindColWidth).toBe(190)
+  })
+
+  it('有標籤：繁中與日文放寬到 190、英文 230（是否排成一行以截圖量測確認）', async () => {
+    const { setLanguage } = await import('@/i18n')
+    getUserListMock.mockResolvedValue({ data: [{ ...base, id: 22, username: 'ops.lead', passkey_count: 1, totp_required_missing: true }], total: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.vm.usernameColWidth).toBe(190)
+    expect(wrapper.vm.kindColWidth).toBe(180)
+    setLanguage('en-US')
+    await flushPromises()
+    expect(wrapper.vm.usernameColWidth).toBe(230)
+    expect(wrapper.vm.kindColWidth).toBe(140)
+    setLanguage('ja-JP')
+    await flushPromises()
+    expect(wrapper.vm.usernameColWidth).toBe(190)
+  })
+})

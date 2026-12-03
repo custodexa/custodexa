@@ -100,7 +100,8 @@ func seed117(t *testing.T, db *gorm.DB, missingRoleRow bool) (ids map[string]uin
 		if fu.mutate != nil {
 			fu.mutate(&u)
 		}
-		if err := db.Create(&u).Error; err != nil {
+		// users.passkey_admin_alerted_at 由本 migration 之後的 migration 才加上；這個形狀的 users 表還沒有它
+		if err := db.Omit("PasskeyAdminAlertedAt").Create(&u).Error; err != nil {
 			t.Fatalf("建使用者 %s: %v", fu.name, err)
 		}
 		if fu.name == "off-admin" { // Active 零值會被 default:true 吃掉，需明確更新

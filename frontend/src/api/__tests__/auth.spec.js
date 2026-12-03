@@ -36,7 +36,12 @@ describe('auth API MFA methods', () => {
       url: '/auth/mfa/verify',
       method: 'post',
       data: { pending_token: 'pending-jwt', code: '123456' },
+      skipErrorToast: expect.any(Function),
     })
+    // 只有待驗證憑證過期這一種錯誤不跳全域提示（登入頁就地顯示逾時說明），其餘照舊
+    const skip = requestMock.mock.calls.at(-1)[0].skipErrorToast
+    expect(skip({ response: { data: { code: 'AUTH_MFA_PENDING_TOKEN_INVALID' } } })).toBe(true)
+    expect(skip({ response: { data: { code: 'RULE_MFA_INVALID_CODE' } } })).toBe(false)
   })
 
   it('getMFASetup posts to /auth/mfa/setup (setup 有副作用，非冪等讀取)', () => {

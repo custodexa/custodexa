@@ -466,14 +466,19 @@ func (h *OIDCHandler) auditOIDCLogin(c *gin.Context, resp *identity.LoginRespons
 	default:
 		userID, username = resp.User.ID, resp.User.Username
 	}
+	details := map[string]any{
+		"event": "oidc_login", "stage": stage,
+		"provider_id": resp.AuthProviderID, "provider_name": resp.AuthProviderName,
+		"auth_method": resp.AuthSource,
+	}
+	// 帳號完全沒有可用的第二步驗證方式：帶原因（與登入回應的 mfa_unavailable_reason 相同）
+	if reason := firstStepUnavailableReason(resp); reason != "" {
+		details["reason"] = reason
+	}
 	h.writeOIDCAudit(c, []identity.OIDCAuditEvent{{
 		Action: model.ActionLogin, Resource: model.ResourceAuth, Status: model.StatusSuccess,
 		UserID: userID, Username: username,
-		Details: map[string]any{
-			"event": "oidc_login", "stage": stage,
-			"provider_id": resp.AuthProviderID, "provider_name": resp.AuthProviderName,
-			"auth_method": resp.AuthSource,
-		},
+		Details: details,
 	}}, http.StatusOK)
 }
 
@@ -539,6 +544,10 @@ func (h *OIDCHandler) auditSourceIP(c *gin.Context) string {
 // oidcAuditReason 取事件名作為 ErrorMsg 的前半（機器可讀，不新造散文字串）
 func oidcAuditReason(details map[string]any) string {
 	ev, _ := details["event"].(string)
+	// 待第二步的列：附註維持階段名稱，明細裡的 reason 只說明沒有可用方式的原因
+	if stage, _ := details["stage"].(string); stage == "mfa_pending" {
+		return ev + ":" + stage
+	}
 	if reason, ok := details["reason"].(string); ok && reason != "" {
 		return ev + ":" + reason
 	}

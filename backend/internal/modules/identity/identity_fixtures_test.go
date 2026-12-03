@@ -158,7 +158,7 @@ func setupUserGroupDB(t *testing.T) (*identity.UserGroupService, *gorm.DB) {
 		&model.AssetGroup{}, &model.AssetNode{}, &model.AssetAuthorization{},
 		&model.ApproverScope{}, &model.AuditLog{}, &model.GroupUserGroupMapping{},
 		&model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.UserGroupMember{},
-		&model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}); err != nil {
+		&model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return identity.NewUserGroupService(db, audit.NewTxSink(), authz.NewAssetAuthorizationService(db)), db
@@ -226,7 +226,7 @@ func setupOIDCEnv(t *testing.T) (*identity.OIDCLoginService, *identity.OIDCProvi
 	// audit_logs：角色指派與其審計列同交易寫入（role-assignment-integrity），
 	// 缺表即整筆回滾——生產序由 migration 先建全部表
 	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.SecurityPolicy{},
-		&model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AuditLog{},
+		&model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AuditLog{},
 		&model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{},
 		&model.OIDCFlowState{}, &model.OIDCLoginTicket{}, &model.UserRole{},
 		// 群組映射兩表：登入路徑在 provider 未設群組宣告名時會對規則表做一次

@@ -241,7 +241,7 @@ func setupRoleMappingEnvRecording(t *testing.T) (
 	// 它之前的關聯 model 宣告，放錯位置建出的關聯表會少一欄，而編譯與 vet
 	// 都看不出來
 	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.UserRole{},
-		&model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AuditLog{}, &model.SecurityPolicy{},
+		&model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AuditLog{}, &model.SecurityPolicy{},
 		&model.PasswordHistory{}, &model.GroupRoleMapping{}, &model.UserRoleMapping{},
 		&model.ExternalGroup{}, &model.GroupUserGroupMapping{}, &model.UserRoleMappingRuleSupport{},
 		&model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.UserGroup{}, &model.UserGroupMember{},

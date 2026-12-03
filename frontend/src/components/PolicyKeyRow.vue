@@ -153,6 +153,12 @@
         class="policy-help"
         data-test="failclose-off-notice"
       >{{ $t('policyForm.failCloseOffNotice') }}</span>
+      <!-- 兩步驟驗證強制範圍：只有 passkey 算不算、管理者為什麼一定要驗證器 App（J-1） -->
+      <span
+        v-if="policy.key === 'mfa_required'"
+        class="policy-help"
+        data-test="mfa-required-notice"
+      >{{ $t('passkey.admin.policyMfaNote') }}</span>
     </div>
 
     <div class="policy-actions">

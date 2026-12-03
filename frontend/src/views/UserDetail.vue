@@ -42,6 +42,16 @@
         :title="holder === 'super' ? $t('userDetail.banner.super') : $t('userDetail.banner.security')"
         data-test="protected-banner"
       />
+      <!-- 可以管理其他使用者、只有 passkey 沒有驗證器 App（H-8）：網址改變時他會登不進來 -->
+      <el-alert
+        v-if="user.totp_required_missing === true"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="$t('passkey.admin.detailTitle')"
+        :description="$t('passkey.admin.detailBody', { user: user.username })"
+        data-test="totp-required-missing-banner"
+      />
       <el-tabs
         :model-value="tab"
         @update:model-value="changeTab"
@@ -54,6 +64,10 @@
             inline
             :user="user"
             @saved="load"
+          />
+          <UserSecondFactorSummary
+            v-if="user.kind !== 'agent'"
+            :user="user"
           />
           <UserAccountActions
             layout="panel"
@@ -121,6 +135,7 @@ import { apiErrorSummary } from '@/api/redact'
 import { clearDetailSubject, setDetailSubject } from '@/utils/detailTitle'
 import UserAccountForm from './users/components/UserAccountForm.vue'
 import UserAccountActions from './users/components/UserAccountActions.vue'
+import UserSecondFactorSummary from './users/components/UserSecondFactorSummary.vue'
 import UserAccountDialogs from './users/components/UserAccountDialogs.vue'
 import UserRoleScopeTab from './users/components/UserRoleScopeTab.vue'
 import UserPermissionOverviewTab from './users/components/UserPermissionOverviewTab.vue'

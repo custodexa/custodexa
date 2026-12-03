@@ -24,7 +24,7 @@ func TestUserServiceDeleteCascade(t *testing.T) {
 	//（2.8 起），缺表會讓刪除以「撤銷刷新憑證失敗」整筆回滾
 	if err := db.AutoMigrate(&model.APIToken{}, &model.APITokenRole{}, &model.User{}, &model.Role{}, &model.UserGroup{},
 		&model.Asset{}, &model.ApproverScope{}, &model.AuditLog{},
-		&model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.UserRole{}, &model.UserRoleMapping{},
+		&model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.UserRole{}, &model.UserRoleMapping{},
 		&model.UserRoleMappingRuleSupport{}, &model.GroupUserGroupMapping{},
 		&model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{},
 		// 刪除帳號同交易作廢外部身分綁定，缺表即整筆回滾

@@ -165,6 +165,18 @@
       "columns": {
         "audit_logs": ["api_token_id", "api_token_name"]
       }
+    },
+    {
+      "migration": "20261201_webauthn",
+      "tables": ["webauthn_credentials", "webauthn_challenges"],
+      "columns": {}
+    },
+    {
+      "migration": "20261201_passkey_admin_alert_mark",
+      "tables": [],
+      "columns": {
+        "users": ["passkey_admin_alerted_at"]
+      }
     }
   ]
 }

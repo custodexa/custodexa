@@ -326,6 +326,12 @@ var auditRouteRegistry = map[[2]string]routeAuditEntry{
 	{"PUT", "/api/v1/auth/me/release-guidance/:version"}:           {classResource, model.ResourceAuth, "命中分類器段 `auth`；handler 一律覆寫為 resource=user、resource_id=本人（同自助更新個人資料），另有同交易的偏好更新審計列"},
 	{"GET", "/api/v1/dashboard/cards/:key"}:                        {classResource, model.ResourceUser, "命中分類器段 `cards`（路由層預設歸請求者本人）；逐卡唯讀取值，handler 依卡覆寫：本人卡 resource=user、resource_id=本人，其餘卡依資料來源歸 asset／session／command_alert／recording／access_request／access_review 且無 resource_id；路徑 key 不是實體識別"},
 	{"GET", "/api/v1/dashboard/retention-adjustments"}:             {classResource, model.ResourceSecurityPolicy, "命中分類器段 `retention-adjustments`；升級時保留調整的唯讀告知，資料來自安全政策的抬升紀錄"},
+	{"GET", "/api/v1/auth/passkeys"}:                               {classResource, model.ResourceAuth, "命中分類器段 `auth`；本人的 passkey 清單，唯讀"},
+	{"POST", "/api/v1/auth/passkeys/register/options"}:             {classResource, model.ResourceAuth, "命中分類器段 `auth`；失敗與確認不成立由 handler 另寫列（AP-10）"},
+	{"POST", "/api/v1/auth/passkeys/register/finish"}:              {classResource, model.ResourceAuth, "命中分類器段 `auth`；成功與失敗由 handler 另寫列（AP-10）"},
+	{"POST", "/api/v1/auth/passkeys/confirm/options"}:              {classResource, model.ResourceAuth, "命中分類器段 `auth`；只發挑戰值，來源拒絕由 handler 另寫列（AP-10）"},
+	{"PATCH", "/api/v1/auth/passkeys/:id"}:                         {classResource, model.ResourceAuth, "命中分類器段 `auth`；改名由 handler 另寫列（AP-10），resource_id 為 passkey 編號"},
+	{"DELETE", "/api/v1/auth/passkeys/:id"}:                        {classResource, model.ResourceAuth, "命中分類器段 `auth`；刪除由 handler 另寫列（AP-10），resource_id 為 passkey 編號"},
 	{"POST", "/api/v1/auth/mfa/disable"}:                           {classResource, model.ResourceAuth, "命中分類器段 `auth`"},
 	{"POST", "/api/v1/auth/mfa/enable"}:                            {classResource, model.ResourceAuth, "命中分類器段 `auth`"},
 	{"POST", "/api/v1/auth/mfa/setup"}:                             {classResource, model.ResourceAuth, "命中分類器段 `auth`"},
@@ -572,6 +578,18 @@ var auditRouteRegistry = map[[2]string]routeAuditEntry{
 	{"POST", "/api/v1/auth/mfa/enroll/setup"}: {classNoIdentity, "",
 		"[歸屬：handler 自寫] MFA 強制註冊，enrollment scoped token 自解析；" +
 			"留痕＝AP-10（本端點只有失敗分支寫列——setup 本身不改變任何狀態）"},
+	{"POST", "/api/v1/auth/mfa/passkey/options"}: {classNoIdentity, "",
+		"[歸屬：handler 自寫] 登入第二步取 passkey 選項，pending token 自 body 帶入並專用解析；" +
+			"留痕＝AP-10（只有失敗分支寫列——取選項不改變因子）"},
+	{"POST", "/api/v1/auth/mfa/passkey/verify"}: {classNoIdentity, "",
+		"[歸屬：handler 自寫] 登入第二步以 passkey 完成，pending token 自 body 帶入並專用解析；" +
+			"留痕＝AP-10（成功走 `auditMFALoginSuccess`，失敗列帶原因類別）"},
+	{"POST", "/api/v1/auth/mfa/enroll/passkey/options"}: {classNoIdentity, "",
+		"[歸屬：handler 自寫] 強制註冊取 passkey 登錄選項，enrollment scoped token 自解析；" +
+			"留痕＝AP-10（只有失敗與來源拒絕分支寫列）"},
+	{"POST", "/api/v1/auth/mfa/enroll/passkey/finish"}: {classNoIdentity, "",
+		"[歸屬：handler 自寫] 強制註冊以 passkey 完成，enrollment scoped token 自解析；" +
+			"留痕＝AP-10（成功走 `auditMFALoginSuccess`）"},
 	{"POST", "/api/v1/auth/mfa/verify"}: {classNoIdentity, "",
 		"[歸屬：handler 自寫] MFA 第二階段，pending token 自 body 帶入並專用解析；" +
 			"留痕＝AP-10（正式會話成功列由本點寫，OIDC 交換端只寫 `mfa_pending`，兩者不重複計登入成功）"},

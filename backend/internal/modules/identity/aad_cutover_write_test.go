@@ -57,6 +57,10 @@ func assertCrossRefFails(t *testing.T, km *keyvault.KeyManagerService, wrong cry
 func TestMFASecretWrittenWithAAD(t *testing.T) {
 	db := newMigrationDB(t)
 	km := newTestKeyManager(t, db, 1)
+	// 產生密鑰前會查帳號有沒有 passkey（有就要先以 passkey 確認）
+	if err := db.AutoMigrate(&model.WebAuthnCredential{}, &model.WebAuthnChallenge{}); err != nil {
+		t.Fatalf("migrate passkeys: %v", err)
+	}
 
 	oldDB := database.DB
 	database.DB = db

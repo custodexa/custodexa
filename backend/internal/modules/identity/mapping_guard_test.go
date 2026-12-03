@@ -29,7 +29,7 @@ func newMappingGuardEnv(t *testing.T, full bool) *mappingGuardEnv {
 	t.Helper()
 	e := newRoleDefEnv(t)
 	require.NoError(t, e.db.AutoMigrate(&model.OIDCProvider{}, &model.LDAPDirectory{}, &model.UserRoleMapping{},
-		&model.UserRoleMappingRuleSupport{}, &model.AssetAuthorization{}, &model.ApproverScope{}, &model.PasswordHistory{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}))
+		&model.UserRoleMappingRuleSupport{}, &model.AssetAuthorization{}, &model.ApproverScope{}, &model.PasswordHistory{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}))
 	var guard *AssignmentGuard
 	if full {
 		guard = NewAssignmentGuard(FullCatalog())

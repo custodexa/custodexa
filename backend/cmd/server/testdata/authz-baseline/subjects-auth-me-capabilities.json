@@ -1,5 +1,5 @@
 {
- "manifest_sha256": "5512c616491133d240c1e32f89d726641ef0129d4505bb6ba16a10eacf16be59",
+ "manifest_sha256": "193688e081b473ac8f350abe3a18a74b9bf93e468ed99089bd2b5db18f825868",
  "program_version": "dev",
  "subjects": {
   "S00": {
@@ -22,6 +22,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "access_policy:manage",
      "accessreview:manage",
@@ -329,6 +330,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": true,
+    "passkey_count": 0,
     "permissions": [
      "asset:view",
      "ui:my-agents",
@@ -364,6 +366,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "alert:manage",
      "alert:view",
@@ -440,6 +443,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "ui:approvals",
      "ui:self-service-actions"
@@ -469,6 +473,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "asset:view",
      "ui:approvals",
@@ -505,6 +510,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "access_policy:manage",
      "accessreview:manage",
@@ -814,6 +820,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "alert:manage",
      "alert:view",
@@ -891,6 +898,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "asset:view",
      "ui:approvals",
@@ -926,6 +934,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "asset:view",
      "ui:self-service-actions"
@@ -958,6 +967,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "asset:view",
      "ui:self-service-actions"
@@ -1006,6 +1016,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "access_policy:manage",
      "accessreview:manage",
@@ -1313,6 +1324,7 @@
     "is_ldap": false,
     "local_display_name": null,
     "owns_agents": false,
+    "passkey_count": 0,
     "permissions": [
      "asset:view",
      "ui:self-service-actions"

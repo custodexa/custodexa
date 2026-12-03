@@ -19,7 +19,10 @@ import (
 //	                   {"path": "summaries[].unmapped", "by": 1}],
 //	  "item_edits":   [{"path": "data", "match": {"key": "k"}, "count": 1,
 //	                    "added": {"min": 7},
-//	                    "changed": {"username": {"from": "system", "to": "u"}}}]
+//	                    "changed": {"username": {"from": "system", "to": "u"}}}],
+//	  "object_added": [{"path": "$", "added": {"passkey_count": 0}},
+//	                   {"path": "user", "added": {"passkey_count": 0}},
+//	                   {"path": "data[]", "added": {"passkey_count": 0}}]
 //	}
 //
 // Paths are dotted object keys; "name[]" applies the rest of the path to
@@ -31,6 +34,12 @@ import (
 // undoes the declared edits on each: every added field must be present with
 // the declared value and is removed, every changed field must hold its "to"
 // value and is set back to "from". Match fields may not be edited fields.
+// object_added takes the objects the path reaches ("$" is the body itself,
+// "user" a nested object, "data[]" every element of an array, which must be
+// non-empty) and removes the declared fields from each: every field must be
+// present with exactly the declared scalar value (string, number, boolean or
+// null). It declares fields added to an object, never a changed or removed
+// one, and a path that reaches no object fails.
 // Each edit must apply, otherwise the expectation fails.
 const bodyEditKey = "body_edit"
 
@@ -39,6 +48,83 @@ type bodyEdit struct {
 	Values      []bodyEditValue
 	Incremented []bodyEditCount
 	ItemEdits   []bodyEditItemFields
+	ObjAdded    []bodyEditObjAdded
+}
+
+// bodyEditObjAdded is one object_added entry.
+type bodyEditObjAdded struct {
+	Path  string
+	Added map[string]any
+}
+
+func parseObjAdded(path string, m map[string]any) (bodyEditObjAdded, error) {
+	out := bodyEditObjAdded{Path: path}
+	am, _ := m["added"].(map[string]any)
+	if len(am) == 0 || len(m) != 2 {
+		return out, fmt.Errorf("object_added needs path and a non-empty added object, nothing else")
+	}
+	if path != "$" {
+		for _, seg := range strings.Split(path, ".") {
+			if k := strings.TrimSuffix(seg, "[]"); k == "" || k == "$" || strings.ContainsAny(k, "*[]") {
+				return out, fmt.Errorf("object_added path %q: segments are object keys, optionally ending in []", path)
+			}
+		}
+	}
+	for k, v := range am {
+		switch v.(type) {
+		case nil, string, float64, bool:
+		default:
+			return out, fmt.Errorf("object_added field %q must declare a scalar value", k)
+		}
+	}
+	out.Added = am
+	return out, nil
+}
+
+// objectsAtPath returns the objects a path reaches ("$" is root); nil when
+// any step does not resolve to an object (or to a non-empty array for "[]").
+func objectsAtPath(root any, path string) []map[string]any {
+	if path == "$" {
+		if m, ok := root.(map[string]any); ok {
+			return []map[string]any{m}
+		}
+		return nil
+	}
+	nodes := []any{root}
+	for _, seg := range strings.Split(path, ".") {
+		each := strings.HasSuffix(seg, "[]")
+		key := strings.TrimSuffix(seg, "[]")
+		var next []any
+		for _, n := range nodes {
+			m, ok := n.(map[string]any)
+			if !ok {
+				return nil
+			}
+			v, ok := m[key]
+			if !ok {
+				return nil
+			}
+			if !each {
+				next = append(next, v)
+				continue
+			}
+			arr, ok := v.([]any)
+			if !ok || len(arr) == 0 {
+				return nil
+			}
+			next = append(next, arr...)
+		}
+		nodes = next
+	}
+	out := make([]map[string]any, 0, len(nodes))
+	for _, n := range nodes {
+		m, ok := n.(map[string]any)
+		if !ok {
+			return nil
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // bodyEditItemFields is one item_edits entry.
@@ -163,6 +249,12 @@ func parseBodyEdit(expect map[string]any) (bodyEdit, error) {
 					return out, err
 				}
 				out.ItemEdits = append(out.ItemEdits, ie)
+			case "object_added":
+				oa, err := parseObjAdded(path, m)
+				if err != nil {
+					return out, err
+				}
+				out.ObjAdded = append(out.ObjAdded, oa)
 			default:
 				return out, fmt.Errorf("unknown %s edit %q", bodyEditKey, k)
 			}
@@ -276,6 +368,21 @@ func bodyEditHolds(expect map[string]any, old, new map[string]any) bool {
 		})
 		if !ok {
 			return false
+		}
+	}
+	for _, oa := range ed.ObjAdded {
+		objs := objectsAtPath(body, oa.Path)
+		if len(objs) == 0 {
+			return false
+		}
+		for _, m := range objs {
+			for k, want := range oa.Added {
+				v, has := m[k]
+				if !has || canon(v) != canon(want) {
+					return false
+				}
+				delete(m, k)
+			}
 		}
 	}
 	for _, c := range ed.Incremented {

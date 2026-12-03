@@ -66,7 +66,7 @@ func newMappingSegmentFixture(t *testing.T) *mappingSegmentFixture {
 		t.Fatal(err)
 	}
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.UserRole{}, &model.UserGroup{}, &model.UserGroupMember{}, &model.LDAPDirectory{}, &model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.GroupRoleMapping{}, &model.ExternalGroup{}, &model.GroupUserGroupMapping{}, &model.UserRoleMapping{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AuditLog{}, &model.RefreshToken{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.Asset{}, &model.AssetGroup{}, &model.AssetAuthorization{}, &model.ApproverScope{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Role{}, &model.UserRole{}, &model.UserGroup{}, &model.UserGroupMember{}, &model.LDAPDirectory{}, &model.OIDCProvider{}, &model.RoleBindingNode{}, &model.UserExternalIdentity{}, &model.GroupRoleMapping{}, &model.ExternalGroup{}, &model.GroupUserGroupMapping{}, &model.UserRoleMapping{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.AuditLog{}, &model.RefreshToken{}, &model.WebAuthnCredential{}, &model.WebAuthnChallenge{}, &model.UserRoleMappingRuleSupport{}, &model.UserGroupMappingRuleSupport{}, &model.UserChannelObservation{}, &model.Asset{}, &model.AssetGroup{}, &model.AssetAuthorization{}, &model.ApproverScope{}); err != nil {
 		t.Fatal(err)
 	}
 	f := &mappingSegmentFixture{db: db, service: NewIdentitySourceService(db, audit.NewTxSink())}

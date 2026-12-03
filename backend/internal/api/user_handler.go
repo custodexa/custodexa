@@ -78,6 +78,11 @@ type approverOnlyMarker interface {
 	MarkApproverOnly(user *model.User) error
 }
 
+// 單筆讀取的第二因子標示（passkey 數量、須補綁驗證器 App 的管理者；服務實作了才填）。
+type secondFactorMarker interface {
+	MarkSecondFactor(user *model.User) error
+}
+
 // 帳號身分操作（設定密碼、綁定、解綁）的帶操作者入口：服務實作了就一律走帳號身分操作關卡。
 type guardedAccountOps interface {
 	ChangePasswordBy(op identity.Operator, userID uint, newPassword string) error
@@ -329,6 +334,12 @@ func (h *UserHandler) Get(c *gin.Context) {
 	}
 	if m, ok := h.userService.(approverOnlyMarker); ok {
 		if err := m.MarkApproverOnly(user); err != nil {
+			apierror.RespondInternal(c, http.StatusInternalServerError, apierror.CodeInternalUserQuery, err)
+			return
+		}
+	}
+	if m, ok := h.userService.(secondFactorMarker); ok {
+		if err := m.MarkSecondFactor(user); err != nil {
 			apierror.RespondInternal(c, http.StatusInternalServerError, apierror.CodeInternalUserQuery, err)
 			return
 		}

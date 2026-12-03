@@ -321,6 +321,12 @@
       "text": "{actor} 以 API token「{token_name}」匯入資產，其中 {asset_count} 台引用了 {credential_count} 筆系統已保存的憑證。"
     }
   },
+  "passkey_only_admin": {
+    "default": {
+      "title": "管理者尚未綁定驗證器 App",
+      "text": "「{target_username}」可以管理其他使用者，但只有 passkey（{passkey_count} 把）、沒有驗證器 App[；權限來源：{path}]。系統網址改變時這個帳號將無法登入。此人下次登入時會被要求綁定驗證器 App；綁定後使用者清單上的標示會自動消失。"
+    }
+  },
   "notification_delivery_abandoned": {
     "default": {
       "title": "通知投遞已放棄",

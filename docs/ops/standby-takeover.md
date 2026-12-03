@@ -140,7 +140,7 @@ The standby is a second application host prepared from the same files, kept **do
 
    **A delegated standby does not come up ready.** In `kms` mode the credentials exist only in the memory of the unseal generation that was running on the primary, so the standby has no way to obtain them by itself; it starts sealed and waits. Put the person who holds those credentials, and how they are reached out of hours, into the takeover plan alongside the person for `ui` mode. While sealed, the standby serves only the health check and the seal endpoints, so §5's checks below the first three cannot be run until the unseal is done.
 5. **Offsite evidence storage, enabled and verified on the primary** (System Settings → Offsite storage). It is the only way the standby can play recordings the primary made; without it the standby has none of them (§2.3). The settings live in the database, so the standby uses them as soon as it starts; the standby's own host still needs network access to the storage endpoint.
-6. **The address users connect to.** Decide now how users reach the standby after a takeover: re-pointing a DNS name or a virtual address to the standby keeps `PUBLIC_BASE_URL`, the certificate and every SSO redirect URI unchanged, which is the arrangement this document assumes. Any other arrangement changes those values on the standby, and the IdP-side redirect URIs with them.
+6. **The address users connect to.** Decide now how users reach the standby after a takeover: re-pointing a DNS name or a virtual address to the standby keeps `PUBLIC_BASE_URL`, the certificate and every SSO redirect URI unchanged, which is the arrangement this document assumes. Any other arrangement changes those values on the standby, and the IdP-side redirect URIs with them. A different host name also makes the passkeys registered on the primary unusable on the standby (§2.4).
 7. **Start it once, then take it down.** Bring the standby up while the primary is **stopped** (a planned switchover, §3), verify it (§5), switch back, and leave the standby down. Two things to make sure of before you walk away: `docker compose ps` on the standby shows nothing, and nothing on that host starts the stack on boot (the `restart: always` policy only acts on containers that exist; a `down` removes them).
 
 ### 2.3 What the standby does not have
@@ -154,6 +154,18 @@ The database is shared; the host's file system is not. After a takeover, whateve
 | Export artifacts (evidence packages, rotation evidence reports, compliance reports) under `${DATA_PATH}/exports` | Their downloads stop working. The job rows are in the database; export again on the standby | Offsite storage keeps copies of completed artifacts within their retention period; otherwise nothing: the directory is local to each host and not in the backup |
 | The offsite retrieval cache (`OFFSITE_SPOOL_PATH`) | Recordings are retrieved again on first playback | Nothing needed; it is a cache |
 | Sessions in progress and their recordings' unwritten tail | Every protocol session ends when the host fails, and the recording of a session that ends this way is not uploaded (offsite storage uploads only recordings that ended normally). On the standby's first start those sessions are closed out with `end_reason=backend_restart` | Nothing; see §7 |
+
+### 2.4 Passkeys and the standby's address
+
+Passkeys are kept in the shared database, and each one is tied to the host name in `PUBLIC_BASE_URL` at the time it was registered ([Deployment Topology Limits](./deployment-topology-limits.md#passkeys-and-the-public-address)). What users can do on the standby depends on that name:
+
+- **The same host name** (the arrangement this document assumes): passkeys work on the standby as they did on the primary.
+- **Another host name**: every passkey registered under the primary's name stays on its owner's list but cannot be used on the standby.
+  - People who also have an authenticator app sign in with a code.
+  - People whose only second factor is passkeys cannot sign in. An administrator who holds the user management permission has to use **Disable MFA** on each such account; that removes its passkeys, and the person sets up a second factor again at the next sign-in when the security policy requires one. For an account that holds the super administrator role, only a super administrator can do this.
+  - An account that can manage users is required to keep an authenticator app while it has passkeys, which is what lets an administrator sign in on the standby and recover the others. The exception is an account that gained that permission after registering passkeys: it is marked "Admin without authenticator app" in the user list until it sets one up. Check the list for that mark when you prepare the standby, and have those people sign in once on the primary, which makes them set up an authenticator app.
+  - After you return to the primary's name (§6), the passkeys registered under it work again, unless they were removed meanwhile, and those registered on the standby under its own name cannot be used.
+- **Passkey steps in progress at the takeover**: the standby discards at its start every registration or sign-in step with a passkey that was not completed, so a person in the middle of one starts it again.
 
 ---
 

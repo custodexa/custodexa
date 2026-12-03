@@ -168,3 +168,23 @@ describe('PolicyKeyRow — 文字型鍵', () => {
     expect(wrapper.emitted('update:value')).toContainEqual(['login_banner_body', '新內文'])
   })
 })
+
+// passkey 加入後：兩步驟驗證強制範圍一列下方加說明，回答「只有 passkey 算不算」
+// 與「管理者為什麼一定要驗證器 App」
+describe('PolicyKeyRow 兩步驟驗證強制範圍的說明', () => {
+  const MFA_POLICY = { key: 'mfa_required', type: 'enum', label: '兩步驟驗證強制範圍', enum_order: ['off', 'admin_only', 'all'] }
+
+  it('mfa_required 一列有說明，寫出任一種即可與管理者須保留驗證器 App', () => {
+    const w = mountRow(MFA_POLICY, 'off')
+    const note = w.find('[data-test="mfa-required-notice"]')
+    expect(note.exists()).toBe(true)
+    expect(note.text()).toBe(
+      '範圍內的人登入時必須完成第二步；還沒有任何一種的人，登入時會被要求先設定驗證器 App 或 passkey（安全金鑰或手機），任一種即可。能管理其他使用者帳號的人必須保留驗證器 App，不論這裡選哪一檔。'
+    )
+  })
+
+  it('其他列沒有這段說明', () => {
+    const w = mountRow(INT_POLICY, 5)
+    expect(w.find('[data-test="mfa-required-notice"]').exists()).toBe(false)
+  })
+})

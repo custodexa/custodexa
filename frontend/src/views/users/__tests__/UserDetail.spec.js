@@ -369,3 +369,108 @@ describe('使用者列表連到詳情頁', () => {
     expect(w.vm.roleDialogVisible).toBeUndefined()
   })
 })
+
+// passkey 加入後：詳情頁的唯讀兩步驟驗證一覽、帳號動作說明列出兩種因子、
+// 只有 passkey 的管理者提醒
+describe('使用者詳情：兩步驟驗證與 passkey', () => {
+  it('H-6 唯讀一覽：驗證器 App 已啟用與 passkey 4 把；說明列出兩種、停用後兩種都會移除', async () => {
+    const w = await mountDetail(base({ username: 'lin.mei', totp_enabled: true, passkey_count: 4 }), ALL('allowed'))
+    const summary = w.find('[data-test="second-factor-summary"]')
+    expect(summary.exists()).toBe(true)
+    expect(summary.text()).toContain('兩步驟驗證')
+    expect(summary.text()).toContain('只能檢視；passkey 只能由本人登錄、改名與刪除')
+    expect(w.find('[data-test="second-factor-totp"]').text()).toBe('已啟用')
+    expect(w.find('[data-test="second-factor-passkeys"]').text()).toBe('passkey 4 把')
+    expect(w.find('[data-test="account-op-disable_mfa"]').text()).toContain(
+      '此人已啟用兩步驟驗證（驗證器 App、passkey 4 把）；停用後兩種都會移除，下次登入只需密碼。'
+    )
+  })
+
+  it('H-6 只有 passkey 也能停用；未啟用驗證器 App 顯示未啟用', async () => {
+    const w = await mountDetail(base({ totp_enabled: false, passkey_count: 1 }), ALL('allowed'))
+    expect(present(w, 'disable_mfa')).toBe(true)
+    expect(w.find('[data-test="second-factor-totp"]').text()).toBe('未啟用')
+    expect(w.find('[data-test="account-op-disable_mfa"]').text()).toContain('（passkey 1 把）；停用後會移除')
+  })
+
+  it('舊後端沒有 passkey_count：一覽不顯示把數（不寫 0 把）', async () => {
+    const w = await mountDetail(base({ totp_enabled: true }), ALL('allowed'))
+    expect(w.find('[data-test="second-factor-passkeys"]').exists()).toBe(false)
+  })
+
+  it('agent 沒有兩步驟驗證一覽', async () => {
+    const w = await mountDetail(base({ kind: 'agent', totp_enabled: false }), ALL('allowed'))
+    expect(w.find('[data-test="second-factor-summary"]').exists()).toBe(false)
+  })
+
+  it('H-8 totp_required_missing 為真：標題下方黃色提醒，內文帶帳號名', async () => {
+    const w = await mountDetail(
+      base({ username: 'ops.lead', totp_enabled: false, passkey_count: 1, totp_required_missing: true }),
+      ALL('allowed')
+    )
+    const banner = w.find('[data-test="totp-required-missing-banner"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('這位管理者還沒有綁定驗證器 App')
+    expect(banner.text()).toContain('ops.lead 可以管理其他使用者，但目前只有 passkey。')
+  })
+
+  it('totp_required_missing 為假或缺席：沒有提醒', async () => {
+    const w1 = await mountDetail(base({ totp_required_missing: false, passkey_count: 1 }), ALL('allowed'))
+    expect(w1.find('[data-test="totp-required-missing-banner"]').exists()).toBe(false)
+    const w2 = await mountDetail(base(), ALL('allowed'))
+    expect(w2.find('[data-test="totp-required-missing-banner"]').exists()).toBe(false)
+  })
+})
+
+// 帳號詳情回應帶 passkeys 時逐把列出，只讀、沒有操作欄
+describe('使用者詳情：逐把 passkey 清單（只讀）', () => {
+  const PKS = [
+    { id: 11, name: '辦公室的 GoTrust 金鑰', created_at: '2026-10-02T01:14:00Z', last_used_at: '2026-12-01T01:02:00Z', usable_now: true },
+    { id: 12, name: '舊系統時期的 GoTrust 金鑰', created_at: '2026-05-12T02:20:00Z', last_used_at: '2026-09-30T09:55:00Z', usable_now: false },
+    { id: 13, name: '備用金鑰', created_at: '2026-10-03T02:05:00Z', last_used_at: null, usable_now: true },
+  ]
+
+  it('H-6 列出每一把的名稱、加入、最後使用；不可用的標「登錄於另一個位址，目前無法使用」', async () => {
+    const w = await mountDetail(base({ totp_enabled: true, passkey_count: 3, passkeys: PKS }), ALL('allowed'))
+    const list = w.find('[data-test="second-factor-passkey-list"]')
+    expect(list.exists()).toBe(true)
+    const rows = list.findAll('[data-test="pk-row"]')
+    expect(rows).toHaveLength(3)
+    expect(rows.map((r) => r.find('[data-test="pk-row-name"]').text())).toEqual(PKS.map((p) => p.name))
+    expect(rows[0].find('[data-test="pk-row-old"]').exists()).toBe(false)
+    expect(rows[1].find('[data-test="pk-row-old"]').text()).toBe('登錄於另一個位址，目前無法使用')
+    expect(rows[1].classes()).toContain('pk-row-old')
+    expect(rows[2].find('[data-test="pk-row-last-used"]').text()).toBe('從未使用')
+    expect(rows[0].find('[data-test="pk-row-added"]').text()).toMatch(/^2026\/10\/02 \d{2}:\d{2}$/)
+  })
+
+  it('只讀：沒有操作欄、沒有改名與刪除按鈕', async () => {
+    const w = await mountDetail(base({ totp_enabled: true, passkey_count: 3, passkeys: PKS }), ALL('allowed'))
+    const list = w.find('[data-test="second-factor-passkey-list"]')
+    expect(list.find('[data-test="pk-row-rename"]').exists()).toBe(false)
+    expect(list.find('[data-test="pk-row-delete"]').exists()).toBe(false)
+    expect(list.text()).not.toContain('操作')
+  })
+
+  it('H-8 只有一把不可用的 passkey 時，提醒與清單同時出現', async () => {
+    const w = await mountDetail(
+      base({ username: 'ops.lead', totp_enabled: false, passkey_count: 1, totp_required_missing: true, passkeys: [PKS[1]] }),
+      ALL('allowed')
+    )
+    expect(w.find('[data-test="totp-required-missing-banner"]').exists()).toBe(true)
+    const rows = w.findAll('[data-test="second-factor-passkey-list"] [data-test="pk-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].find('[data-test="pk-row-old"]').exists()).toBe(true)
+  })
+
+  it('回應沒有 passkeys 欄位：退回只顯示把數，不列清單', async () => {
+    const w = await mountDetail(base({ totp_enabled: true, passkey_count: 4 }), ALL('allowed'))
+    expect(w.find('[data-test="second-factor-passkeys"]').text()).toBe('passkey 4 把')
+    expect(w.find('[data-test="second-factor-passkey-list"]').exists()).toBe(false)
+  })
+
+  it('passkeys 為空陣列：不列空表', async () => {
+    const w = await mountDetail(base({ totp_enabled: true, passkey_count: 0, passkeys: [] }), ALL('allowed'))
+    expect(w.find('[data-test="second-factor-passkey-list"]').exists()).toBe(false)
+  })
+})

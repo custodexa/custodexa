@@ -22,6 +22,11 @@ const ScopePasswordChange = "password_change"
 // 綁定完成後直接換發正式 token。同樣受 deny-by-default 保護
 const ScopeMFAEnrollment = "mfa_enrollment"
 
+// ScopeMFATOTPBind 補綁驗證器 App 的中繼 token scope：
+// 只在登入第二步以 passkey 驗證成功、帳號須保留驗證器 App 而尚未啟用時發出，
+// 僅可打驗證器 App 的設定與確認端點；完成後換發正式 token。同樣受 deny-by-default 保護
+const ScopeMFATOTPBind = "mfa_totp_bind"
+
 // tokenIssuer 本系統簽發者標識。簽發（generateSessionToken/GenerateScopedToken）
 // 與驗證（ValidateToken 的 WithIssuer）共用此常數——兩處若各寫各的字面值，
 // 改動其一即讓全體既有 token 當場失效而無編譯訊號
