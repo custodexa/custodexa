@@ -129,6 +129,36 @@ func variantKey(event Event, params map[string]string) string {
 	return v
 }
 
+// 分級調整只有類型鍵，不能套用個別事件的參數或假定某一種觸發情境。
+// 沒有預設標題時取各情境共用的標題，並行實例的括號內是個別情境。
+func systemAlertTypeTitle(lang, key string) string {
+	event, ok := SystemAlertEvent(key)
+	if !ok {
+		return key
+	}
+	variants := catalog[lang][event]
+	if msg, ok := variants[variantDefault]; ok && msg.Title != "" && !strings.Contains(msg.Title, "{") {
+		return msg.Title
+	}
+	var title string
+	for _, msg := range variants {
+		name := msg.Title
+		if event == EventSystemAlertConcurrentInstanceDetected {
+			if i := strings.IndexAny(name, "（("); i >= 0 {
+				name = strings.TrimSpace(name[:i])
+			}
+		}
+		if name == "" || strings.Contains(name, "{") || (title != "" && title != name) {
+			return key
+		}
+		title = name
+	}
+	if title == "" {
+		return key
+	}
+	return title
+}
+
 // renderValues 將 params 轉為插值用值：
 //   - 宣告 Lexicon 者：值視為詞庫鍵，換成該語系短語（缺鍵回吐機器碼）
 //   - 其餘（opaque / enum / int）：值本身直接插值
@@ -159,6 +189,10 @@ func renderValues(lang string, event Event, params map[string]string) map[string
 			out[k] = renderDuration(lang, v)
 			continue
 		}
+		if p, ok := spec.param(k); ok && p.Bytes {
+			out[k] = renderBytes(v)
+			continue
+		}
 		if p, ok := spec.param(k); ok && p.Kind == KindDateList {
 			out[k] = renderDateList(lang, p, v, params)
 			continue
@@ -166,6 +200,9 @@ func renderValues(lang string, event Event, params map[string]string) map[string
 		if p, ok := spec.param(k); ok && p.Levels != "" {
 			out[k] = renderLeveledList(lang, v, params[p.Levels])
 			continue
+		}
+		if event == EventSystemAlertSeverityChanged && k == "alert_type" {
+			v = systemAlertTypeTitle(lang, v)
 		}
 		out[k] = slackEscape(SanitizeOpaque(v))
 	}
@@ -194,6 +231,24 @@ func renderLexiconList(lang string, lex Lexicon, v string) string {
 		parts = append(parts, SanitizeOpaque(Phrase(lang, lex, it)))
 	}
 	return slackEscape(SanitizeOpaque(strings.Join(parts, Phrase(lang, LexiconListFormat, ListFormatKeySep))))
+}
+
+// renderBytes 位元組數寫成易讀的大小，與畫面的寫法相同（1024 進位、一位小數、不足 1 KB 寫整數）。
+// 不是非負整數時原樣輸出（只淨化）。
+func renderBytes(v string) string {
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return slackEscape(SanitizeOpaque(v))
+	}
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	size, unit := float64(n), 0
+	for size >= 1024 && unit < len(units)-1 {
+		size, unit = size/1024, unit+1
+	}
+	if unit == 0 {
+		return strconv.FormatInt(n, 10) + " B"
+	}
+	return strconv.FormatFloat(size, 'f', 1, 64) + " " + units[unit]
 }
 
 // renderDuration 分鐘數寫成該語系的時長：整小時只寫小時、不足一小時只寫分鐘、其餘寫小時加分鐘。

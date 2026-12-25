@@ -110,7 +110,8 @@ export const channelLanguageLabel = (v) => LOCALE_LABELS[v] || v
 /**
  * 通道推送門檻（最低推送等級），由低到高：low＝全部告警（預設）、medium＝中、高等級、
  * high＝只有高等級。值域＝後端告警等級三值，由 notification-channels.spec.js 直讀
- * model/alert_rule.go 雙向斷言。只作用於告警推送；系統事件與測試發送不受影響。
+ * model/alert_rule.go 雙向斷言。一般告警與系統告警的推送都依此篩選（系統告警的兩類例外見
+ * systemAlertPush.js）；系統事件與測試發送不受影響。
  */
 export const CHANNEL_MIN_SEVERITY_VALUES = ['low', 'medium', 'high']
 

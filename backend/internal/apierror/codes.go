@@ -18,6 +18,7 @@ var resourceZhLabels = map[string]string{
 	"session":            "Session",
 	"recording":          "錄製",
 	"audit_log":          "稽核日誌",
+	"executor_host_job":  "工作",
 }
 
 // roleZhLabels is the allowlist + zh label for the {role} param of AUTH_ROLE_REQUIRED.

@@ -142,6 +142,8 @@ export const AUDIT_RESOURCE_VALUES = [
   'policy_group',
   'compliance_map',
   'schedule',
+  // 專用帳號的主機部署工作：送出、重試與取消；每台的開始與結束記在該台資產
+  'executor_host_job',
   // 兜底哨兵：後端 `extractResource` 對未分類路徑的回傳值。**它會出現在審計列表
   // 與篩選下拉裡，且那是刻意的**——漏分類從此可計數、可篩選、可告警，
   // 而不是靜默冒充資產。此處若不補，介面會對這批列顯示裸機器碼

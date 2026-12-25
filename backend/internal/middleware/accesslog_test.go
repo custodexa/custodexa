@@ -210,7 +210,7 @@ func TestSensitiveQueryKeyVocabulary(t *testing.T) {
 		"rtoken", "token", "connect_token", "refresh_token", "access_token",
 		"password", "passwd", "passphrase", "private_key", "privateKey",
 		"secret", "client_secret", "credential", "api_key", "otp", "signature",
-		"code", "state", "binding",
+		"code", "state", "binding", "ticket",
 		"search", "keyword", "q",
 	}
 	for _, key := range mustMask {

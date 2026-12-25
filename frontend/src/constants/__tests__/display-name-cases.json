@@ -1,0 +1,29 @@
+{
+  "replaced": [
+    ["0000", "001F"],
+    ["007F", "009F"],
+    ["061C", "061C"],
+    ["200E", "200F"],
+    ["2028", "2029"],
+    ["202A", "202E"],
+    ["2066", "2069"]
+  ],
+  "cases": [
+    {"raw": "\u6708\u7d50\u5831\u8868 2026-11 (\u6700\u7d42).xlsx", "shown": "\u6708\u7d50\u5831\u8868 2026-11 (\u6700\u7d42).xlsx"},
+    {"raw": "a\nb\t.txt", "shown": "a_b_.txt"},
+    {"raw": "a\r\nSet-Cookie: x=1", "shown": "a__Set-Cookie: x=1"},
+    {"raw": "invoice\u202efdp.exe", "shown": "invoice_fdp.exe"},
+    {"raw": "a\u2066b\u2069\u200f\u061c", "shown": "a_b___"},
+    {"raw": "\u200eLTR.txt", "shown": "_LTR.txt"},
+    {"raw": "line\u2028para\u2029.txt", "shown": "line_para_.txt"},
+    {"raw": "c1\u0085\u009b.txt", "shown": "c1__.txt"},
+    {"raw": "del\u007f.txt", "shown": "del_.txt"},
+    {"raw": "\u001b[31mred.txt", "shown": "_[31mred.txt"},
+    {"raw": "quote\"back\\slash;percent%.txt", "shown": "quote\"back\\slash;percent%.txt"},
+    {"raw": " \u524d\u5f8c\u7a7a\u767d ", "shown": " \u524d\u5f8c\u7a7a\u767d "},
+    {"raw": "\ud83d\uddc2\ufe0f \u8cc7\u6599\ud83d\udc69\u200d\ud83d\udcbb.zip", "shown": "\ud83d\uddc2\ufe0f \u8cc7\u6599\ud83d\udc69\u200d\ud83d\udcbb.zip"},
+    {"raw": "e\u0301.txt", "shown": "e\u0301.txt"},
+    {"raw": "_already_.txt", "shown": "_already_.txt"},
+    {"raw": "zero\u200bwidth.txt", "shown": "zero\u200bwidth.txt"}
+  ]
+}

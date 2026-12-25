@@ -2,14 +2,18 @@ package main
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/custodexa/backend/internal/api"
@@ -854,11 +858,29 @@ func checkScopedOutputs(root string, pkg *packages.Package, reg sgRegistry) ([]s
 func sgLoadAPI(t *testing.T, root string, overlay map[string][]byte) *packages.Package {
 	t.Helper()
 	mode := packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
-		packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo
+		packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo | packages.NeedTypesSizes | packages.NeedModule
 	pkgs, err := packages.Load(&packages.Config{Mode: mode, Dir: root, Tests: false, Overlay: overlay}, "./internal/api")
 	require.NoError(t, err)
 	require.Len(t, pkgs, 1)
 	return pkgs[0]
+}
+
+var sgBase struct {
+	sync.Mutex
+	pkg *packages.Package
+}
+
+// sgBaseAPI 回傳未套 overlay 的 internal/api，同一次執行只載入一次，供各測試唯讀共用。
+func sgBaseAPI(t *testing.T, root string) *packages.Package {
+	t.Helper()
+	sgBase.Lock()
+	defer sgBase.Unlock()
+	if sgBase.pkg == nil {
+		pkg := sgLoadAPI(t, root, nil)
+		require.Empty(t, sgPkgErrors(pkg), "internal/api 型別檢查有錯，守衛無法信任其結果")
+		sgBase.pkg = pkg
+	}
+	return sgBase.pkg
 }
 
 func sgPkgErrors(pkg *packages.Package) []string {
@@ -867,6 +889,92 @@ func sgPkgErrors(pkg *packages.Package) []string {
 		errs = append(errs, e.Error())
 	}
 	return errs
+}
+
+// sgImporter 以基準載入時已解析的相依套件回答匯入；型別物件與基準共用，不重新載入。
+type sgImporter map[string]*packages.Package
+
+func (m sgImporter) Import(path string) (*types.Package, error) {
+	if path == "unsafe" {
+		return types.Unsafe, nil
+	}
+	if p := m[path]; p != nil && p.Types != nil {
+		return p.Types, nil
+	}
+	return nil, fmt.Errorf("基準載入沒有套件 %s", path)
+}
+
+// sgRecheckAPI 套用 overlay 後只重新剖析並檢查 internal/api，相依套件沿用 base。
+// base 必須是沒有 overlay、沒有錯誤的 sgLoadAPI 結果。突變只改 internal/api 的內容，相依套件不變，
+// 所以判定與完整載入相同；無法保證時回 ok=false，由呼叫端改用完整載入：
+//   - overlay 涉及 internal/api 以外的檔案；
+//   - 出現基準沒有的匯入；
+//   - 新檔帶建置條件（這裡不解讀建置條件）。
+//
+// 適用範圍：只給「改既有檔的程式內容」或「新增沒有建置條件的檔案」的案例使用。既有檔只改建置條件、
+// 新檔以檔名後綴限定平台（如 _windows.go）、或使用舊式 +build 註解時，編入的檔案集合會變，這裡不會察覺；
+// 要新增這類案例，請直接用 sgLoadAPI 完整載入。
+func sgRecheckAPI(t *testing.T, root string, base *packages.Package, overlay map[string][]byte) (pkg *packages.Package, ok bool) {
+	t.Helper()
+	known := map[string]bool{}
+	names := append([]string(nil), base.CompiledGoFiles...)
+	for _, f := range names {
+		known[f] = true
+	}
+	apiDir := filepath.Join(root, "internal", "api")
+	for f, src := range overlay {
+		if filepath.Dir(f) != apiDir {
+			return nil, false
+		}
+		if !known[f] {
+			if strings.Contains(string(src), "//go:build") {
+				return nil, false
+			}
+			names = append(names, f)
+		}
+	}
+	sort.Strings(names)
+
+	out := &packages.Package{ID: base.ID, Name: base.Name, PkgPath: base.PkgPath, Fset: token.NewFileSet(),
+		GoFiles: names, CompiledGoFiles: names, Imports: base.Imports, Module: base.Module, TypesSizes: base.TypesSizes}
+	for _, f := range names {
+		var src any
+		if b, has := overlay[f]; has {
+			src = b
+		}
+		file, err := parser.ParseFile(out.Fset, f, src, parser.AllErrors|parser.ParseComments)
+		if err != nil {
+			out.Errors = append(out.Errors, packages.Error{Pos: f, Msg: err.Error(), Kind: packages.ParseError})
+			continue
+		}
+		for _, imp := range file.Imports {
+			path, err := strconv.Unquote(imp.Path.Value)
+			require.NoError(t, err)
+			if path != "unsafe" && base.Imports[path] == nil {
+				return nil, false
+			}
+		}
+		out.Syntax = append(out.Syntax, file)
+	}
+	out.TypesInfo = &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{}, Instances: map[*ast.Ident]types.Instance{},
+		Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+		Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Scopes: map[ast.Node]*types.Scope{}, FileVersions: map[*ast.File]string{},
+	}
+	cfg := types.Config{Importer: sgImporter(base.Imports), Sizes: base.TypesSizes, Error: func(err error) {
+		e := packages.Error{Msg: err.Error(), Kind: packages.TypeError}
+		var te types.Error
+		if errors.As(err, &te) {
+			e.Pos, e.Msg = te.Fset.Position(te.Pos).String(), te.Msg
+		}
+		out.Errors = append(out.Errors, e)
+	}}
+	if base.Module != nil && base.Module.GoVersion != "" {
+		cfg.GoVersion = "go" + base.Module.GoVersion
+	}
+	out.Types, _ = cfg.Check(base.PkgPath, out.Fset, out.Syntax, out.TypesInfo) // 錯誤已由 Error 收集
+	return out, true
 }
 
 func sgHashFiles(t *testing.T, root string, rels []string) string {
@@ -884,8 +992,7 @@ func sgHashFiles(t *testing.T, root string, rels []string) string {
 func TestScopedOutputProjectionGuard(t *testing.T) {
 	root := backendRoot(t)
 	reg := sgLoadRegistry()
-	pkg := sgLoadAPI(t, root, nil)
-	require.Empty(t, sgPkgErrors(pkg), "internal/api 型別檢查有錯，守衛無法信任其結果")
+	pkg := sgBaseAPI(t, root)
 	require.NotNil(t, pkg.TypesInfo)
 
 	vs, st := checkScopedOutputs(root, pkg, reg)
@@ -1094,6 +1201,36 @@ func sgResolveLine(t *testing.T, root string, ov map[string][]byte, file, marker
 	return sgLineOf(src, strings.Index(src, marker))
 }
 
+// TestScopedOutputRecheckFallsBack 只重做型別檢查不能保證等價時必須交回完整載入，
+// 型別錯誤也必須照樣回報，否則無法編譯的突變會被當成有效案例。
+func TestScopedOutputRecheckFallsBack(t *testing.T) {
+	root := backendRoot(t)
+	base := sgBaseAPI(t, root)
+	const unused = "container/ring"
+	require.Nil(t, base.Imports[unused], "樣本需要一個 internal/api 沒有匯入的套件")
+	inAPI := filepath.Join(root, "internal", "api", "zz_recheck_sample.go")
+	for name, ov := range map[string]map[string][]byte{
+		"new_import":       {inAPI: []byte("package api\n\nimport _ \"" + unused + "\"\n")},
+		"build_constraint": {inAPI: []byte("//go:build never\n\npackage api\n")},
+		"other_package":    {filepath.Join(root, "internal", "model", "zz_recheck_sample.go"): []byte("package model\n")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ok := sgRecheckAPI(t, root, base, ov)
+			assert.False(t, ok)
+		})
+	}
+	t.Run("type_error", func(t *testing.T) {
+		pkg, ok := sgRecheckAPI(t, root, base, map[string][]byte{inAPI: []byte("package api\n\nvar zzRecheckSample int = \"x\"\n")})
+		require.True(t, ok)
+		assert.NotEmpty(t, sgPkgErrors(pkg))
+	})
+	t.Run("syntax_error", func(t *testing.T) {
+		pkg, ok := sgRecheckAPI(t, root, base, map[string][]byte{inAPI: []byte("package api\n\nfunc {\n")})
+		require.True(t, ok)
+		assert.NotEmpty(t, sgPkgErrors(pkg))
+	})
+}
+
 func TestScopedOutputProjectionGuardMutations(t *testing.T) {
 	root := backendRoot(t)
 	reg := sgLoadRegistry()
@@ -1110,6 +1247,16 @@ func TestScopedOutputProjectionGuardMutations(t *testing.T) {
 	}
 	before := sgHashFiles(t, root, hashFiles)
 
+	// 相依套件只載入一次；各案例只重做 internal/api 的型別檢查
+	base := sgBaseAPI(t, root)
+	loadMutated := func(t *testing.T, ov map[string][]byte) *packages.Package {
+		if pkg, ok := sgRecheckAPI(t, root, base, ov); ok {
+			return pkg
+		}
+		t.Logf("改用完整載入")
+		return sgLoadAPI(t, root, ov)
+	}
+
 	runCase := func(t *testing.T, m sgMutation) {
 		ov := map[string][]byte{}
 		for _, e := range m.edits {
@@ -1125,7 +1272,7 @@ func TestScopedOutputProjectionGuardMutations(t *testing.T) {
 			require.True(t, os.IsNotExist(statErr), "反例檔只能以 overlay 存在：%s", p)
 			ov[p] = []byte(src)
 		}
-		pkg := sgLoadAPI(t, root, ov)
+		pkg := loadMutated(t, ov)
 		if errs := sgPkgErrors(pkg); len(errs) > 0 {
 			require.Failf(t, "MUTATION-COMPILE", "overlay 型別檢查有錯：%v", errs)
 		}
@@ -1177,11 +1324,17 @@ func TestScopedOutputProjectionGuardMutations(t *testing.T) {
 	}
 
 	t.Run("clean", func(t *testing.T) {
-		pkg := sgLoadAPI(t, root, nil)
-		require.Empty(t, sgPkgErrors(pkg))
-		vs, _ := checkScopedOutputs(root, pkg, reg)
+		vs, st := checkScopedOutputs(root, base, reg)
 		t.Logf("clean 違規數 %d", len(vs))
 		assert.Empty(t, vs)
+
+		// 未改任何檔案時，只重做型別檢查的結果必須與完整載入一致
+		again, ok := sgRecheckAPI(t, root, base, nil)
+		require.True(t, ok)
+		require.Empty(t, sgPkgErrors(again))
+		vsAgain, stAgain := checkScopedOutputs(root, again, reg)
+		assert.Equal(t, vs, vsAgain)
+		assert.Equal(t, st, stAgain)
 	})
 	for _, m := range sgMutations() {
 		t.Run(m.name, func(t *testing.T) { runCase(t, m) })

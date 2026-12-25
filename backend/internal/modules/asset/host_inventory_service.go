@@ -49,6 +49,25 @@ type InventoryActor struct {
 	ClientIP string
 	// APIToken 該次請求經由的 API token（親自操作與背景執行時為零值），供稽核歸因。
 	APIToken model.APITokenRef
+	// HostJobID 由專用帳號主機動作的工作發起時的工作識別，供稽核歸因；人員直接操作時為零值。
+	HostJobID uint
+	// HostExecutorID、HostExecutorUsername 由上述工作發起時，那個項目處理的專用帳號（掛載識別與帳號名）；現在的不是
+	// 這一個就不發起。人員直接操作時為零值，不比對。不進稽核。
+	HostExecutorID       uint
+	HostExecutorUsername string
+}
+
+// otherExecutor 工作指定了專用帳號，而現在的不是那一個（掛載不同，或同一筆掛載改了帳號名）。
+func (a InventoryActor) otherExecutor(id uint, username string) bool {
+	return a.HostExecutorID != 0 && (a.HostExecutorID != id || a.HostExecutorUsername != username)
+}
+
+// withJob 由工作發起時在稽核內容加上工作識別。
+func (a InventoryActor) withJob(details map[string]any) map[string]any {
+	if a.HostJobID != 0 {
+		details["executor_host_job_id"] = a.HostJobID
+	}
+	return details
 }
 
 // requestMeta 稽核列的請求欄位：來源位址與經由的 API token。
@@ -150,6 +169,7 @@ func (s *HostAccountInventoryService) Wait() { s.wg.Wait() }
 // Initiate 發起一次盤點：同一交易內解析身分、收尾殘留、建列與發起審計；提交後交給工作池。
 func (s *HostAccountInventoryService) Initiate(assetID uint, actor InventoryActor) (*model.HostAccountScan, error) {
 	var scan model.HostAccountScan
+	executorName := ""
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var a model.Asset
 		if err := tx.First(&a, assetID).Error; err != nil {
@@ -161,6 +181,13 @@ func (s *HostAccountInventoryService) Initiate(assetID uint, actor InventoryActo
 		id, err := s.identity.Resolve(tx, &a)
 		if err != nil {
 			return err
+		}
+		if id.Mode == model.HostAccountIdentityExecutor {
+			executorName = id.Username
+		}
+		// 專用帳號已清除時這裡會是預設登入帳號，識別同樣不符
+		if actor.otherExecutor(id.AccountID, id.Username) {
+			return ErrExecutorStateChanged
 		}
 		if id.Mode == model.HostAccountIdentityExecutor && s.limiter != nil &&
 			!s.limiter.allowTarget(executorTargetKey(a.Host, a.Port, id.Username)) {
@@ -182,10 +209,10 @@ func (s *HostAccountInventoryService) Initiate(assetID uint, actor InventoryActo
 		}
 		// 提交前登記：併發發起的另一交易讀到這列時，它必然在登記表內，不會被誤收為殘留
 		s.setActive(scan.ID, true)
-		details, _ := json.Marshal(map[string]any{
+		details, _ := json.Marshal(actor.withJob(map[string]any{
 			"asset_id": assetID, "identity_mode": id.Mode, "identity_account_id": id.AccountID, "scan_id": scan.ID,
 			"identity_username": id.Username,
-		})
+		}))
 		return s.writeScanAudit(tx, model.ActionInventoryScan, &scan, actor, string(details))
 	})
 	if err != nil {
@@ -194,7 +221,7 @@ func (s *HostAccountInventoryService) Initiate(assetID uint, actor InventoryActo
 		}
 		return nil, err
 	}
-	s.dispatch(scan.ID)
+	s.dispatch(scan.ID, executorName)
 	return &scan, nil
 }
 
@@ -269,8 +296,9 @@ func (s *HostAccountInventoryService) RecoverInterrupted() (int, error) {
 	return n, nil
 }
 
-// dispatch 交給工作池；每個工作以 recover 包住，panic 只結束該筆。
-func (s *HostAccountInventoryService) dispatch(scanID uint) {
+// dispatch 交給工作池；每個工作以 recover 包住，panic 只結束該筆。executorName 是受理時的專用帳號名（以預設帳號盤點時為
+// 空），只留在記憶體：重啟時未結束的一律收為中斷，不會重新排隊。
+func (s *HostAccountInventoryService) dispatch(scanID uint, executorName string) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -283,7 +311,7 @@ func (s *HostAccountInventoryService) dispatch(scanID uint) {
 				s.finishInterrupted(scanID)
 			}
 		}()
-		s.run(scanID)
+		s.run(scanID, executorName)
 	}()
 }
 
@@ -309,7 +337,7 @@ func (s *HostAccountInventoryService) defaultIdentitySource() inventoryIdentityS
 }
 
 // run 執行一筆盤點：開頭重新判定資產與身分、撥號與判定、結束交易。
-func (s *HostAccountInventoryService) run(scanID uint) {
+func (s *HostAccountInventoryService) run(scanID uint, executorName string) {
 	var scan model.HostAccountScan
 	var a model.Asset
 	var id inventoryIdentity
@@ -376,7 +404,7 @@ func (s *HostAccountInventoryService) run(scanID uint) {
 	}
 	var creds *AssetCredentials
 	if id.Mode == model.HostAccountIdentityExecutor {
-		c, unlock, why := s.acquireExecutorCredentials(ctx, &a, &scan)
+		c, unlock, why := s.acquireExecutorCredentials(ctx, &a, &scan, executorName)
 		if why != "" {
 			s.finishFailed(scanID, why)
 			return

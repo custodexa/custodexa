@@ -135,7 +135,7 @@ describe('系統告警目錄', () => {
     expect(wrapper.find('[data-test="catalog-readonly"]').exists()).toBe(true)
   })
 
-  it('調整對話框說明仍會產生並送到每個啟用通道、不受推送門檻影響、記入操作日誌；儲存只送分級', async () => {
+  it('調整對話框說明仍會產生並記在告警頁、推送依各通道設定、記入操作日誌；儲存只送分級', async () => {
     getTypesMock.mockResolvedValue({ types: catalogRows(false) })
     updateSeverityMock.mockResolvedValue({})
     const wrapper = mountCatalog()
@@ -145,11 +145,11 @@ describe('系統告警目錄', () => {
     await flushPromises()
     const note = q('[data-test="catalog-dialog-note"]')
     expect(note).not.toBeNull()
-    expect(note.textContent).toBe(t('systemAlerts.catalog.dialogNote'))
+    expect(note.textContent.trim()).toBe(t('systemAlerts.catalog.dialogNote'))
     // 三個要點都在文案裡
-    expect(note.textContent).toContain('每一個啟用中的通知通道')
-    expect(note.textContent).toContain('不受通道')
-    expect(note.textContent).toContain('操作日誌')
+    expect(note.textContent).toContain('照樣會產生並記在告警頁')
+    expect(note.textContent).toContain('依各通道的「推送哪些告警」設定')
+    expect(q('[data-test="catalog-dialog-note-recorded"]').textContent).toContain('操作日誌')
 
     q('[data-test="catalog-level-low"] input').click()
     await flushPromises()
@@ -355,10 +355,20 @@ describe('通知通道面板', () => {
     confirmSpy.mockRestore()
   })
 
-  it('表格下方說明推送只篩選一般告警，通道分頁不在告警頁、在獨立頁', async () => {
+  it('編輯通道的推送設定下方有兩行說明：依此設定篩選、不受此設定限制的項目', async () => {
+    const wrapper = mountChannels()
+    await flushPromises()
+    panelVm(wrapper).openChannelDialog(row)
+    await flushPromises()
+    const lines = [...q('[data-test="channel-min-severity-hint"]').children].map((n) => n.textContent.trim())
+    expect(lines).toEqual([t('alerts.channelMinSeverityScopeHint'), t('alerts.channelMinSeverityExceptionHint')])
+  })
+
+  it('表格下方說明推送同時篩選一般與系統告警並列出例外，通道分頁不在告警頁、在獨立頁', async () => {
     const wrapper = mountChannels()
     await flushPromises()
     expect(q('[data-test="channel-push-hint"]').textContent.trim()).toBe(t('alerts.channelPushSystemHint'))
+    expect(q('[data-test="channel-push-exception-hint"]').textContent.trim()).toBe(t('alerts.channelPushExceptionHint'))
     wrapper.unmount()
     const alertsWrapper = mountAlerts()
     await flushPromises()

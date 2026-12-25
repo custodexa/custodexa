@@ -41,6 +41,7 @@ import {
   Send,
   Bot,
   UserSearch,
+  ServerCog,
 } from 'lucide-vue-next'
 
 export const MENU_GROUPS = [
@@ -71,6 +72,7 @@ export const MENU_GROUPS = [
       { id: 'change-secret-plans', path: '/change-secret-plans', titleKey: 'menu.changeSecretPlans', icon: RotateCcwKey },
       { id: 'change-secret-batches', path: '/change-secret-batches', titleKey: 'menu.changeSecretBatches', icon: Layers },
       { id: 'account-inventory', path: '/account-inventory', titleKey: 'menu.hostAccountInventory', icon: UserSearch },
+      { id: 'executor-host-jobs', path: '/executor-host-jobs', titleKey: 'menu.executorHostJobs', icon: ServerCog },
     ],
   },
   {

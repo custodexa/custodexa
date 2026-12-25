@@ -41,6 +41,8 @@ var (
 	ErrExecutorSecretTypeUnsupported = errors.New("此資產不支援以金鑰作為堡壘機專用帳號")
 	// ErrExecutorStateChanged 送出時認定的執行身分與當下不符（已被他人設定、更換或清除）
 	ErrExecutorStateChanged = errors.New("堡壘機專用帳號已被變更，請重新載入後再試")
+	// errExecutorRenamed 掛載相同而帳號名與工作認定的不同；對外同 ErrExecutorStateChanged
+	errExecutorRenamed = fmt.Errorf("帳號名不同: %w", ErrExecutorStateChanged)
 	// ErrExecutorConvertCandidatePending 要轉換的帳號仍有未驗證的候選秘密
 	ErrExecutorConvertCandidatePending = errors.New("此帳號仍有未驗證的候選秘密，請先收斂後再轉換")
 	// ErrAssetExecutorNotFound 資產沒有執行身分
@@ -282,8 +284,38 @@ func (s *AssetExecutorService) prepareSecret(ctx context.Context, req *SetExecut
 	return out, nil
 }
 
+// executorJobRef 由主機動作的工作設定或清除時附帶的資料；人員直接操作時為 nil。
+type executorJobRef struct {
+	jobID uint
+	// correlationID 主機動作開始與結束稽核的關聯識別；設定時還沒有，為空
+	correlationID string
+	// username 清除時工作認定的帳號名；同一筆掛載改過名就不清除
+	username string
+	// confirmedTotal 選用共用憑證時，送出工作的人確認過的總台數；有值時不再逐台確認台數，稽核記這個數字
+	confirmedTotal *int
+	// inTx 與設定或清除同一交易執行，回錯即整筆回滾
+	inTx func(tx *gorm.DB, account *model.AssetAccount) error
+}
+
+func (j *executorJobRef) stamp(a *model.AssetAccountAudit) {
+	if j != nil {
+		a.HostJobID, a.CorrelationID = j.jobID, j.correlationID
+	}
+}
+
+func (j *executorJobRef) run(tx *gorm.DB, account *model.AssetAccount) error {
+	if j == nil || j.inTx == nil {
+		return nil
+	}
+	return j.inTx(tx, account)
+}
+
 // Set 設定或更換執行身分。
 func (s *AssetExecutorService) Set(ctx context.Context, assetID uint, req *SetExecutorRequest) (*AssetExecutorDTO, error) {
+	return s.set(ctx, assetID, req, nil)
+}
+
+func (s *AssetExecutorService) set(ctx context.Context, assetID uint, req *SetExecutorRequest, job *executorJobRef) (*AssetExecutorDTO, error) {
 	if _, err := s.accounts.assets.GetByID(assetID); err != nil {
 		return nil, err
 	}
@@ -346,6 +378,9 @@ func (s *AssetExecutorService) Set(ctx context.Context, assetID uint, req *SetEx
 		windows := model.ProtocolFamilyForAsset(&asset) == model.ProtocolFamilyWindows
 
 		w := executorWrite{asset: &asset, previous: previous, req: req, secret: secret, windows: windows}
+		if job != nil {
+			w.confirmedTotal = job.confirmedTotal
+		}
 		var hostCount int
 		switch req.Source {
 		case ExecutorSourceGenerate, ExecutorSourceInline:
@@ -379,7 +414,11 @@ func (s *AssetExecutorService) Set(ctx context.Context, assetID uint, req *SetEx
 			audit.PreviousCredentialID = previous.CredentialID
 		}
 		audit.CredentialID, audit.CredentialScope = credentialAuditRef(tx, result.CredentialID)
-		return writeAssetAccountAudit(s.accounts.auditTx, tx, audit, userID, operator)
+		job.stamp(&audit)
+		if err := writeAssetAccountAudit(s.accounts.auditTx, tx, audit, userID, operator); err != nil {
+			return err
+		}
+		return job.run(tx, result)
 	})
 	if txErr != nil {
 		return nil, txErr
@@ -394,6 +433,8 @@ type executorWrite struct {
 	req      *SetExecutorRequest
 	secret   preparedSecret
 	windows  bool
+	// confirmedTotal 見 executorJobRef
+	confirmedTotal *int
 }
 
 // removePrevious 更換時移除舊執行身分掛載並回收隨之孤兒的專用憑證（與帳號刪除同一組步驟）。
@@ -417,7 +458,24 @@ func removeExecutorBinding(tx *gorm.DB, binding *model.AssetAccount) error {
 	if res.RowsAffected == 0 {
 		return ErrExecutorStateChanged
 	}
+	if err := deleteExecutorHostProvisions(tx, []uint{binding.ID}); err != nil {
+		return err
+	}
 	return reclaimDedicatedCredentials(tx, creds)
+}
+
+// deleteExecutorHostProvisions 刪除這些專用帳號掛載的佈署紀錄。
+//
+// 掛載的移除是軟刪除（只填 deleted_at），佈署紀錄外鍵上的連帶刪除不會觸發，所以在移除掛載的
+// 同一交易內明確刪除。紀錄一消失，平台就不再認得主機上那個帳號是它建立的；這是清除的既定後果。
+func deleteExecutorHostProvisions(tx *gorm.DB, accountIDs []uint) error {
+	if len(accountIDs) == 0 {
+		return nil
+	}
+	if err := tx.Where("asset_account_id IN ?", accountIDs).Delete(&model.ExecutorHostProvision{}).Error; err != nil {
+		return fmt.Errorf("刪除專用帳號的佈署紀錄失敗: %w", err)
+	}
+	return nil
 }
 
 // assertUsernameAvailable 帳號名在這台未被佔用（憑證表與掛載列副本兩處）。exceptAccountID 為更換時
@@ -550,7 +608,12 @@ func (s *AssetExecutorService) setShared(ctx context.Context, tx *gorm.DB, w *ex
 	if err := assertUsernameAvailable(tx, w.asset.ID, cred.Username, except); err != nil {
 		return nil, 0, err
 	}
-	// 台數：設定後這組秘密作為執行身分的總台數（含本台）。舊掛載引用同一筆憑證時不加一
+	// 台數：設定後這組秘密作為執行身分的總台數（含本台）。舊掛載引用同一筆憑證時不加一。
+	// 由工作設定的，總台數已在送出時確認；逐台的當下台數在同一批途中一直在變，不拿來比
+	if w.confirmedTotal != nil {
+		account, err := createSharedExecutor(tx, w, cred)
+		return account, *w.confirmedTotal, err
+	}
 	var live int64
 	if err := tx.Model(&model.AssetAccount{}).
 		Where("credential_id = ? AND purpose = ?", cred.ID, model.AccountPurposeExecutor).
@@ -564,16 +627,22 @@ func (s *AssetExecutorService) setShared(ctx context.Context, tx *gorm.DB, w *ex
 	if w.req.AcknowledgedHostCount == nil || *w.req.AcknowledgedHostCount != count {
 		return nil, 0, &ExecutorSharedHostCountError{Count: count}
 	}
+	account, err := createSharedExecutor(tx, w, cred)
+	return account, count, err
+}
+
+// createSharedExecutor 檢查都通過之後，把共用憑證掛上這一台。
+func createSharedExecutor(tx *gorm.DB, w *executorWrite, cred *model.Credential) (*model.AssetAccount, error) {
 	if err := removePrevious(tx, w.previous); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	account := newExecutorBinding(w.asset.ID, cred.Username, cred.AuthMethod)
 	account.CredentialID = cred.ID
 	account.EffectiveVersionID = cred.CurrentVersionID
 	if err := tx.Create(account).Error; err != nil {
-		return nil, 0, executorUniqueViolation(err)
+		return nil, executorUniqueViolation(err)
 	}
-	return account, count, nil
+	return account, nil
 }
 
 // setConvert 把這台既有的登入帳號就地轉為執行身分。
@@ -656,6 +725,10 @@ func executorUniqueViolation(err error) error {
 // expectedAccountID 與 PUT 同語義：nil＝不比對；0＝送出者認定目前沒有（此時已有執行身分回狀態已變）；
 // 其餘＝送出者認定的執行身分識別，與當下不符回狀態已變。
 func (s *AssetExecutorService) Clear(ctx context.Context, assetID uint, expectedAccountID *uint) error {
+	return s.clear(ctx, assetID, expectedAccountID, nil)
+}
+
+func (s *AssetExecutorService) clear(ctx context.Context, assetID uint, expectedAccountID *uint, job *executorJobRef) error {
 	if _, err := s.accounts.assets.GetByID(assetID); err != nil {
 		return err
 	}
@@ -667,34 +740,48 @@ func (s *AssetExecutorService) Clear(ctx context.Context, assetID uint, expected
 		if err := s.authorizeTx(ctx, tx, assetID); err != nil {
 			return err
 		}
-		if err := lockAssetForAccountMutation(tx, assetID); err != nil {
-			return err
-		}
-		exec, err := findExecutor(tx, assetID)
-		if err != nil {
-			return err
-		}
-		var currentID uint
-		if exec != nil {
-			currentID = exec.ID
-		}
-		if expectedAccountID != nil && *expectedAccountID != currentID {
-			return ErrExecutorStateChanged
-		}
-		if exec == nil {
-			return ErrAssetExecutorNotFound
-		}
-		credID, credScope := credentialAuditRef(tx, exec.CredentialID)
-		if err := removeExecutorBinding(tx, exec); err != nil {
-			return err
-		}
-		return writeAssetAccountAudit(s.accounts.auditTx, tx, model.AssetAccountAudit{
-			AssetID:         assetID,
-			AccountID:       exec.ID,
-			Username:        exec.Username,
-			Operation:       model.AccountOpExecutorClear,
-			CredentialID:    credID,
-			CredentialScope: credScope,
-		}, userID, operator)
+		return s.clearTx(tx, assetID, expectedAccountID, job, userID, operator)
 	})
+}
+
+// clearTx 清除的交易內容。範圍判定在呼叫端：人員與工作的清除先判定；工作撤回自己剛登錄的掛載時不判定，
+// 發起者在途中失去權限也要撤得回來，否則這台原有的改密與盤點會停在專用帳號上。
+func (s *AssetExecutorService) clearTx(tx *gorm.DB, assetID uint, expectedAccountID *uint, job *executorJobRef, userID uint, operator string) error {
+	if err := lockAssetForAccountMutation(tx, assetID); err != nil {
+		return err
+	}
+	exec, err := findExecutor(tx, assetID)
+	if err != nil {
+		return err
+	}
+	var currentID uint
+	if exec != nil {
+		currentID = exec.ID
+	}
+	if expectedAccountID != nil && *expectedAccountID != currentID {
+		return ErrExecutorStateChanged
+	}
+	if exec == nil {
+		return ErrAssetExecutorNotFound
+	}
+	if job != nil && job.username != exec.Username {
+		return errExecutorRenamed
+	}
+	credID, credScope := credentialAuditRef(tx, exec.CredentialID)
+	if err := removeExecutorBinding(tx, exec); err != nil {
+		return err
+	}
+	audit := model.AssetAccountAudit{
+		AssetID:         assetID,
+		AccountID:       exec.ID,
+		Username:        exec.Username,
+		Operation:       model.AccountOpExecutorClear,
+		CredentialID:    credID,
+		CredentialScope: credScope,
+	}
+	job.stamp(&audit)
+	if err := writeAssetAccountAudit(s.accounts.auditTx, tx, audit, userID, operator); err != nil {
+		return err
+	}
+	return job.run(tx, exec)
 }

@@ -199,7 +199,7 @@ describe('群組詳情：成員分頁', () => {
     await flushPromises()
     await w.get('[data-test="members-save"]').trigger('click')
     await flushPromises()
-    expect(w.get('[data-test="danger-preview-failed"]').text()).toContain(t('dangerConfirm.previewFailed.body'))
+    expect(w.get('[data-test="danger-preview-failed"]').text()).toContain('會不會產生系統告警。')
     expect(calls('PUT', '/user-groups/1/members')).toHaveLength(0)
     await w.get('[data-test="danger-proceed"]').trigger('click')
     await flushPromises()
@@ -252,7 +252,7 @@ describe('群組詳情：角色與範圍分頁', () => {
     expect(opts.cred_admin).toMatchObject({ disabled: false })
   })
 
-  it('空群組新增管理類角色：依 operation.marks 出現會通知的確認，總數為 0 時用空群組句', async () => {
+  it('空群組新增管理類角色：依 operation.marks 出現會產生系統告警的確認，總數為 0 時用空群組句', async () => {
     setup({
       groups: [mkGroup({ users: [], manual_user_ids: [], mapped_user_ids: [], member_sources: [] })],
       preview: previewDisabledMapping,
@@ -264,7 +264,7 @@ describe('群組詳情：角色與範圍分頁', () => {
     await flushPromises()
     expect(calls('PUT', '/user-groups/1/role-bindings')).toHaveLength(0)
     const notify = w.get('[data-test="danger-notify"]').text()
-    expect(notify).toContain(t('dangerConfirm.notify.title'))
+    expect(notify).toContain('儲存後會產生系統告警，是否推送依各通知通道的設定')
     expect(notify).toContain(t('dangerConfirm.notify.groupEmpty', { group: 'SRE', role: 'cred_admin' }))
   })
 

@@ -14,7 +14,7 @@
         v-else
         type="danger"
         size="small"
-        @click="disconnect"
+        @click="requestDisconnect"
       >
         {{ $t('guacClient.disconnect') }}
       </el-button>
@@ -51,17 +51,25 @@
       >
         {{ $t('guacClient.copyRemote') }}
       </el-button>
-      <el-button
-        v-if="connected && hasRemoteFs"
-        size="small"
-        :disabled="!canFileUpload"
-        :title="canFileUpload
-          ? $t('guacClient.uploadTooltip')
-          : $t('transferCapability.deniedReason')"
-        @click="triggerFilePicker"
-      >
-        {{ $t('guacClient.upload') }}
-      </el-button>
+      <FileToolButton
+        v-if="connected && fileTools.upload.visible"
+        :reason="reasonText(fileTools.upload.reason)"
+        :tip="$t('guacClient.uploadTooltip')"
+        :label="$t('guacClient.upload')"
+        data-test="upload-button"
+        @press="triggerFilePicker"
+      />
+      <FileToolButton
+        v-if="connected && fileTools.download.visible"
+        ref="downloadButton"
+        :reason="reasonText(fileTools.download.reason)"
+        :tip="$t('graphicsFiles.buttonTip')"
+        :label="$t('graphicsFiles.title')"
+        :count="unfinishedCount"
+        :expanded="filePanelOpen"
+        data-test="download-button"
+        @press="toggleFilePanel"
+      />
       <input
         ref="fileInputRef"
         type="file"
@@ -132,29 +140,95 @@
       </div>
     </div>
 
-    <div
-      ref="displayContainer"
-      class="display-container"
-      tabindex="0"
+    <!-- 面板與訊息蓋在畫面上，不改變容器大小，遠端解析度因此不變 -->
+    <div class="display-area">
+      <div
+        ref="displayContainer"
+        class="display-container"
+        tabindex="0"
+        @pointerdown="focusDisplay"
+      />
+
+      <SessionFilePanel
+        v-if="connected && filePanelOpen"
+        :session-id="sessionId"
+        :protocol="protocol"
+        :status="fileStatus"
+        :file-account="fileAccount"
+        :rows="transferRows"
+        :stale="progressStale"
+        :updated-at="progressUpdatedAt"
+        :can-download="canFileDownload"
+        :capabilities-stale="capabilitiesStale && fileCapabilities !== null"
+        @close="closeFilePanel"
+        @download="downloads.enqueue"
+        @cancel="downloads.cancel"
+        @retry="retryDownload"
+        @clear="downloads.clearFinished"
+        @reload-status="downloads.loadStatus"
+        @policy-denied="onDownloadPolicyDenied"
+      />
+
+      <!-- 剛連上時的訊息：數秒後消失，不接收滑鼠，也不移動焦點 -->
+      <div
+        v-if="connected && fileNotice"
+        class="file-notice"
+        role="status"
+        data-test="file-notice"
+      >
+        <TriangleAlert
+          :size="16"
+          aria-hidden="true"
+        />
+        <span>{{ $t(fileNotice) }}</span>
+      </div>
+    </div>
+
+    <!-- 下載以表單送往這個 iframe：面板關閉後仍要存在，瀏覽器也不會離開這一頁 -->
+    <iframe
+      :name="downloadFrame"
+      class="download-frame"
+      aria-hidden="true"
+      tabindex="-1"
     />
+    <div
+      class="download-announcer"
+      aria-live="polite"
+      data-test="download-announcer"
+    >
+      <!-- 換掉整個節點：連續兩次的文字相同時，讀屏仍會收到變更 -->
+      <span
+        v-if="announcement"
+        :key="announcementSeq"
+      >{{ announcement }}</span>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, nextTick, useId, watch } from 'vue'
 import { createConnectTokenWithConsent } from '@/api/connect'
 import { useTransferCapabilities, TRANSFER_ACTIONS } from '@/composables/useTransferCapabilities'
 import { ElMessage } from 'element-plus'
-import { Info } from 'lucide-vue-next'
+import { Info, TriangleAlert } from 'lucide-vue-next'
 import { t } from '@/i18n'
 import { resolveApiError } from '@/api/error'
+import FileToolButton from '@/components/FileToolButton.vue'
+import SessionFilePanel from '@/components/SessionFilePanel.vue'
+import { useSessionDownloads } from '@/composables/useSessionDownloads'
+import { confirmDestructive } from '@/utils/confirm'
+import { displayFileName } from '@/utils/displayFileName'
+import { downloadText } from '@/utils/downloadText'
+import { fileToolState, uploadDenialOf } from '@/utils/fileToolState'
+import { createRemoteKeyboard } from '@/utils/remoteKeyboard'
 
 // Guacamole 通過 index.html 中的 script 標籤載入為全局對象
 const Guacamole = window.Guacamole
 
 // 本元件限圖形協議（RDP/VNC）：SSH 走 SshTerminal.vue 原生直連。
 // 連線收口：只收資產參照，憑證由後端注入，前端零接觸明文
-const emit = defineEmits(['status-change'])
+// downloads-change：還沒有結果的下載數，關閉頁籤前的詢問要用
+const emit = defineEmits(['status-change', 'downloads-change'])
 
 const props = defineProps({
   assetId: {
@@ -174,6 +248,16 @@ const props = defineProps({
   accountId: {
     type: [Number, String],
     default: null
+  },
+  // 這個頁籤是不是目前顯示的：不是的時候按鍵不送往遠端
+  active: {
+    type: Boolean,
+    default: true
+  },
+  // 資產有沒有啟用 SFTP 檔案傳輸（VNC）；連線後以伺服器的回報為準
+  sftpEnabled: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -203,7 +287,7 @@ const displayWidth = ref(1024)
 const displayHeight = ref(768)
 
 let guacClient = null
-let keyboard = null
+let remoteKeyboard = null
 let mouse = null
 // 遠端檔案系統物件（由 onfilesystem 提供）——RDP=重導磁碟、VNC=SFTP 側車
 // （vnc-file-transfer），上傳檔案走它的 createOutputStream
@@ -239,13 +323,17 @@ const fileCapabilities = ref(null)
 const capabilitiesStale = ref(false)
 let connectionEpoch = 0
 let fileReadSequence = 0
+// 已採用的能力值與已有結論的查詢，各取最新的序號：較早送出、較晚回來的不得蓋過
 let committedFileRead = 0
+let settledFileRead = 0
 const canClipboardSend = computed(() => connectionCapabilities.value?.clipboard_send !== false)
 const canClipboardRecv = computed(() => connectionCapabilities.value?.clipboard_recv !== false)
-// Upload/download directions also have handshake parameters. Relaxation cannot
-// enable a direction that was disabled at the pre-connect baseline.
-const canFileUpload = computed(() => connectionCapabilities.value?.file_upload !== false && fileCapabilities.value?.file_upload !== false)
-const canFileDownload = computed(() => connectionCapabilities.value?.file_download !== false && fileCapabilities.value?.file_download !== false)
+// Upload also has a handshake parameter. Relaxation cannot enable it when it was
+// disabled at the pre-connect baseline.
+const canFileUploadNow = computed(() => fileCapabilities.value?.file_upload !== false)
+const canFileUpload = computed(() => connectionCapabilities.value?.file_upload !== false && canFileUploadNow.value)
+// 下載不經圖形閘道，沒有連線參數；每一次下載都由伺服器依當時的政策判定，所以只看即時的能力
+const canFileDownload = computed(() => fileCapabilities.value?.file_download !== false)
 const canFileDelete = computed(() => fileCapabilities.value?.file_delete !== false)
 
 async function loadCapabilities(epoch) {
@@ -253,11 +341,17 @@ async function loadCapabilities(epoch) {
   const result = await readCapabilities(props.assetId)
   if (epoch !== connectionEpoch) return null
   if (!result || !TRANSFER_ACTIONS.every(key => typeof result[key] === 'boolean')) {
-    capabilitiesStale.value = true
+    if (sequence > settledFileRead) {
+      settledFileRead = sequence
+      capabilitiesStale.value = true
+    }
     return null
   }
   const snapshot = Object.fromEntries(TRANSFER_ACTIONS.map(key => [key, result[key]]))
-  capabilitiesStale.value = false
+  if (sequence > settledFileRead) {
+    settledFileRead = sequence
+    capabilitiesStale.value = false
+  }
   if (sequence > committedFileRead) {
     committedFileRead = sequence
     fileCapabilities.value = Object.fromEntries(['file_upload', 'file_download', 'file_delete'].map(key => [key, snapshot[key]]))
@@ -337,6 +431,132 @@ function startPolicyObservation() {
   document.addEventListener('visibilitychange', checkPolicyWhenVisible)
   policyTimer = setInterval(observePolicy, POLICY_INTERVAL_MS)
   observePolicy()
+}
+
+// ---- 檔案下載 ----
+
+const downloads = useSessionDownloads({ onPolicyDenied: onDownloadPolicyDenied })
+const {
+  status: fileStatus, via: fileVia, sharedDrive, fileAccount,
+  rows: transferRows, stale: progressStale, updatedAt: progressUpdatedAt, unfinishedCount,
+} = downloads
+const sessionId = ref('')
+const downloadFrame = `session-download-${useId()}`
+const downloadButton = ref(null)
+const filePanelOpen = ref(false)
+
+const fileTools = computed(() => fileToolState({
+  protocol: props.protocol,
+  status: fileStatus.value,
+  via: fileVia.value,
+  sharedDrive: sharedDrive.value,
+  sftpEnabled: props.sftpEnabled,
+  hasRemoteFs: hasRemoteFs.value,
+  canUpload: canFileUpload.value,
+  canUploadNow: canFileUploadNow.value,
+  canDownload: canFileDownload.value,
+  hasTransfers: transferRows.value.length > 0,
+  capabilitiesStale: capabilitiesStale.value,
+}))
+// 停用說明最多兩句：發生什麼事、要做什麼。英文句子之間要空格
+const reasonText = (keys) => keys.map((key) => t(key)).reduce((all, line) => all + (all.endsWith('.') ? ' ' : '') + line, '')
+
+// 伺服器以政策擋下：立即更新畫面，之後仍由定期查詢更新。
+// 這是目前最新的結果，在這之前送出的查詢晚回來時不採用
+function onDownloadPolicyDenied() {
+  settledFileRead = committedFileRead = ++fileReadSequence
+  capabilitiesStale.value = false
+  fileCapabilities.value = { ...fileCapabilities.value, file_download: false }
+}
+
+function toggleFilePanel() {
+  if (filePanelOpen.value) {
+    closeFilePanel()
+    return
+  }
+  filePanelOpen.value = true
+  void loadCapabilities(connectionEpoch)
+}
+
+watch(canFileDownload, (allowed) => { if (!allowed) downloads.denyQueued() })
+// 政策可能已重新開放而畫面還沒查到，所以仍向伺服器要求；前面還有別的下載時不先排隊等著被拒
+function retryDownload(id) {
+  downloads.retry(id)
+  if (!canFileDownload.value) downloads.denyQueued()
+}
+
+// 遠端畫面的滑鼠處理會取消預設動作，瀏覽器因此不移動焦點。不自己移的話，焦點還停在
+// 工具列按鈕上（關閉面板或對話框後就是這樣），點了畫面打字仍送不到遠端
+function focusDisplay() {
+  displayContainer.value?.focus({ preventScroll: true })
+}
+
+function closeFilePanel() {
+  filePanelOpen.value = false
+  void nextTick(() => downloadButton.value?.focus())
+}
+
+// 沒有 Shared 時兩個按鈕都不能用，面板沒有內容可看
+watch(() => fileTools.value.notice, (notice) => { if (notice) filePanelOpen.value = false })
+
+const FILE_NOTICE_MS = 6000
+const fileNotice = ref('')
+let fileNoticeTimer = null
+
+function startFileSession(tunnel) {
+  sessionId.value = String(tunnel.uuid ?? '')
+  void downloads.start({ id: sessionId.value, frame: downloadFrame })
+  // 只在這次連線第一次取得狀態時提醒
+  const unwatch = watch(fileStatus, (status) => {
+    if (status === 'loading' || status === 'error') return
+    unwatch()
+    if (status !== 'ready' || !fileTools.value.notice) return
+    fileNotice.value = fileTools.value.notice
+    fileNoticeTimer = setTimeout(() => { fileNotice.value = '' }, FILE_NOTICE_MS)
+  })
+}
+
+function endFileSession() {
+  downloads.stop()
+  for (const abort of [...activeUploads]) abort()
+  clearTimeout(fileNoticeTimer)
+  fileNotice.value = ''
+  filePanelOpen.value = false
+  sessionId.value = ''
+  // 常駐的報讀區不留上一次連線的檔名與結果
+  announcement.value = ''
+  announcedStatus = new Map()
+}
+
+watch(unfinishedCount, (count) => emit('downloads-change', count), { flush: 'sync' })
+
+// 讀屏播報：每一列的狀態改變時一次，進度更新不播報。
+// 重試會換新的排隊次序，所以立刻又得到同一個結果時也算一次
+const announcement = ref('')
+const announcementSeq = ref(0)
+let announcedStatus = new Map()
+const announceKey = (row) => `${row.order}:${row.status}`
+watch(transferRows, (rows) => {
+  const changed = rows.filter((row) => announcedStatus.get(row.id) !== announceKey(row))
+  announcedStatus = new Map(rows.map((row) => [row.id, announceKey(row)]))
+  if (changed.length) {
+    announcementSeq.value += 1
+    announcement.value = changed.map((row) => `${displayFileName(row.name)} ${downloadText(row)}`).join('\n')
+  }
+})
+
+function requestDisconnect() {
+  if (!unfinishedCount.value) {
+    disconnect()
+    return
+  }
+  confirmDestructive(
+    t('graphicsFiles.disconnectBody', { n: unfinishedCount.value }),
+    t('graphicsFiles.disconnectTitle'),
+    { confirmButtonText: t('guacClient.disconnect'), cancelButtonText: t('graphicsFiles.stay') }
+  )
+    .then(disconnect)
+    .catch(() => { /* 繼續使用：連線與下載都不變 */ })
 }
 
 // 資產顯示名（無名稱時回退到「資產 {id}」）；連線鈕與資訊列共用
@@ -484,10 +704,6 @@ const GUAC_STATUS_CODES = {
   523: 'RULE_SESSION_MAX_DURATION',
 }
 
-// guacamole status CLIENT_FORBIDDEN（0x0303）：後端 tunnel 拒絕檔案串流時回送的
-// ack 狀態碼（proxy/file_tap.go 的 guacAckClientForbidden）。兩處必須同值
-const GUAC_STREAM_FORBIDDEN = 771
-
 // guacErrorMessage 三層降級：碼查譯 → 後端 args[0] 的 zh fallback → 通用語
 function guacErrorMessage(error) {
   return resolveApiError(
@@ -617,6 +833,7 @@ async function doConnect(containerWidth, containerHeight) {
         emit('status-change', 'connected')
         ElMessage.success(t('guacClient.connectedMsg'))
         setupInput()
+        startFileSession(tunnel)
 
         // 本機 → 遠端剪貼簿：視窗回焦時同步
         window.addEventListener('focus', syncClipboardOnFocus)
@@ -633,6 +850,7 @@ async function doConnect(containerWidth, containerHeight) {
         debugLastMessage.value = t('guacClient.debugConnecting')
       } else if (state === Guacamole.Client.State.DISCONNECTED) {
         stopPolicyObservation()
+        endFileSession()
         connected.value = false
         connecting.value = false
         emit('status-change', 'closed')
@@ -645,6 +863,7 @@ async function doConnect(containerWidth, containerHeight) {
     guacClient.onerror = function(error) {
       if (epoch !== connectionEpoch) return
       stopPolicyObservation()
+      endFileSession()
       console.error('[GuacamoleClient v6.1] Client error:', error)
       const message = guacErrorMessage(error)
       debugLastMessage.value = t('guacClient.debugError', { message })
@@ -706,12 +925,17 @@ async function copyRemoteToLocal() {
   }
 }
 
-// 上傳本機檔案到遠端（RDP 走 guacd "file" 串流→重導磁碟）
+// 上傳本機檔案到遠端：RDP 以 file 串流寫到 Shared，VNC 經 SFTP 側車
 function triggerFilePicker() {
   // Refresh only file presentation; clipboard observation has its own schedule.
   void loadCapabilities(connectionEpoch)
   fileInputRef.value?.click()
 }
+
+// 送出後這麼久沒有等到確認，就當作上傳失敗。只看單次等待，不限制整個檔案的時間
+const UPLOAD_ACK_TIMEOUT_MS = 60000
+// 進行中的上傳；連線結束時逐一收尾並提示
+const activeUploads = new Set()
 
 function uploadFileToRemote(event) {
   const file = event.target.files?.[0]
@@ -721,19 +945,85 @@ function uploadFileToRemote(event) {
     ElMessage.warning(t('guacClient.notConnectedUpload'))
     return
   }
-  if (!remoteFs) {
+  const isRdp = props.protocol === 'rdp'
+  if (!isRdp && !remoteFs) {
     ElMessage.warning(t('guacClient.remoteDiskNotMounted'))
     return
   }
   try {
-    // 走重導磁碟物件的 output stream（寫到磁碟根目錄），非 client.createFileStream
-    const stream = remoteFs.createOutputStream(file.type || 'application/octet-stream', '/' + file.name)
-    const writer = new Guacamole.BlobWriter(stream)
+    // RDP 不等閘道宣告磁碟：閘道有時不宣告，而 Shared 本身正常。檔案都寫到根目錄
+    const mimetype = file.type || 'application/octet-stream'
+    const stream = isRdp
+      ? guacClient.createFileStream(mimetype, file.name)
+      : remoteFs.createOutputStream(mimetype, '/' + file.name)
+    // 程式庫每收到一個成功的確認就讀下一塊；上一塊還在讀時又收到，讀檔會丟出例外，整條連線
+    // 跟著關閉。所以收到「串流開始」的確認才交給程式庫，之後每送出一塊只轉交一個確認
+    let settled = false
+    let started = false
+    let awaitingAck = false
+    let ackTimer = null
+    const gate = {
+      onack: null,
+      sendBlob(data) {
+        if (settled) return
+        awaitingAck = true
+        expectAck()
+        stream.sendBlob(data)
+      },
+      sendEnd: () => stream.sendEnd()
+    }
+    const writer = new Guacamole.BlobWriter(gate)
+    const progress = ElMessage.info(t('guacClient.uploading', { name: file.name }))
+    const settle = () => {
+      settled = true
+      clearTimeout(ackTimer)
+      activeUploads.delete(abort)
+    }
+    // 失敗時不送結束指令：檔案沒有寫完，送了會被當成已完整送達。同一次上傳可能收到不只一個
+    // 錯誤確認，只提示一次
+    const fail = (message, options) => {
+      settle()
+      progress.close()
+      if (options) ElMessage({ type: 'error', message, ...options })
+      else ElMessage.error(message)
+    }
+    const failedMessage = () => t('guacClient.uploadFailed', { name: file.name })
+    // 連線在上傳途中結束，不會再有確認
+    const abort = () => fail(t('guacClient.uploadErrorGeneric', { message: t('guacClient.statusDisconnected') }))
+    const expectAck = () => {
+      clearTimeout(ackTimer)
+      ackTimer = setTimeout(() => fail(failedMessage()), UPLOAD_ACK_TIMEOUT_MS)
+    }
+    activeUploads.add(abort)
+    expectAck()
+    stream.onack = (status) => {
+      if (settled) return
+      if (status.isError()) {
+        // 被平台擋下時，確認訊息的文字是原因碼（政策、空間、目錄）。閘道自己寫檔失敗
+        // 也會用同一個狀態碼，不帶原因碼，一律說「上傳失敗」
+        const denial = uploadDenialOf(status)
+        const message = denial ? t(denial.key, { name: file.name }) : failedMessage()
+        if (!denial?.persistent) return fail(message)
+        // 停留到使用者關閉，所以放在工具列下方，不蓋住按鈕
+        const offset = (displayContainer.value?.getBoundingClientRect().top || 0) + 12
+        return fail(message, { duration: 0, showClose: true, offset, customClass: 'upload-denied-message' })
+      }
+      if (!started) {
+        started = true
+        clearTimeout(ackTimer)
+        writer.sendBlob(file)
+      } else if (awaitingAck) {
+        awaitingAck = false
+        clearTimeout(ackTimer)
+        gate.onack(status)
+      }
+    }
     // BlobWriter.onprogress 簽名為 (blob, offset)，非 (length)——用 offset 算百分比
     writer.onprogress = (_blob, offset) => {
       if (file.size > 0) debugLastMessage.value = t('guacClient.debugUploading', { name: file.name, pct: Math.round((offset / file.size) * 100) })
     }
     writer.oncomplete = () => {
+      settle()
       // 關鍵：BlobWriter.sendBlob 不會結束串流——必須手動 sendEnd 關閉 Windows 端
       // 檔案 handle，否則真 Windows 卡在未關閉的重導磁碟 handle 上、整個畫面凍結。
       stream.sendEnd()
@@ -743,19 +1033,12 @@ function uploadFileToRemote(event) {
         duration: 7000
       })
     }
-    // 串流被政策拒絕的可辨識回應（data-transfer-control 5.3）：後端 tunnel 於
-    // 攔下 put 時回送 ack 帶 CLIENT_FORBIDDEN(771)，guacamole-common-js 據此
-    // 觸發 onerror。不查碼就只會說「上傳失敗」，使用者無從得知是政策擋的
-    writer.onerror = (_blob, _offset, status) => {
+    // 只在讀取本機檔案失敗時觸發
+    writer.onerror = () => {
+      if (settled) return
       stream.sendEnd()
-      if (Number(status?.code) === GUAC_STREAM_FORBIDDEN) {
-        ElMessage.error(t('transferCapability.streamDenied'))
-        return
-      }
-      ElMessage.error(t('guacClient.uploadFailed', { name: file.name }))
+      fail(failedMessage())
     }
-    writer.sendBlob(file)
-    ElMessage.info(t('guacClient.uploading', { name: file.name }))
   } catch (err) {
     ElMessage.error(t('guacClient.uploadErrorGeneric', { message: err?.message || t('common.unknownError') }))
   }
@@ -814,9 +1097,7 @@ async function pasteToRemote(silent = false) {
 function setupInput() {
   console.log('[GuacamoleClient v6.1] Setting up input handlers')
 
-  // 獲取 Guacamole 的 Mouse 和 Keyboard
   mouse = new Guacamole.Mouse(guacClient.getDisplay().getElement())
-  keyboard = new Guacamole.Keyboard(document)
 
   // 連線鼠標事件：座標除以縮放比例，對應回遠端原始解析度
   mouse.onmousedown =
@@ -830,24 +1111,18 @@ function setupInput() {
     guacClient.sendMouseState(mouseState)
   }
 
-  // 連線鍵盤事件
-  const noticeKeys = new Set()
-  keyboard.onkeydown = function(keysym) {
-    // Keep the notice's native keyboard control local to the browser.
-    if (noticeKeys.has(keysym) || document.activeElement?.closest('.policy-notice')) {
-      noticeKeys.add(keysym)
-      return true
-    }
-    guacClient.sendKeyEvent(1, keysym)
-  }
-
-  keyboard.onkeyup = function(keysym) {
-    if (noticeKeys.delete(keysym) || document.activeElement?.closest('.policy-notice')) return
-    guacClient.sendKeyEvent(0, keysym)
-  }
+  // 鍵盤：面板、對話框與說明列上的按鍵留在頁面，不送往遠端
+  remoteKeyboard?.dispose()
+  remoteKeyboard = createRemoteKeyboard(Guacamole.Keyboard, {
+    isActive: () => props.active && connected.value,
+    sendKey: (pressed, keysym) => guacClient?.sendKeyEvent(pressed, keysym),
+  })
 
   console.log('[GuacamoleClient v6.1] Input handlers set up')
 }
+
+// 切到別的頁籤：放開還按著的鍵，否則遠端會一直當它按著
+watch(() => props.active, (active) => { if (!active) remoteKeyboard?.release() })
 
 function disconnect() {
   console.log('[GuacamoleClient v6.1] Disconnecting...')
@@ -858,6 +1133,7 @@ function cleanup() {
   console.log('[GuacamoleClient v6.1] Cleaning up...')
   const wasActive = connected.value || connecting.value
   stopPolicyObservation()
+  endFileSession()
   pendingConnect.value = false
 
   // 解除剪貼簿同步監聽
@@ -865,11 +1141,8 @@ function cleanup() {
   pendingRemoteClipboard = null
 
   // 清理鍵盤
-  if (keyboard) {
-    keyboard.onkeydown = null
-    keyboard.onkeyup = null
-    keyboard = null
-  }
+  remoteKeyboard?.dispose()
+  remoteKeyboard = null
 
   // 清理滑鼠
   if (mouse) {
@@ -924,6 +1197,11 @@ defineExpose({
 })
 </script>
 
+<style>
+.upload-denied-message { box-sizing: border-box; max-width: 620px; }
+.upload-denied-message .el-message__content { line-height: 1.6; }
+</style>
+
 <style scoped>
 .guacamole-client {
   display: flex;
@@ -939,9 +1217,11 @@ defineExpose({
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   border-bottom: 1px solid #4d4d4d;
 }
+/* 間距一律由 gap 決定：檔案按鈕外面多一層，吃不到按鈕相鄰時的左邊距 */
+.client-toolbar .el-button + .el-button { margin-left: 0; }
 
 .info-text {
   color: #999;
@@ -992,11 +1272,48 @@ defineExpose({
 .policy-notice-dismiss:hover { color: var(--ot-text-primary); }
 .policy-notice-dismiss:focus-visible { outline: 2px solid var(--ot-primary); outline-offset: 2px; }
 
+.display-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.file-notice {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 6;
+  display: flex;
+  gap: 9px;
+  max-width: 360px;
+  padding: 9px 14px;
+  border: 1px solid var(--ot-primary);
+  border-radius: 8px;
+  background: var(--ot-bg-elevated);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: var(--ot-text-primary);
+  font-size: 13px;
+  line-height: 1.55;
+  pointer-events: none;
+}
+.file-notice svg { flex-shrink: 0; margin-top: 2px; color: var(--ot-warning); }
+
+.download-frame { display: none; }
+.download-announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* overflow: hidden——遠端游標圖像移到邊緣時會溢出畫面元素；若容器可捲動，
    溢出會長出捲軸、縮小可用寬高、觸發 resize 與重新縮放，形成反覆縮放的迴圈。
    縮放已保證畫面不大於容器，這裡不需要捲動 */
 .display-container {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: transparent; /* 修復：讓 Guacamole Canvas 正確顯示 */

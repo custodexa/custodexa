@@ -1,0 +1,28 @@
+# 可用 sudo 的 SSH 靶機（dev only，BusyBox 系）：供專用帳號在主機上建立、重新佈署與移除的測試。
+# sh 為 BusyBox ash；建帳號只有 BusyBox 的 adduser；sudo 以 @includedir 引入規則目錄。
+# 四種登入帳號：root、免密碼 sudo、需要密碼 sudo、不能 sudo。帳密只用於開發環境，記在 docs/dev/testing.md。
+# 還原：target-restore（回到建置時的基準並逐列比對）；狀態：target-state。
+FROM alpine:3.20
+
+RUN apk add --no-cache openssh sudo && \
+    ssh-keygen -A && \
+    echo 'root:rootpass123' | chpasswd && \
+    sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
+    (grep -Eq '^[@#]includedir /etc/sudoers\.d' /etc/sudoers || echo '@includedir /etc/sudoers.d' >> /etc/sudoers) && \
+    adduser -D -s /bin/sh prov-nopass && echo 'prov-nopass:nopass123' | chpasswd && \
+    adduser -D -s /bin/sh prov-pass && echo 'prov-pass:sudopass123' | chpasswd && \
+    adduser -D -s /bin/sh prov-nosudo && echo 'prov-nosudo:nosudo123' | chpasswd && \
+    printf '%s\n' \
+      'prov-nopass ALL=(ALL) NOPASSWD: ALL' \
+      'prov-pass ALL=(ALL) ALL' \
+      > /etc/sudoers.d/50-provision-logins && \
+    chmod 0440 /etc/sudoers.d/50-provision-logins && \
+    visudo -c
+
+COPY docker/ssh-sudo-target/target-state docker/ssh-sudo-target/target-restore docker/ssh-sudo-target/target-snapshot /usr/local/sbin/
+RUN target-snapshot
+
+EXPOSE 22
+
+CMD ["/usr/sbin/sshd", "-D", "-e"]

@@ -25,10 +25,12 @@ import (
 	"github.com/custodexa/backend/internal/branding"
 	"github.com/custodexa/backend/internal/database"
 	"github.com/custodexa/backend/internal/middleware"
+	"github.com/custodexa/backend/internal/modules/asset"
 	"github.com/custodexa/backend/internal/observability"
 	"github.com/custodexa/backend/internal/prochardening"
 	"github.com/custodexa/backend/internal/proxy"
 	"github.com/custodexa/backend/internal/seal"
+	"github.com/custodexa/backend/internal/shareddrive"
 	"github.com/custodexa/backend/internal/sshproxy"
 )
 
@@ -77,6 +79,10 @@ var oidcIssuerDeclarationDigest = identity.DedicatedIssuerDeclarationDigest(nil)
 func main() {
 	if err := prochardening.Harden(); err != nil {
 		log.Fatalf("process hardening failed: %v", err)
+	}
+	// 共用磁碟的檔案動作由本執行檔的子程序進行：讀取任何設定之前就分流，不啟動服務。
+	if code, handled := shareddrive.RunHelper(os.Args[1:]); handled {
+		os.Exit(code)
 	}
 	// 一次性子命令（管理腳本的還原與備份摘要用，restore_oneshot.go）：只連資料庫，不啟動服務。
 	if code, handled := runOneShot(os.Args[1:]); handled {
@@ -247,7 +253,8 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), listenerShutdownTimeout)
 	defer cancel()
 
-	listenerSteps := []shutdownStep{}
+	// 先中止進行中的下載：還在傳的檔案會讓下面等待請求結束的步驟用完期限
+	listenerSteps := []shutdownStep{shutdownStep{"進行中的下載", interruptDownloads(machine)}}
 	if sealSrv != nil {
 		listenerSteps = append(listenerSteps, shutdownStep{"解封端點獨立監聽", sealSrv.Shutdown})
 	}
@@ -590,6 +597,11 @@ type routeDeps struct {
 	rotationReport *api.RotationReportHandler
 	accessRequest  *api.AccessRequestHandler
 	sftp           *api.SFTPHandler
+	sessionFiles   *api.SessionFilesHandler
+
+	// executorHostJobs 專用帳號主機動作的工作服務，段 2 由此啟動工作者；executorHostJob 是它的路由
+	executorHostJobs *asset.ExecutorHostJobService
+	executorHostJob  *api.ExecutorHostJobHandler
 
 	// 連線層 handlers（WebSocket 與 token 簽發）
 	conn *proxy.ConnectionHandler
@@ -702,6 +714,8 @@ func registerRoutes(r *gin.Engine, d routeDeps) {
 		d.assetAccount.RegisterRoutes(v1, d.authService, d.authorizationService)
 		// 堡壘機專用帳號：同帳號群組的可視守門，範圍判定在服務層
 		d.assetExecutor.RegisterRoutes(v1, d.authService, d.authorizationService)
+		// 專用帳號主機動作的工作：可見的工作與範圍在服務層判定
+		d.executorHostJob.RegisterRoutes(v1, d.authService)
 		d.session.RegisterRoutes(v1, d.authService)
 		d.myConnection.RegisterRoutes(v1, d.authService)
 		d.sessionCommand.RegisterRoutes(v1, d.authService)
@@ -800,6 +814,8 @@ func registerRoutes(r *gin.Engine, d routeDeps) {
 
 		// SSH 資產檔案管理：資產收口 + 全操作審計
 		d.sftp.RegisterRoutes(v1, d.authService)
+		// 圖形連線的檔案清單與下載：限連線的建立者。換取內容的一支以票證與 cookie 認證，不掛登入中介層
+		d.sessionFiles.RegisterRoutes(v1, d.authService)
 		v1.POST("/mcp", middleware.AuthMiddleware(d.authService), middleware.EnforceRegistry(), d.mcp.Handle)
 	}
 }

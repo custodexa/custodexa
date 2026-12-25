@@ -635,6 +635,7 @@ func TestPreviewEndpointsAuditedAsRead(t *testing.T) {
 	}
 	r.POST("/api/v1/role-assignment-previews", respond)
 	r.POST("/api/v1/assets/import/preview", respond)
+	r.POST("/api/v1/executor-host-jobs/precheck", respond)
 	r.POST("/api/v1/oidc-providers/discovery-preview", respond)
 	r.POST("/api/v1/assets", respond)
 
@@ -649,6 +650,7 @@ func TestPreviewEndpointsAuditedAsRead(t *testing.T) {
 		{"/api/v1/role-assignment-previews", true, 400, model.ActionRead, model.ResourceRole},
 		{"/api/v1/assets/import/preview", false, 200, model.ActionRead, model.ResourceAsset},
 		{"/api/v1/assets/import/preview", true, 400, model.ActionRead, model.ResourceAsset},
+		{"/api/v1/executor-host-jobs/precheck", false, 200, model.ActionRead, model.ResourceExecutorHostJob},
 		{"/api/v1/oidc-providers/discovery-preview", false, 200, model.ActionRead, model.ResourceOIDCProvider},
 		{"/api/v1/oidc-providers/discovery-preview", true, 400, model.ActionRead, model.ResourceOIDCProvider},
 		{"/api/v1/assets", false, 200, model.ActionCreate, model.ResourceAsset},

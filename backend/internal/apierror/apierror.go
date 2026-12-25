@@ -64,6 +64,9 @@ type ParamSpec struct {
 	Kind     ParamKind
 	EnumNS   string            // frontend enum namespace (informational; e.g. "resource", "role")
 	ZhLabels map[string]string // enum value -> zh label for the wire fallback; nil means use the raw value
+	// WireOnly declares a param that clients read from params but the message
+	// text deliberately does not show. It must not appear in the template.
+	WireOnly bool
 }
 
 // Descriptor is the registry entry for a code. ZhFallback is a template with
@@ -94,7 +97,7 @@ func register(code ErrCode, d Descriptor) ErrCode {
 	// so no arbitrary string can ever be interpolated; every param key must be
 	// non-empty; and the template placeholders must exactly match the ParamSpec
 	// keys (no orphan {placeholder}, no unused spec).
-	specKeys := map[string]bool{}
+	specKeys, wireOnly := map[string]bool{}, map[string]bool{}
 	for _, p := range d.Params {
 		if p.Key == "" {
 			panic("apierror: empty param key for code " + s)
@@ -113,7 +116,7 @@ func register(code ErrCode, d Descriptor) ErrCode {
 		if p.Kind == ParamOpaque && (len(p.ZhLabels) > 0 || p.EnumNS != "") {
 			panic("apierror: opaque param " + p.Key + " for code " + s + " must not declare ZhLabels/EnumNS")
 		}
-		specKeys[p.Key] = true
+		specKeys[p.Key], wireOnly[p.Key] = true, p.WireOnly
 	}
 	placeholders := map[string]bool{}
 	for _, m := range placeholderRe.FindAllStringSubmatch(d.ZhFallback, -1) {
@@ -125,7 +128,10 @@ func register(code ErrCode, d Descriptor) ErrCode {
 		}
 	}
 	for k := range specKeys {
-		if !placeholders[k] {
+		if wireOnly[k] && placeholders[k] {
+			panic("apierror: code " + s + " wire-only param " + k + " must not appear in template")
+		}
+		if !placeholders[k] && !wireOnly[k] {
 			panic("apierror: code " + s + " ParamSpec " + k + " has no {" + k + "} placeholder in template")
 		}
 	}

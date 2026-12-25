@@ -18,7 +18,7 @@ import (
 )
 
 // 以 API token 掛載既有憑證的系統告警：四個產生點（建立資產、匯入、建立資產帳號、掛載與更換憑證）
-// 接真實的告警落地面與持久投遞佇列。一則＝一筆告警列、一筆明細、每個啟用通道一筆投遞；
+// 接真實的告警落地面與持久投遞佇列。一則＝一筆告警列、一筆明細、每個符合門檻的啟用通道一筆投遞；
 // 登入工作階段、匯入預覽、匯入無引用、更換成同一筆、內嵌秘密新建都不產生；
 // 部分列已寫入後失敗與告警落地失敗時，業務、告警明細與投遞全數回滾。
 
@@ -41,7 +41,7 @@ func setupAttachFixture(t *testing.T) *attachFixture {
 	f.creds.WithSystemAlertSink(sink)
 	require.NoError(t, f.db.Create(&model.NotificationChannel{
 		Name: "安全群組", Type: "webhook", URL: "https://example.invalid/hook",
-		Enabled: true, Language: "zh-TW", MinSeverity: "high",
+		Enabled: true, Language: "zh-TW", MinSeverity: "medium",
 	}).Error)
 	return &attachFixture{rotationFixture: f, sink: sink}
 }
@@ -101,7 +101,7 @@ func (f *attachFixture) requireOneAttachAlert(t *testing.T) attachAlertRow {
 	assert.EqualValues(t, 1, tableRows(t, f.db, "command_alerts"))
 	var outbox int64
 	require.NoError(t, f.db.Model(&model.NotificationDelivery{}).Where("alert_id = ?", rows[0].detail.AlertID).Count(&outbox).Error)
-	assert.EqualValues(t, 1, outbox, "每個啟用通道一筆投遞")
+	assert.EqualValues(t, 1, outbox, "每個符合門檻的啟用通道一筆投遞")
 	assert.Equal(t, model.AlertKindSystemSecurity, rows[0].alert.Kind)
 	assert.Equal(t, uint(1), rows[0].alert.UserID)
 	assert.Equal(t, "admin", rows[0].params["actor"])

@@ -84,6 +84,14 @@
           </el-button>
         </p>
         <p
+          v-for="note in hostNotes"
+          :key="note"
+          class="lc-second"
+          data-test="login-check-host-note"
+        >
+          {{ note }}
+        </p>
+        <p
           v-if="view.rawCode"
           class="lc-second lc-code"
           data-test="login-check-raw-code"
@@ -249,6 +257,10 @@ function shortTime(iso) {
 }
 
 function untestedBody() {
+  // 金鑰型而平台沒有保存公鑰：不能由平台部署，只能到主機上準備
+  if (props.executor?.deployment?.status === 'none' && props.executor.secret_type === 'ssh_key' && !props.executor.has_public_key) {
+    return t('executorHost.deployment.untestedBody')
+  }
   if (props.executor?.source === 'generate' && props.executor?.secret_type === 'ssh_key') {
     return t('assetExecutor.loginCheck.unconfirmed.key')
   }
@@ -305,6 +317,19 @@ const view = computed(() => {
     default:
       return { state: 'untested', tone: 'warning', icon: TriangleAlert, head: t(`${L}.unconfirmed.head`), body: untestedBody() }
   }
+})
+
+// 平台部署過的主機登不進去時：限定了來源位址要多看清單，並寫明對改密與盤點的影響。
+// 結果不確定（逾時）與正在改密時不下這個結論
+const NO_IMPACT = ['RULE_EXECUTOR_CHECK_TIMEOUT', 'RULE_EXECUTOR_CHECK_ROTATION_PENDING']
+const hostNotes = computed(() => {
+  const deployment = props.executor?.deployment
+  const code = check.value?.code
+  if (state.value !== 'failed' || deployment?.status !== 'deployed') return []
+  const notes = []
+  if (code === 'RULE_EXECUTOR_CHECK_LOGIN_FAILED' && deployment.source_state === 'restricted') notes.push(t('executorHost.single.checkSource'))
+  if (!NO_IMPACT.includes(code)) notes.push(t('executorHost.single.checkImpact'))
+  return notes
 })
 
 // 失敗說明：第一句跟在粗體首句後，其餘（下一步、設定方式連結）另起一行，與畫面稿一致

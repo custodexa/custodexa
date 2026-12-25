@@ -9,6 +9,7 @@ import (
 	"github.com/custodexa/backend/internal/notifycat"
 	"github.com/custodexa/backend/internal/sshmaterial"
 	"log"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -1158,7 +1159,8 @@ func dialSSHPrivateKey(ctx context.Context, addr, user string, privatePEM []byte
 	return sshmaterial.Dial(ctx, addr, &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: hostKey, Timeout: changeSecretDialTimeout})
 }
 
-func dialSSHCredentials(ctx context.Context, addr, user string, password *sshmaterial.Password, privateKey *material.Secret, hostKey ssh.HostKeyCallback) (*ssh.Client, error) {
+// wrap 在交握之前包住底層連線，不需要時省略。
+func dialSSHCredentials(ctx context.Context, addr, user string, password *sshmaterial.Password, privateKey *material.Secret, hostKey ssh.HostKeyCallback, wrap ...func(net.Conn) net.Conn) (*ssh.Client, error) {
 	defer password.Destroy()
 	defer privateKey.Destroy()
 	var methods []ssh.AuthMethod
@@ -1174,7 +1176,7 @@ func dialSSHCredentials(ctx context.Context, addr, user string, password *sshmat
 	if len(methods) == 0 {
 		return nil, fmt.Errorf("帳號無可用憑證")
 	}
-	return sshmaterial.Dial(ctx, addr, &ssh.ClientConfig{User: user, Auth: methods, HostKeyCallback: hostKey, Timeout: changeSecretDialTimeout})
+	return sshmaterial.Dial(ctx, addr, &ssh.ClientConfig{User: user, Auth: methods, HostKeyCallback: hostKey, Timeout: changeSecretDialTimeout}, wrap...)
 }
 
 // runChpasswd 執行改密：root 直接 chpasswd；非 root 以 sudo -S 餵舊密提權。
@@ -1393,9 +1395,15 @@ func applySSHKeyOnTargetChecked(ctx context.Context, exec rotationExecutor, rt r
 	}
 
 	// 加新：預設策略下既有金鑰（含使用者自放的）全部保留
-	next := AppendKeyLine(current.Original, newLine)
+	// 新行沿用舊公鑰那一行的選項（來源位址等限制）
+	lines := inheritKeyOptions(current.Original, newLine, previousLine)
+	// 新舊是同一把（操作者指定的新私鑰就是現用的）：沒有舊行要刪，刪了就登不進去
+	if keyMaterial(previousLine) == keyMaterial(newLine) {
+		previousLine = ""
+	}
+	next := addKeyLines(current.Original, lines)
 	if keyStrategy == model.KeyStrategyExclusive {
-		next = newLine + "\n"
+		next = strings.Join(lines, "\n") + "\n"
 	}
 	// 首次寫入之前再重驗：登入與讀檔期間的撤權在此生效，遠端未被改動
 	if recheck != nil {
@@ -1432,12 +1440,8 @@ func applySSHKeyOnTargetChecked(ctx context.Context, exec rotationExecutor, rt r
 			return &remoteStateUnknownError{reason: model.ChangeSecretReasonHostIdentityChanged, cause: err}
 		}
 		// 還原：在**同一條已認證的 SFTP 連線**上回寫（不重新撥號，故與舊憑證是否
-		// 仍有效無關）；移除剛加入的那一行，exclusive 則回填原始內容
-		restore := RemoveKeyLine(next, newLine)
-		if keyStrategy == model.KeyStrategyExclusive {
-			restore = current.Original
-		}
-		if rErr := WriteAuthorizedKeys(sc, restore); rErr != nil {
+		// 仍有效無關），內容為動作前讀到的原文
+		if rErr := WriteAuthorizedKeys(sc, current.Original); rErr != nil {
 			logRemoteCause(tgt, "新鑰驗證失敗後還原 authorized_keys 失敗", rErr)
 			return &remoteStateUnknownError{
 				reason: model.ChangeSecretReasonKeyVerifyFailedRestoreFailed, cause: rErr,
@@ -1453,6 +1457,7 @@ func applySSHKeyOnTargetChecked(ctx context.Context, exec rotationExecutor, rt r
 		}
 	}
 	// 刪舊：只刪本系統先前推送的那一行，使用者自放的鑰一律不動
+	settled := next
 	if previousLine != "" && keyStrategy != model.KeyStrategyExclusive {
 		pruned := RemoveKeyLine(next, previousLine)
 		if pruned != next {
@@ -1460,8 +1465,13 @@ func applySSHKeyOnTargetChecked(ctx context.Context, exec rotationExecutor, rt r
 				// 新鑰已驗證可用，舊鑰沒刪掉不影響可用性；記錄但仍提交
 				log.Printf("[ChangeSecret] 舊公鑰移除失敗 asset=%d account=%d: %v",
 					tgt.assetID, tgt.accountID, err)
+			} else {
+				settled = pruned
 			}
 		}
+	}
+	if rt.onKeysSettled != nil {
+		rt.onKeysSettled(settled)
 	}
 	return nil
 }

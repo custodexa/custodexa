@@ -162,12 +162,13 @@ describe('系統告警明細抽屜', () => {
     expect(q('[data-test="sa-client-ip"]')).toBeNull()
   })
 
-  it('提示框說明會送到每一個啟用中的通知通道', async () => {
+  it('提示框說明一律會產生並記錄，不說會送到每一個通道', async () => {
     getDetailMock.mockResolvedValue(channelDetail)
     mountDrawer()
     await flushPromises()
     const notice = t('systemAlerts.detail.notice')
-    expect(notice).toContain('每一個啟用中的通知通道')
+    expect(notice).toContain('一律會產生並記錄在這裡')
+    expect(notice).not.toContain('每一個啟用中的通知通道')
     expect(notice).not.toContain('通知安全人員')
     expect(document.body.textContent).toContain(notice)
   })

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import DailyReviewAlertsSection from '../DailyReviewAlertsSection.vue'
+import { reviewAlert } from '@/api/alerts'
 
 // 單日抽屜的告警區：分組、列上的觸發者與對象、全選、整組、黏住的批次列。替身端點，不打任何真實服務
 enableAutoUnmount(afterEach)
@@ -177,5 +178,71 @@ describe('分組、全選、整組、黏住的批次列', () => {
     for (const g of w.findAll('[data-test="dr-alert-group-toggle"]')) await g.trigger('click')
     expect(w.find('[data-test="dr-alert-select"]').exists()).toBe(false)
     expect(w.find('[data-test="dr-alert-single"]').exists()).toBe(false)
+  })
+})
+
+// 送出後按「取消」，或再開另一筆：先前那次送出的回應不能影響後來開的對話框
+describe('單筆處置送出途中取消或換到別筆', () => {
+  // 取消之後：沒開別的、開另一筆、再開同一筆（以列的次序表示）
+  const AFTER = [['沒開別的', null], ['開另一筆', 1], ['再開同一筆', 0]]
+  // 對話框的內容移到 body，從 document 找
+  const body = (name) => document.body.querySelector(`[data-test="dr-alert-single-${name}"]`)
+  const dialog = (w) => w.findAllComponents({ name: 'ElDialog' }).find((d) => d.vm.$attrs['data-test'] === 'dr-alert-single-dialog')
+  const openRow = async (w, id) => {
+    await w.find(`[data-test="dr-alert-${id}"] [data-test="dr-alert-single"]`).trigger('click')
+    await flushPromises()
+  }
+  const start = async (index) => {
+    let reply
+    reviewAlert.mockReset().mockImplementationOnce(() => new Promise((resolve, reject) => { reply = { resolve, reject } }))
+    const rows = [cmd(), cmd({ command: 'rm -rf /data/old' })]
+    const w = mountSection(rows)
+    await expand(w.find('[data-test="dr-alert-group"]'))
+    await openRow(w, rows[0].id)
+    w.vm.singleForm.note = '第一筆的說明'
+    body('submit').click()
+    await flushPromises()
+    expect(reviewAlert).toHaveBeenCalledTimes(1)
+    dialog(w).vm.$emit('update:modelValue', false)
+    await flushPromises()
+    if (index !== null) {
+      await openRow(w, rows[index].id)
+      w.vm.singleForm.note = '後來輸入的說明'
+      await flushPromises()
+    }
+    return { w, rows, reply }
+  }
+  const expectUntouched = (w, rows, index) => {
+    expect(reviewAlert.mock.calls).toEqual([[rows[0].id, { disposition: 'benign', note: '第一筆的說明' }]])
+    expect(w.emitted('reviewed')).toHaveLength(1)
+    expect(dialog(w).props('modelValue')).toBe(index !== null)
+    if (index === null) return
+    expect(body('fields').textContent).toContain(rows[index].command)
+    expect(w.vm.singleForm.note).toBe('後來輸入的說明')
+  }
+
+  it.each(AFTER)('%s：成功時重取，不動對話框', async (_, index) => {
+    const { w, rows, reply } = await start(index)
+    reply.resolve({})
+    await flushPromises()
+    expectUntouched(w, rows, index)
+  })
+
+  it.each(AFTER)('%s：失敗時重取，不動對話框', async (_, index) => {
+    const { w, rows, reply } = await start(index)
+    reply.reject(new Error('network'))
+    await flushPromises()
+    expectUntouched(w, rows, index)
+  })
+
+  it('沒有離開：成功後關閉', async () => {
+    reviewAlert.mockReset().mockResolvedValue({})
+    const row = cmd()
+    const w = mountSection([row])
+    await expand(w.find('[data-test="dr-alert-group"]'))
+    await openRow(w, row.id)
+    body('submit').click()
+    await flushPromises()
+    expect(dialog(w).props('modelValue')).toBe(false)
   })
 })

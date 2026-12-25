@@ -116,6 +116,9 @@ type Config struct {
 	// 連線參數與憑證的執行期承載是 `offsite_profiles` 專用表，
 	// `OFFSITE_*` 的其餘鍵只在初次 seed 讀一次（internal/offsite/seed_migration.go）
 	Offsite OffsiteConfig
+
+	// SharedDrive RDP 共用磁碟的目錄與空間門檻
+	SharedDrive SharedDriveConfig
 }
 
 // InstanceGuardConfig 單實例守衛的啟動期確認值。
@@ -383,6 +386,8 @@ func Load() *Config {
 			Ack: getEnv("INSTANCE_GUARD_ACK", ""),
 		},
 		Offsite: LoadOffsite(),
+
+		SharedDrive: LoadSharedDrive(),
 	}
 }
 

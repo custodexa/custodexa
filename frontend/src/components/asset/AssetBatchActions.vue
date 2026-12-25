@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="selected.length || failure"
+    v-if="count || failure"
     class="batch-actions"
   >
     <!-- 整批沒有執行：沿用整批拒絕的呈現（說明句＋重新整理），不列出任何資產名稱 -->
@@ -31,19 +31,19 @@
     </el-alert>
 
     <div
-      v-if="selected.length"
+      v-if="count"
       class="batch-bar"
       data-test="batch-bar"
     >
       <span
         class="batch-count"
         data-test="batch-count"
-      >{{ $t('assets.batchOps.selectedCount', { n: selected.length }) }}</span>
+      >{{ $t('assets.batchOps.selectedCount', { n: count }) }}</span>
       <el-button
         v-preview-write
         size="small"
         data-test="batch-move"
-        :disabled="!canEdit"
+        :disabled="!canEdit || !!allCount"
         @click="openMove"
       >
         {{ $t('assets.batchOps.move') }}
@@ -52,10 +52,19 @@
         v-preview-write
         size="small"
         data-test="batch-tags"
-        :disabled="!canEdit"
+        :disabled="!canEdit || !!allCount"
         @click="openTags"
       >
         {{ $t('assets.batchOps.addTags') }}
+      </el-button>
+      <el-button
+        v-if="canManageExecutor"
+        v-preview-write
+        size="small"
+        data-test="batch-host-account"
+        @click="emit('host-account')"
+      >
+        {{ $t('executorHost.batch.button') }}
       </el-button>
       <el-button
         v-preview-write
@@ -63,7 +72,7 @@
         type="danger"
         plain
         data-test="batch-delete"
-        :disabled="!canDelete"
+        :disabled="!canDelete || !!allCount"
         @click="onDelete"
       >
         {{ $t('assets.batchOps.delete') }}
@@ -215,6 +224,9 @@ const props = defineProps({
   selected: { type: Array, default: () => [] },
   canEdit: { type: Boolean, default: false },
   canDelete: { type: Boolean, default: false },
+  canManageExecutor: { type: Boolean, default: false },
+  // 跨頁選了篩選結果全部時的台數；此時只有專用帳號的批次可用，其他動作只作用於本頁
+  allCount: { type: Number, default: 0 },
   // 範圍化檢視者：顯示範圍外保留說明與標籤候選範圍提示
   scopedViewer: { type: Boolean, default: false },
   // 標籤候選（已是伺服器投影後的字典）
@@ -225,9 +237,11 @@ const emit = defineEmits([
   'clear', // 取消選取
   'refresh', // 只重載列表
   'done', // 成功：重載列表與標籤字典
+  'host-account', // 開啟專用帳號的批次精靈
 ])
 
 const ids = () => props.selected.map((r) => r.id)
+const count = computed(() => props.allCount || props.selected.length)
 const submitting = ref(false)
 
 // 整批拒絕：{ code, count }

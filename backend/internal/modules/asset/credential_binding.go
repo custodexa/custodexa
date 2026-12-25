@@ -642,6 +642,16 @@ func removeAssetBindings(tx *gorm.DB, assetID uint) error {
 	if err := tx.Where("asset_id = ?", assetID).Delete(&model.AssetAccount{}).Error; err != nil {
 		return fmt.Errorf("移除資產掛載失敗: %w", err)
 	}
+	// 佈署紀錄只掛在專用帳號上（每資產至多一筆）；沒有專用帳號的資產不碰那張表
+	var executorIDs []uint
+	for _, b := range bindings {
+		if b.IsExecutor() {
+			executorIDs = append(executorIDs, b.ID)
+		}
+	}
+	if err := deleteExecutorHostProvisions(tx, executorIDs); err != nil {
+		return err
+	}
 	return reclaimDedicatedCredentials(tx, creds)
 }
 

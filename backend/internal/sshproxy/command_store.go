@@ -3,6 +3,7 @@ package sshproxy
 import (
 	"github.com/custodexa/backend/internal/modules/audit"
 	"log"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -149,7 +150,12 @@ func (s *CommandStore) writeLoop() {
 		if len(batch) == 0 {
 			return
 		}
-		if err := s.db.CreateInBatches(batch, commandWriteBatchSize).Error; err != nil {
+		// 寫入的是換過字元的複本：存不下的一筆會讓整批寫不進去。比對仍用 batch 的原文
+		rows := slices.Clone(batch)
+		for i := range rows {
+			rows[i].Command = model.StorableText(rows[i].Command)
+		}
+		if err := s.db.CreateInBatches(rows, commandWriteBatchSize).Error; err != nil {
 			// 寫入失敗僅記 log：審計盡力而為，不重試避免堆積
 			log.Printf("[SSHProxy] 指令批次入庫失敗 (SessionID=%d, count=%d): %v", s.sessionID, len(batch), err)
 		} else {

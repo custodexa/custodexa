@@ -143,7 +143,7 @@ describe('UserRoleScopeTab：管理者指派', () => {
 })
 
 describe('UserRoleScopeTab：儲存前確認與變化面板', () => {
-  it('預覽 subjects 為空但 operation.marks 含 management_grant：儲存前確認含會通知安全人員，確認後才送出', async () => {
+  it('預覽 subjects 為空但 operation.marks 含 management_grant：儲存前確認寫明會產生系統告警，確認後才送出', async () => {
     setup({ preview: previewDisabledMapping })
     const w = await mountTab()
     await w.get('[data-test="remove-approver"]').trigger('click')
@@ -151,7 +151,7 @@ describe('UserRoleScopeTab：儲存前確認與變化面板', () => {
     await flushPromises()
     expect(calls('PUT', '/users/9/roles')).toHaveLength(0)
     const notify = w.get('[data-test="danger-notify"]')
-    expect(notify.text()).toContain(t('dangerConfirm.notify.title'))
+    expect(notify.text()).toContain('儲存後會產生系統告警，是否推送依各通知通道的設定')
     await w.get('[data-test="danger-proceed"]').trigger('click')
     await flushPromises()
     expect(calls('PUT', '/users/9/roles')).toHaveLength(1)
@@ -170,7 +170,37 @@ describe('UserRoleScopeTab：儲存前確認與變化面板', () => {
     expect(calls('PUT', '/users/9/roles')).toHaveLength(1)
   })
 
-  it('預覽回報對自己的方向（self_direction）：確認框顯示對自己權限變更的通知句', async () => {
+  it('發放管理角色給他人：確認框寫明會產生系統告警與取得的角色；「儲存後的變化」列出系統告警一列', async () => {
+    setup({ preview: { ...noHit, total: 1, operation: { ...noOp, marks: ['management_grant'], routes_gained: ['/credentials'], evaluated: 1 } } })
+    const w = await mountTab()
+    expect(w.find('[data-test="change-notify"]').exists()).toBe(false)
+    w.vm.addPicked('cred_admin')
+    await wait(500)
+    await flushPromises()
+    const row = w.get('[data-test="change-notify"]').findAll('span').map((s) => s.text())
+    expect(row).toEqual(['系統告警', '儲存後會產生，是否推送依各通知通道的設定'])
+    await w.get('[data-test="roles-save"]').trigger('click')
+    await flushPromises()
+    const notify = w.get('[data-test="danger-notify"]').text()
+    expect(notify).toContain('儲存後會產生系統告警，是否推送依各通知通道的設定')
+    expect(notify).toContain('這次指派讓對方取得管理功能（cred_admin）')
+    expect(notify).not.toContain('安全人員')
+    expect(calls('PUT', '/users/9/roles')).toHaveLength(0)
+  })
+
+  it('移除自己的角色：確認框寫明增加或減少都會產生系統告警', async () => {
+    setup({ preview: { ...noHit, total: 1, operation: { ...noOp, marks: ['self_authorization'], self_direction: 'decrease', evaluated: 1 } } })
+    const w = await mountTab()
+    await w.get('[data-test="remove-approver"]').trigger('click')
+    await w.get('[data-test="roles-save"]').trigger('click')
+    await flushPromises()
+    const notify = w.get('[data-test="danger-notify"]').text()
+    expect(notify).toContain('儲存後會產生系統告警，是否推送依各通知通道的設定')
+    expect(notify).toContain('這次變更的是你自己的權限。對自己的權限變更，不論增加或減少都會產生系統告警。')
+    expect(calls('PUT', '/users/9/roles')).toHaveLength(0)
+  })
+
+  it('預覽回報對自己的方向（self_direction）：確認框顯示對自己權限變更的告警句', async () => {
     const selfPreview = { ...noHit, operation: { ...noOp, marks: ['management_grant'], self_direction: 'increase' } }
     setup({ preview: selfPreview })
     const w = await mountTab()

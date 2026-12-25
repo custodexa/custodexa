@@ -109,6 +109,8 @@ var driftAllowlist = map[string]bool{
 	// 離機取回暫存根（容器本地快取，非 volume）。
 	// 同 EXPORT_ARTIFACT_PATH 的定位：容器內路徑非使用者旋鈕，不入 .env.example
 	"OFFSITE_SPOOL_PATH": true,
+	// RDP 共用磁碟的容器內路徑；host 側落點由 RDP_SHARED_PATH 決定
+	"RDP_SHARED_DIR": true,
 	// ---- 離機儲存的**初次 seed** 鍵組 ----
 	// 設定與憑證的執行期承載是 `offsite_profiles` 專用表，由管理介面維護；
 	// 本組鍵只在 post-unseal 佇列的 seed 讀一次（internal/offsite/seed_migration.go），

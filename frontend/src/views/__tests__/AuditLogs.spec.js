@@ -572,6 +572,7 @@ describe('AuditLogs', () => {
     auditorView.vm.handleTabChange('failures')
     await flushPromises()
     expect(auditorView.find('[data-test="permission-accept-open"]').exists()).toBe(false)
+    auditorView.unmount()
 
     // 超管：只有進行中的權限狀態告警那一列有鈕
     setUserRoles(['admin'])
@@ -607,7 +608,13 @@ describe('AuditLogs', () => {
     expect(wrapper.vm.permissionAcceptRebase).toBe(false)
   })
 
-  it('ties the permission-state confirmation to the super-admin point, not to the connect bypass', async () => {
+  it.each([
+    ['超管的完整投影：看得到', (admin) => admin, 1],
+    // 連線豁免規則調整（拿掉 ui:connect-bypass）不影響超管
+    ['超管拿掉連線豁免：看得到', (admin) => admin.filter((p) => p !== 'ui:connect-bypass'), 1],
+    ['只有連線豁免、沒有超管身分點：看不到', (admin) => admin.filter((p) => p !== 'ui:super-admin'), 0],
+    ['勾滿可指派權限的非超管：看不到', (admin) => admin.filter((p) => !p.startsWith('ui:')), 0],
+  ])('ties the permission-state confirmation to the super-admin point, not to the connect bypass（%s）', async (_name, permsOf, count) => {
     getAuditFailuresMock.mockResolvedValue({
       data: {
         items: [{
@@ -617,26 +624,14 @@ describe('AuditLogs', () => {
         total: 1,
       },
     })
-    const openButtonsWith = async (perms) => {
-      resetCapabilities()
-      setCapabilitiesForTests(perms)
-      const view = mountAuditLogs()
-      await flushPromises()
-      view.vm.activeTab = 'failures'
-      view.vm.handleTabChange('failures')
-      await flushPromises()
-      return view.findAll('[data-test="permission-accept-open"]').length
-    }
-    const admin = permissionsFor(['admin'])
-
-    // 超管的完整投影：看得到
-    expect(await openButtonsWith(admin)).toBe(1)
-    // 連線豁免規則調整（拿掉 ui:connect-bypass）不影響超管
-    expect(await openButtonsWith(admin.filter((p) => p !== 'ui:connect-bypass'))).toBe(1)
-    // 只有連線豁免、沒有超管身分點：看不到
-    expect(await openButtonsWith(admin.filter((p) => p !== 'ui:super-admin'))).toBe(0)
-    // 勾滿可指派權限的非超管：看不到
-    expect(await openButtonsWith(admin.filter((p) => !p.startsWith('ui:')))).toBe(0)
+    resetCapabilities()
+    setCapabilitiesForTests(permsOf(permissionsFor(['admin'])))
+    const view = mountAuditLogs()
+    await flushPromises()
+    view.vm.activeTab = 'failures'
+    view.vm.handleTabChange('failures')
+    await flushPromises()
+    expect(view.findAll('[data-test="permission-accept-open"]')).toHaveLength(count)
   })
 
   it('hides integrity verify button for non-admin users', async () => {
@@ -1213,5 +1208,124 @@ describe('AuditLogs：兩步驟驗證列的完整句型', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="audit-detail-passkey-reason"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="log-details-raw"]').text()).toContain('"auth_method": "local_password"')
+  })
+})
+
+describe('AuditLogs：檔案傳輸與連線建立的列', () => {
+  const D = { session_id: 8421, asset_name: 'win-app-06', via: 'rdp-shared' }
+  const file = (id, action, status, path, details) => ({
+    id, username: 'lin.mei', user_id: 27, action, resource: 'file', resource_id: 36, status, created_at: '2026-12-23T07:11:52Z', client_ip: '10.20.8.40', path, details: JSON.stringify({ ...D, ...details }),
+  })
+  const ROWS = [
+    file(1, 'file_download', 'success', '/app-error.log', { phase: 'completed', stream: 'download:8', size: 61236838, sha256: 'EXAMPLE' }),
+    file(2, 'file_download', 'success', '/app-error.log', { phase: 'started', stream: 'download:8', size: 61236838 }),
+    file(3, 'file_download', 'unknown', '/db.tar.gz', { phase: 'unknown', stream: 'download:3', reason: 'interrupted' }),
+    file(4, 'file_download', 'denied', '/a.csv', { reason: 'global_policy' }),
+    { id: 5, username: 'lin.mei', user_id: 27, action: 'create', resource: 'session', resource_id: 8436, status: 'success', created_at: '2026-12-23T08:06:44Z', client_ip: '10.20.8.40', path: '/ws', details: '{"session_id":8436,"shared_drive":"low_space"}' },
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    resetCapabilities()
+    routeState.query = {}
+    getAuditLogsMock.mockResolvedValue({ data: ROWS, total: ROWS.length })
+    getDailyReviewsMock.mockResolvedValue({ data: { items: [], total: 0 } })
+    getDailyReviewStatusMock.mockResolvedValue({ data: { enabled: true, pending_count: 0, overdue_count: 0 } })
+    getDailyReviewPendingMock.mockResolvedValue({ data: { items: [], total: 0 } })
+    getDailyReviewPendingCountMock.mockResolvedValue({ data: { count: 0, overdue_count: 0 } })
+    getDailyReviewStatsMock.mockResolvedValue({ data: null })
+    getAuditFailuresMock.mockResolvedValue({ data: { items: [], total: 0 } })
+  })
+
+  const open = async (log, roles = ['auditor']) => {
+    setUserRoles(roles)
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    if (log) {
+      wrapper.vm.showDetails(log)
+      await flushPromises()
+    }
+    return wrapper
+  }
+  const cell = (wrapper, name) => {
+    const n = wrapper.find(`[data-test="${name}"]`)
+    return n.exists() ? n.text() : null
+  }
+
+  it('列表：操作名稱帶階段、準備下載不顯示成功、摘要兩行', async () => {
+    const wrapper = await open()
+    const body = wrapper.findAll('.el-table__body tr')
+    expect(body[0].text()).toContain('檔案下載（下載完成）')
+    expect(body[0].text()).toContain('成功')
+    expect(body[1].text()).toContain('檔案下載（準備下載）')
+    expect(body[1].text()).toContain('已登記')
+    expect(body[1].text()).not.toContain('成功')
+    expect(body[2].text()).toContain('檔案下載（下載結果不確定）')
+    expect(body[2].text()).toContain('結果不確定')
+    expect(body[2].find('.el-tag--warning').exists()).toBe(true)
+    const summaries = wrapper.findAll('[data-test="audit-summary"]').map((n) => n.text().replace(/\s+/g, ' '))
+    expect(summaries).toEqual([
+      'app-error.log，58.4 MB win-app-06，連線 #8421 的第 8 次傳輸',
+      'app-error.log win-app-06，連線 #8421 的第 8 次傳輸',
+      'db.tar.gz，重新啟動後查無結果，已送出多少不確定 win-app-06，連線 #8421 的第 3 次傳輸',
+      'a.csv，安全政策不允許 win-app-06，連線 #8421',
+      'Shared 沒有提供，伺服器空間不足',
+    ])
+  })
+
+  it('下載完成的詳情：資產、連線、大小、傳輸識別、階段說明；原始詳細資訊照舊', async () => {
+    const wrapper = await open(ROWS[0])
+    expect(cell(wrapper, 'log-file-asset')).toBe('win-app-06')
+    expect(cell(wrapper, 'log-file-session')).toBe('#8421')
+    expect(cell(wrapper, 'log-file-size')).toBe('58.4 MB')
+    expect(cell(wrapper, 'log-file-sent')).toBeNull()
+    expect(cell(wrapper, 'log-file-transfer')).toContain('第 8 次傳輸')
+    expect(cell(wrapper, 'log-download-phase')).toContain('內容已全部送往瀏覽器')
+    expect(cell(wrapper, 'log-file-reason')).toBeNull()
+    expect(cell(wrapper, 'log-details-raw')).toContain('"sha256": "EXAMPLE"')
+  })
+
+  it('路徑裡的控制與雙向字元：列表與詳情都換成底線，保存的原始值不變；縮短過的在詳情列完整路徑', async () => {
+    const raw = '/in\nvoice\u202Efdp.exe'
+    const bidi = file(6, 'file_download', 'success', raw, { phase: 'completed', stream: 'download:9', size: 1 })
+    getAuditLogsMock.mockResolvedValue({ data: [bidi], total: 1 })
+    const wrapper = await open(bidi)
+    const listed = wrapper.find('.el-table__body tr').text()
+    expect(listed).toContain('/in_voice_fdp.exe')
+    expect(listed).not.toContain('\u202E')
+    expect(cell(wrapper, 'log-request-path')).toBe('/in_voice_fdp.exe')
+    expect(wrapper.vm.selectedLog.path).toBe(raw)
+    wrapper.vm.showDetails(file(7, 'file_download', 'success', '/a…/c.txt', { phase: 'completed', full_path: '/a/b\u202E/c.txt' }))
+    await flushPromises()
+    // 換一筆時說明清單就地更新，只換文字、不換 data-test，所以看畫面上的文字
+    expect(wrapper.text()).toContain('/a/b_/c.txt')
+  })
+
+  it('「檢視連線」只給有連線檢視權限的人，點了前往該連線', async () => {
+    const wrapper = await open(ROWS[0])
+    await wrapper.find('[data-test="log-file-session-link"]').trigger('click')
+    expect(routerPushMock).toHaveBeenCalledWith({ name: 'SessionDetail', params: { id: 8421 } })
+    setCapabilitiesForTests(permissionsFor(['auditor']).filter((p) => p !== 'session:view'))
+    await flushPromises()
+    expect(wrapper.find('[data-test="log-file-session-link"]').exists()).toBe(false)
+    expect(cell(wrapper, 'log-file-session')).toBe('#8421')
+  })
+
+  it('連線建立的詳情列出 Shared；沒有這個欄位的舊紀錄不列', async () => {
+    expect(cell(await open(ROWS[4]), 'log-file-shared')).toBe('沒有提供，伺服器空間不足')
+    expect(cell(await open({ ...ROWS[4], details: '{"session_id":1}' }), 'log-file-shared')).toBeNull()
+  })
+
+  it('後端已給原因碼時不重複列「原因」', async () => {
+    const wrapper = await open({ ...ROWS[3], reason_code: 'whatever' })
+    expect(cell(wrapper, 'log-reason')).not.toBeNull()
+    expect(cell(wrapper, 'log-file-reason')).toBeNull()
+  })
+
+  it('狀態篩選有「結果不確定」', async () => {
+    const wrapper = await open()
+    const options = wrapper.findAllComponents({ name: 'ElOption' }).map((o) => o.props())
+    expect(options.find((o) => o.value === 'unknown')?.label).toBe('結果不確定')
   })
 })

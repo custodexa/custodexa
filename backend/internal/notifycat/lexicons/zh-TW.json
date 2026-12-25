@@ -45,6 +45,11 @@
     "notification_enqueue_failed": "通知內容寫不進去（業務操作已照常完成，這則通知遺失）",
     "notification_dispatch_failed": "通知內容分派失敗達上限而終止"
   },
+  "severity_setting": {
+    "high": "高",
+    "medium": "中",
+    "low": "低"
+  },
   "severity": {
     "high": "高風險",
     "medium": "中風險",
@@ -62,7 +67,9 @@
     "credential_change": "改密",
     "credential_rotation": "憑證輪替",
     "account_inventory": "主機帳號盤點",
-    "executor_login_check": "堡壘機專用帳號測試登入"
+    "executor_host_provision": "堡壘機專用帳號部署",
+    "executor_login_check": "堡壘機專用帳號測試登入",
+    "graphics_file_download": "圖形連線的檔案下載"
   },
   "alert_state": {
     "blocked": "已阻斷",

@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"gorm.io/gorm"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -190,5 +191,53 @@ func TestBeforeCreateBoundsBeforeStamping(t *testing.T) {
 		t.Errorf("蓋章看到的 path 與存入值不同（章 %q 位元組 vs 存 %q 位元組）——"+
 			"順序倒置會讓鏈驗證把正常寫入報成竄改",
 			fmt.Sprint(len(stampedPath)), fmt.Sprint(len(row.Path)))
+	}
+}
+
+// 每一個字串欄（含沒有長度上界的 text 欄與指標欄）都要換掉存不下的字元，而且在蓋章之前；
+// 以反射走過全部欄位，日後新增的欄位自動納入
+func TestBeforeCreateCleansEveryTextField(t *testing.T) {
+	const raw, want = "a\x00b\xffc", "a\uFFFDb\uFFFDc"
+	each := func(l *AuditLog, fn func(name string, get func() string, set func(string))) {
+		v := reflect.ValueOf(l).Elem()
+		for i := 0; i < v.NumField(); i++ {
+			f, typ := v.Field(i), v.Type().Field(i)
+			if typ.Type.Kind() == reflect.Ptr && typ.Type.Elem().Kind() == reflect.String {
+				if f.IsNil() {
+					f.Set(reflect.New(typ.Type.Elem()))
+				}
+				f = f.Elem()
+			}
+			if f.Kind() == reflect.String {
+				fn(typ.Name, f.String, f.SetString)
+			}
+		}
+	}
+	var stamped AuditLog
+	SetAuditCreateHooks(func(l *AuditLog) { stamped = *l }, nil)
+	t.Cleanup(func() { SetAuditCreateHooks(nil, nil) })
+	tokenID := uint(1) // 只有名稱沒有編號的憑證標示會先被清掉
+	row := &AuditLog{APITokenID: &tokenID}
+	n := 0
+	each(row, func(_ string, _ func() string, set func(string)) { set(raw); n++ })
+	if n < 14 {
+		t.Fatalf("只走到 %d 個字串欄", n)
+	}
+	if err := row.BeforeCreate(&gorm.DB{Statement: &gorm.Statement{Context: context.Background()}}); err != nil {
+		t.Fatal(err)
+	}
+	for where, l := range map[string]*AuditLog{"寫入的值": row, "蓋章看到的值": &stamped} {
+		each(l, func(name string, get func() string, _ func(string)) {
+			if get() != want {
+				t.Errorf("%s：%s = %q，應為 %q", where, name, get(), want)
+			}
+		})
+	}
+
+	// 換字之後才算長度：不合法的位元組不會讓上界失準
+	long := &AuditLog{Path: strings.Repeat("\xff測", 600)}
+	BoundAuditLogFields(long)
+	if got := utf8.RuneCountInString(long.Path); got != AuditLogRuneLimit("Path") || !utf8.ValidString(long.Path) {
+		t.Errorf("路徑 %d 字元、合法編碼＝%v", got, utf8.ValidString(long.Path))
 	}
 }

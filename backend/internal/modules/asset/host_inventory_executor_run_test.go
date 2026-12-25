@@ -109,9 +109,7 @@ func TestInventoryExecutorExecution(t *testing.T) {
 		e := newExecInvEnv(t, true)
 		rec := &dialRecorder{}
 		rec.install(e)
-		e.svc.beforeExecutorLock = func() {
-			require.NoError(t, e.db.Model(&model.AssetAccount{}).Where("id = ?", e.mount(t).ID).Update("username", "bad:name").Error)
-		}
+		require.NoError(t, e.db.Model(&model.AssetAccount{}).Where("id = ?", e.mount(t).ID).Update("username", "bad:name").Error)
 		run(t, e)
 		assert.Zero(t, rec.count())
 		assert.Equal(t, model.InventoryExecutorUnavailable, lastScanReason(t, e))

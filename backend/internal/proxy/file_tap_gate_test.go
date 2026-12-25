@@ -178,11 +178,14 @@ func TestFileTapNoDeciderIsPureObserver(t *testing.T) {
 		gi("put", "0", "9", "text/plain", "x.txt"),
 		gi("blob", "9", b64("x")),
 		gi("end", "9"),
-		gi("get", "0", "/x.txt"),
 	} {
 		if v := tap.Observe(in); !v.Forward {
 			t.Errorf("未注入 decider 時 %s 竟被擋——那是行為變更，非零影響", in.Opcode)
 		}
+	}
+	// get 與政策無關：圖形通道不帶下載內容，一律不轉送
+	if v := tap.Observe(gi("get", "0", "/x.txt")); v.Forward {
+		t.Error("get 被轉送")
 	}
 }
 

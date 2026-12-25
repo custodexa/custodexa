@@ -29,9 +29,12 @@
     </dd>
     <dt>{{ t('assetExecutor.fields.secretType') }}</dt>
     <dd>{{ t(`enum.credentialSecretType.${executor.secret_type}`) }}</dd>
-    <template v-if="executor.fingerprint">
+    <template v-if="executor.fingerprint || executor.secret_type === 'ssh_key'">
       <dt>{{ t('assetExecutor.fields.fingerprint') }}</dt>
-      <dd>
+      <dd v-if="!executor.fingerprint">
+        —
+      </dd>
+      <dd v-else>
         <code
           class="mono"
           data-test="executor-fingerprint"

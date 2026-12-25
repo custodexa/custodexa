@@ -44,6 +44,16 @@
           {{ $t('assets.bulk.entry') }}
         </el-button>
         <el-button
+          v-if="canManageExecutor"
+          v-preview-write
+          data-test="host-batch-entry"
+          :disabled="!hostBatchIds.length"
+          @click="hostWizardOpen = true"
+        >
+          <el-icon><Shield /></el-icon>
+          {{ $t('executorHost.batch.button') }}
+        </el-button>
+        <el-button
           v-if="canCreateAsset"
           v-preview-write:create
           type="primary"
@@ -54,6 +64,13 @@
         </el-button>
       </template>
     </PageHeader>
+    <p
+      v-if="canManageExecutor && !previewActive && !hostBatchIds.length"
+      class="host-batch-hint"
+      data-test="host-batch-hint"
+    >
+      {{ $t('executorHost.batch.selectFirst') }}
+    </p>
     <section
       v-if="lastCreatedRequest?.items?.length"
       class="created-request"
@@ -282,6 +299,15 @@
               size="small"
             />
           </template>
+          <el-button
+            link
+            type="primary"
+            size="small"
+            data-test="clear-scope"
+            @click="clearScope"
+          >
+            {{ $t('executorHost.batch.clearScope') }}
+          </el-button>
         </div>
         <!-- 批次動作：勾選列、搬移／加標籤／刪除對話框與整批拒絕呈現 -->
         <AssetBatchActions
@@ -291,9 +317,22 @@
           :can-delete="canDeleteAsset"
           :scoped-viewer="scopedViewer"
           :tag-names="tagNames()"
+          :can-manage-executor="canManageExecutor"
+          :all-count="allSelected.length"
           @clear="clearSelection"
           @refresh="fetchAssetList"
           @done="onBatchDone"
+          @host-account="hostWizardOpen = true"
+        />
+        <SelectAllBar
+          v-if="canManageExecutor && !previewActive"
+          :status="selectAllStatus"
+          :page-all="pageAllSelected && pagination.total > assetList.length"
+          :page-count="selectedRows.length"
+          :total="pagination.total"
+          :count="allSelected.length"
+          @select-all="selectAllResults"
+          @only-page="clearSelectAll"
         />
         <el-table
           v-loading="loading"
@@ -665,8 +704,9 @@
                 </span>
               </el-tooltip>
               <el-dropdown
-                v-if="canTestAsset || canDeleteAsset || hasActions(row) || inventoryEntryVisible(row)"
+                v-if="canTestAsset || canDeleteAsset || hasActions(row) || inventoryEntryVisible(row) || canManageExecutor"
                 trigger="click"
+                @visible-change="(open) => open && canManageExecutor && openHostMenu(row)"
                 @command="(cmd) => handleRowCommand(cmd, row)"
               >
                 <el-button
@@ -695,10 +735,16 @@
                         data-test="inventory-reason"
                       >{{ $t('hostInventory.entryUnsupported') }}</span>
                     </el-dropdown-item>
+                    <HostRowMenuItems
+                      v-if="canManageExecutor"
+                      :asset="row"
+                      :status="hostMenuAsset?.id === row.id ? hostMenuStatus : 'loading'"
+                      :executor="hostMenuAsset?.id === row.id ? hostMenuExecutor : null"
+                    />
                     <el-dropdown-item
                       v-if="canTestAsset || hasActions(row)"
                       command="test"
-                      :divided="inventoryEntryVisible(row)"
+                      :divided="inventoryEntryVisible(row) || canManageExecutor"
                       data-test="row-test"
                       :disabled="isTesting(row.id) || !rowCan(row, 'test_connection', canTestAsset)"
                     >
@@ -883,6 +929,7 @@
         :security-change-fields="securityChangeList"
         :can-reset-host-key="isSuperAdmin"
         :executor-asset="executorAssetSnapshot"
+        :drawer-open="drawerVisible"
         :account-prefill="accountPrefill"
         @back-to-inventory="onBackToInventory"
         @update:form="Object.assign(form, $event)"
@@ -897,6 +944,24 @@
         @winrm-scheme-change="handleWinrmSchemeChange"
       />
     </el-drawer>
+
+    <!-- 堡壘機專用帳號：批次精靈與列尾選單的單台對話框，送出後都到工作進度頁 -->
+    <HostBatchWizard
+      v-if="canManageExecutor"
+      v-model="hostWizardOpen"
+      :selected-ids="hostBatchIds"
+      @submitted="gotoHostJob"
+      @refresh-assets="fetchAssetList"
+    />
+    <HostSingleDialogs
+      v-if="canManageExecutor && hostTarget"
+      ref="hostDialogsRef"
+      :key="hostTarget.asset.id"
+      :asset-id="hostTarget.asset.id"
+      :host="hostTarget.asset.host"
+      :executor="hostTarget.executor"
+      @submitted="gotoHostJob"
+    />
 
     <!-- 主機帳號盤點：獨立抽屜，讀取跟隨資產檢視權 -->
     <HostAccountInventoryDrawer
@@ -1072,6 +1137,7 @@ import {
   Tag,
   LoaderCircle,
   Rows3,
+  Shield,
 } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import { EDIT_FOCUS_TARGETS, isWindowsFamily } from '@/constants/assetExecutor'
@@ -1128,8 +1194,14 @@ import EmptyState from '@/components/EmptyState.vue'
 import AssetNodeTree from '@/components/AssetNodeTree.vue'
 import ScopedNodeCell from '@/components/asset/ScopedNodeCell.vue'
 import ScopedAssetsNotices from '@/components/asset/ScopedAssetsNotices.vue'
+import HostBatchWizard from '@/components/executor-host/HostBatchWizard.vue'
+import HostRowMenuItems from '@/components/executor-host/HostRowMenuItems.vue'
+import HostSingleDialogs from '@/components/executor-host/HostSingleDialogs.vue'
+import SelectAllBar from '@/components/executor-host/SelectAllBar.vue'
+import { useRowHostMenu } from '@/composables/useRowHostMenu'
+import { useSelectAllAssets } from '@/composables/useSelectAllAssets'
 import { useScopedAssetsPage } from '@/composables/useScopedAssetsPage'
-import { hasActions, isManagedOnly, actionAllowed } from '@/utils/scopedAssets'
+import { hasActions, isManagedOnly, actionAllowed, actionDenial } from '@/utils/scopedAssets'
 
 
 // 資料狀態
@@ -1340,6 +1412,14 @@ const handleNodeSelect = (node) => {
   selectedNode.value = node
   pagination.page = 1
   void fetchAssetList()
+}
+
+// 清掉節點與篩選，回到全部資產
+const clearScope = () => {
+  if (previewActive.value) setPreviewRange(null)
+  nodeTreeRef.value?.highlight?.(null, [])
+  selectedNode.value = null
+  handleResetFilter()
 }
 
 watch(includeSubtree, () => {
@@ -1650,10 +1730,16 @@ const handleProtocolChange = (protocol) => {
 
 // 批次勾選：只作用於目前頁；可否勾選取自列的 actions 旗標（無旗標＝全域主體，全部可勾）
 const selectedIds = ref([])
-const showsBatchSelection = computed(() => canUpdateAsset.value || canDeleteAsset.value)
+const canManageExecutor = computed(() => can('asset:executor-manage'))
+const showsBatchSelection = computed(() => canUpdateAsset.value || canDeleteAsset.value || canManageExecutor.value)
+// 只能管理專用帳號、不能編輯也不能刪除的人：管理範圍內的列都可勾選
+const executorSelectable = (row) =>
+  canManageExecutor.value && !canUpdateAsset.value && !canDeleteAsset.value &&
+  actionDenial(row, 'edit')?.reason !== 'out_of_scope'
 const rowSelectable = (row) =>
   actionAllowed(row, 'edit', canUpdateAsset.value) ||
-  actionAllowed(row, 'delete', canDeleteAsset.value)
+  actionAllowed(row, 'delete', canDeleteAsset.value) ||
+  executorSelectable(row)
 const selectableRows = computed(() => assetList.value.filter(rowSelectable))
 const selectedRows = computed(() =>
   assetList.value.filter((r) => selectedIds.value.includes(r.id) && rowSelectable(r))
@@ -1665,14 +1751,24 @@ const pageAllSelected = computed(
 const pageSomeSelected = computed(
   () => selectedRows.value.length > 0 && !pageAllSelected.value
 )
+// 「選取目前篩選結果全部」：跨頁的選取只供專用帳號的批次使用；勾選、換頁或篩選一變就作廢
+const { status: selectAllStatus, assets: allSelected, run: selectAllResults, clear: clearSelectAll } =
+  useSelectAllAssets((page, pageSize) => getAssetList(listParams(page, pageSize)))
+const hostBatchIds = computed(() =>
+  (selectAllStatus.value === 'selected' ? allSelected.value : selectedRows.value).map((r) => r.id))
+const hostWizardOpen = ref(false)
+
 const toggleRow = (row, checked) => {
+  clearSelectAll()
   const rest = selectedIds.value.filter((id) => id !== row.id)
   selectedIds.value = checked ? [...rest, row.id] : rest
 }
 const togglePage = (checked) => {
+  clearSelectAll()
   selectedIds.value = checked ? selectableRows.value.map((r) => r.id) : []
 }
 const clearSelection = () => {
+  clearSelectAll()
   selectedIds.value = []
 }
 // 批次成功：列表、標籤字典與節點樹（搬移、刪除會改計數）都重載
@@ -1682,37 +1778,41 @@ const onBatchDone = () => {
   nodeTreeRef.value?.reloadTree()
 }
 
+// 目前篩選條件的查詢參數；列表與「選取目前篩選結果全部」用同一份
+function listParams(page, pageSize) {
+  const params = {
+    page,
+    page_size: pageSize,
+    search: filterForm.search || undefined,
+    protocol: filterForm.protocol || undefined,
+    active: filterForm.active !== '' ? filterForm.active : undefined,
+    // 標籤篩選（僅 admin/auditor；一般 user 帶參數伺服端 400）
+    tags:
+      (showsGlobalAssets.value || scopedViewer.value) && filterForm.tags.length
+        ? filterForm.tags.join(',')
+        : undefined,
+    credential_pending:
+      showsGlobalAssets.value && filterForm.credential_pending ? true : undefined,
+  }
+
+  // 節點過濾
+  if (selectedNode.value === 'ungrouped') {
+    params.ungrouped = true
+  } else if (selectedNode.value) {
+    params.node_id = selectedNode.value.id
+    if (!includeSubtree.value) params.include_subtree = false
+  }
+  return params
+}
+
 // 取得資產列表
 const fetchAssetList = async () => {
   if (!canViewAssets.value) return
   loading.value = true
   // 換頁、改篩選、重新整理都以新的一頁為準，選取不跨頁保留
-  selectedIds.value = []
+  clearSelection()
   try {
-    const params = {
-      page: pagination.page,
-      page_size: pagination.page_size,
-      search: filterForm.search || undefined,
-      protocol: filterForm.protocol || undefined,
-      active: filterForm.active !== '' ? filterForm.active : undefined,
-      // 標籤篩選（僅 admin/auditor；一般 user 帶參數伺服端 400）
-      tags:
-        (showsGlobalAssets.value || scopedViewer.value) && filterForm.tags.length
-          ? filterForm.tags.join(',')
-          : undefined,
-      credential_pending:
-        showsGlobalAssets.value && filterForm.credential_pending ? true : undefined,
-    }
-
-    // 節點過濾
-    if (selectedNode.value === 'ungrouped') {
-      params.ungrouped = true
-    } else if (selectedNode.value) {
-      params.node_id = selectedNode.value.id
-      if (!includeSubtree.value) params.include_subtree = false
-    }
-
-    const response = await getAssetList(params)
+    const response = await getAssetList(listParams(pagination.page, pagination.page_size))
     assetList.value = response.data
     applyListResponse(response)
     pagination.total = response.total
@@ -2114,8 +2214,26 @@ function onBackToInventory() {
   if (id) openInventory(id)
 }
 
+// 列尾選單的專用帳號動作：打開選單時才讀那一列的狀態，按下開單台對話框
+const { asset: hostMenuAsset, executor: hostMenuExecutor, status: hostMenuStatus, open: openHostMenu } = useRowHostMenu()
+const hostTarget = ref(null)
+const hostDialogsRef = ref(null)
+const HOST_DIALOGS = { provision: 'openProvision', redeploy: 'openRedeploy', remove: 'openRemove', verify: 'openVerify' }
+async function openHostDialog(action, row) {
+  hostTarget.value = { asset: row, executor: hostMenuExecutor.value || { configured: false } }
+  await nextTick()
+  hostDialogsRef.value?.[HOST_DIALOGS[action]]?.()
+}
+function gotoHostJob(job) {
+  router.push(`/executor-host-jobs/${job.id}`)
+}
+
 // 操作欄「更多」下拉分發（測試/刪除收納，降低欄寬與誤觸）
 function handleRowCommand(command, row) {
+  if (command.startsWith('host:')) {
+    void openHostDialog(command.slice('host:'.length), row)
+    return
+  }
   if (command === 'inventory') {
     openInventory(row.id)
   } else if (command === 'test') {
@@ -2136,7 +2254,7 @@ const accessPolicyBaseline = ref('')
 
 // 專用帳號區塊用「開啟抽屜當下的資產列」判斷協定與 Windows 族，不用編輯中的表單值
 // openKey 每次開抽屜遞增：同一資產關閉再開時區塊據此重新讀取（抽屜關閉不卸載內容）
-const executorAssetSnapshot = ref({ id: 0, name: '', protocol: '', windowsFamily: false, openKey: 0 })
+const executorAssetSnapshot = ref({ id: 0, name: '', host: '', protocol: '', windowsFamily: false, openKey: 0 })
 let executorOpenSeq = 0
 
 const handleEdit = (row) => {
@@ -2145,6 +2263,7 @@ const handleEdit = (row) => {
   executorAssetSnapshot.value = {
     id: row.id,
     name: row.name,
+    host: row.host,
     protocol: row.protocol,
     windowsFamily: isWindowsFamily(row),
     openKey: ++executorOpenSeq,
@@ -2800,6 +2919,13 @@ async function findListedRow(detail) {
   display: flex;
   gap: var(--ot-space-md);
   align-items: flex-start;
+}
+
+.host-batch-hint {
+  margin: 0 0 var(--ot-space-sm);
+  font-size: var(--ot-font-size-sm);
+  color: var(--ot-text-secondary);
+  text-align: right;
 }
 
 .node-filter-bar {

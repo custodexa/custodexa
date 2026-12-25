@@ -13,7 +13,7 @@ import (
 )
 
 // 憑證敏感事件接真實的系統告警落地面與持久投遞佇列（不是樁）：
-// 目錄列出入口參數的三種情形；最低分級仍排入投遞；佇列寫入失敗整筆回滾、
+// 目錄列出入口參數的三種情形；最低分級不排入高門檻通道；佇列寫入失敗整筆回滾、
 // 重送同一操作只做一次遠端變更、只留一筆告警與一筆投遞。
 
 func ensureRealAlertTables(t *testing.T, db *gorm.DB) {
@@ -52,7 +52,7 @@ func TestCredentialAlertOutboxIntegration(t *testing.T) {
 		assert.ElementsMatch(t, []string{secretEntryChangePassword, secretEntryDetachShared, secretEntryDeclareNew}, enum)
 	})
 
-	t.Run("最低分級與高門檻通道：仍排入投遞", func(t *testing.T) {
+	t.Run("最低分級與高門檻通道：不排入投遞", func(t *testing.T) {
 		f := setupRotationFixture(t)
 		ensureRealAlertTables(t, f.db)
 		real := audit.NewSystemAlertSink(nil)
@@ -70,7 +70,7 @@ func TestCredentialAlertOutboxIntegration(t *testing.T) {
 		_, err := f.creds.SetSecret(adminCtx(), credID, &SetCredentialSecretRequest{Password: "Declared-Secret-9x"})
 		require.NoError(t, err)
 		assert.EqualValues(t, 1, tableRows(t, f.db, "command_alerts"))
-		assert.EqualValues(t, 1, tableRows(t, f.db, "system_alert_outbox"), "不看推送門檻，每個啟用通道一筆投遞")
+		assert.EqualValues(t, 0, tableRows(t, f.db, "system_alert_outbox"), "低於門檻不排入投遞")
 	})
 
 	t.Run("投遞佇列寫入失敗：整筆回滾且遠端零 I/O；重送同一操作只做一次", func(t *testing.T) {

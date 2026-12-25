@@ -540,7 +540,7 @@ describe('Alerts', () => {
     await flushPromises()
     expect(channelPanel(wrapper).channelForm.minSeverity).toBe('low')
     const dialogText = wrapper.text() + document.body.textContent
-    for (const label of ['推送哪些告警', '全部告警', '中、高等級', '只有高等級', '被略過的中、低等級告警仍記在告警頁']) {
+    for (const label of ['推送哪些告警', '全部告警', '中、高等級', '只有高等級', '一般告警與系統告警都依此設定篩選，被略過的仍記在告警頁', '以下不受此設定限制']) {
       expect(dialogText, `對話框缺「${label}」`).toContain(label)
     }
     channelPanel(wrapper).channelForm.name = 'p1'

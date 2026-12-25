@@ -219,7 +219,7 @@ type channelAlertRaiser interface {
 
 var errChannelAlertRaiserUnsupported = errors.New("系統告警落地面不支援附加目的地，通道變更無法產生告警")
 
-func newChannelCorrelationID() (string, error) {
+func newAlertCorrelationID() (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", fmt.Errorf("產生關聯識別失敗: %w", err)
@@ -356,7 +356,7 @@ func diffChannels(before, after *plainChannel) (changes []channelSettingChange, 
 func (s *NotificationChannelService) recordChannelChange(tx *gorm.DB, actor ChannelActor, action model.AuditAction,
 	channelID uint, before, after *plainChannel, riskAck []policy.RiskItem, dmAutoOff string) error {
 	changes, fields, kind := diffChannels(before, after)
-	corr, err := newChannelCorrelationID()
+	corr, err := newAlertCorrelationID()
 	if err != nil {
 		return err
 	}
@@ -394,7 +394,7 @@ func (s *NotificationChannelService) recordChannelChange(tx *gorm.DB, actor Chan
 		return nil
 	}
 	// 前後快照直接用已解開的明文；任一欄解不開的一側不作為額外目的地
-	// （仍啟用的通道由落地面以「解不開」留下放棄紀錄）。
+	// （仍啟用且符合門檻的通道由落地面以「解不開」留下放棄紀錄）。
 	var extra []systemAlertDestination
 	for _, side := range []*plainChannel{before, after} {
 		if side == nil || side.unreadable || side.url == "" {

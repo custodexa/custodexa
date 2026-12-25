@@ -272,12 +272,16 @@ describe('ExecutorSharedDisclosure', () => {
     w.getComponent(CredentialPicker).vm.$emit('update:modelValue', 32)
     await flushPromises()
     expect(w.get('[data-test="dlg-shared-body"]').text()).toContain('送到這 7 台的每一台')
+    expect(w.get('[data-test="dlg-shared-body"]').text()).toContain('任一台外洩，等於 7 台都外洩。')
     // 建議句另起一行（畫面稿 C1），不併在內文同段
     expect(w.get('[data-test="dlg-shared-advice"]').text()).toContain('建議改用平台產生的金鑰')
     expect(w.get('[data-test="dlg-shared-body"]').text()).not.toContain('建議改用')
     w.getComponent(CredentialPicker).vm.$emit('update:modelValue', 31)
     await flushPromises()
     expect(w.get('[data-test="dlg-shared-body"]').text()).not.toContain('送到這')
+    // 主機上只有公鑰，任一台被入侵拿不到私鑰：金鑰型不沿用密碼型的風險句
+    expect(w.get('[data-test="dlg-shared-body"]').text()).toContain('若共用私鑰外洩，這 7 台主機都可能受影響。')
+    expect(w.get('[data-test="dlg-shared-body"]').text()).not.toContain('任一台外洩')
     expect(w.get('[data-test="dlg-shared-title"]').text()).toContain('這把金鑰')
     expect(w.text()).not.toContain('web-01')
   })

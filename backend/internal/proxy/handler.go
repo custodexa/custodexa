@@ -18,6 +18,8 @@ import (
 	"github.com/custodexa/backend/internal/modules/policy"
 	"github.com/custodexa/backend/internal/modules/session"
 	"github.com/custodexa/backend/internal/recorder"
+	"github.com/custodexa/backend/internal/sessionfiles"
+	"github.com/custodexa/backend/internal/shareddrive"
 	"github.com/custodexa/backend/internal/sourceip"
 	"github.com/custodexa/backend/pkg/crypto"
 	"github.com/custodexa/backend/pkg/gatewayapi"
@@ -111,6 +113,13 @@ type ConnectionHandler struct {
 	// 由 KeystrokeTap 交給紀錄；啟動失敗只留標記與通報，會話照常。
 	// nil＝既有測試路徑（不建立紀錄）
 	KeystrokeService *session.KeystrokeService
+	// sharedDrive RDP 共用磁碟的目錄、空間狀態與清除。
+	// nil＝沒有設定共用目錄（既有測試路徑），檔案放在圖形閘道的暫存目錄
+	sharedDrive *shareddrive.Manager
+	// sessionFiles 圖形會話的檔案清單與下載；nil＝不提供（既有測試路徑）
+	sessionFiles *sessionfiles.Hub
+	// sessionFileKeys 後端直接連 VNC 目標主機時的主機金鑰核對
+	sessionFileKeys sessionfiles.VNCHostKeys
 }
 
 // NewConnectionHandler 建立連線處理器。
@@ -141,6 +150,43 @@ func NewConnectionHandler(guacdHost string, guacdPort int, sessionService *sessi
 // 不可分辨——與另兩處同屬安全紅線類別
 func (h *ConnectionHandler) SetDataTransfer(dt *policy.DataTransferService) {
 	h.dataTransfer = dt
+}
+
+// SetSharedDrive 注入共用磁碟管理（組裝端呼叫）。
+func (h *ConnectionHandler) SetSharedDrive(m *shareddrive.Manager) { h.sharedDrive = m }
+
+// SetSessionFiles 注入圖形會話的檔案清單與下載（組裝端呼叫）。
+func (h *ConnectionHandler) SetSessionFiles(hub *sessionfiles.Hub, keys sessionfiles.VNCHostKeys) {
+	h.sessionFiles, h.sessionFileKeys = hub, keys
+}
+
+// acquireDrive 為一條 RDP 連線取得共用磁碟；呼叫端 SHALL 於連線結束後呼叫 End。
+func (h *ConnectionHandler) acquireDrive(ctx context.Context, name string) *shareddrive.Session {
+	m := h.sharedDrive
+	if m == nil {
+		m = shareddrive.NewManager(shareddrive.Config{})
+	}
+	return m.Acquire(ctx, name)
+}
+
+// applyDriveParams 把共用磁碟寫進連線參數；這次連線沒有共用磁碟時不啟用，連線照常。
+func applyDriveParams(params map[string]string, drive *shareddrive.Session) {
+	if drive.DrivePath() == "" {
+		return
+	}
+	params["enable-drive"] = "true"
+	params["drive-name"] = "Shared"
+	params["drive-path"] = drive.DrivePath()
+	// 只建最後一層，不遞迴建父目錄
+	params["create-drive-path"] = "true"
+}
+
+// driveDetail 連線建立紀錄中共用磁碟的欄位；不是 RDP 或部署沒有提供共用目錄時不寫。
+func driveDetail(drive *shareddrive.Session) string {
+	if drive == nil || drive.Status() == shareddrive.StatusNotConfigured {
+		return ""
+	}
+	return fmt.Sprintf(`,"shared_drive":%q`, drive.Status())
 }
 
 // HandleConnect 處理 WebSocket 連線請求（RDP/VNC 圖形協議）
@@ -269,12 +315,14 @@ func (h *ConnectionHandler) HandleConnect(c *gin.Context) {
 	// 前端 onfilesystem 永不觸發、上傳無處可去）。Windows 端顯示為「Shared」磁碟。
 	// 每連線獨立 drive-path，避免跨會話檔案互見（連線隔離）。
 	// 凍畫面根因（傳完後檔案 handle 未關）已在前端 oncomplete 補 stream.sendEnd() 修復。
+	//
+	// 目錄的登記在連線圖形閘道之前（清除不會把剛建立的目錄當成殘留）；收尾在本函式返回時，
+	// 各條返回路徑都已先關閉對圖形閘道的連線，之後才刪除目錄。
+	var drive *shareddrive.Session
 	if protocol == "rdp" {
-		params["enable-drive"] = "true"
-		params["drive-name"] = "Shared"
-		// 扁平路徑：父層 /tmp 必存在（create-drive-path 只建葉目錄、不遞迴建父）
-		params["drive-path"] = "/tmp/guacdrive-" + recordingName
-		params["create-drive-path"] = "true"
+		drive = h.acquireDrive(reqCtx, recordingName)
+		defer drive.End()
+		applyDriveParams(params, drive)
 
 		// RDP 傳輸安全參數：由資產欄位經
 		// 單一事實源注入；空欄位的最終值與 fillDefaults 原預設完全一致（零影響）
@@ -396,6 +444,9 @@ func (h *ConnectionHandler) HandleConnect(c *gin.Context) {
 		return
 	}
 	log.Printf("[Handler] Session 已建立: ID=%d", sess.ID)
+	if drive != nil {
+		drive.Bind(sess.ID)
+	}
 
 	// 帳號新來源位址：session 主鍵已得（fail-close 已過）才觀察——告警列以
 	// session_id 為自然鍵，先觀察就沒有可綁的會話。失敗只記 log 不阻連線，
@@ -419,10 +470,11 @@ func (h *ConnectionHandler) HandleConnect(c *gin.Context) {
 			Actor:      gatewayapi.Actor{UserID: userID},
 			Details: fmt.Sprintf(
 				`{"session_id":%d,"asset_id":%d,"protocol":%q,"transfer_capabilities":`+
-					`{"clipboard_send":%t,"clipboard_recv":%t,"file_upload":%t,"file_download":%t,"file_delete":%t}}`,
+					`{"clipboard_send":%t,"clipboard_recv":%t,"file_upload":%t,"file_download":%t,"file_delete":%t}%s}`,
 				sess.ID, assetIDUint, protocol,
 				transferCaps.ClipboardSend, transferCaps.ClipboardRecv,
-				transferCaps.FileUpload, transferCaps.FileDownload, transferCaps.FileDelete),
+				transferCaps.FileUpload, transferCaps.FileDownload, transferCaps.FileDelete,
+				driveDetail(drive)),
 		}); err != nil {
 			log.Printf("[Handler] 傳輸能力快照留存失敗: session=%d err=%v", sess.ID, err)
 		}
@@ -451,24 +503,16 @@ func (h *ConnectionHandler) HandleConnect(c *gin.Context) {
 	if sess != nil {
 		sendTap = NewClipboardTap(database.DB, h.ClipboardEncrypt, sess.ID, "send")
 		recvTap = NewClipboardTap(database.DB, h.ClipboardEncrypt, sess.ID, "recv")
-		// 檔案上傳審計（vnc-file-transfer）：RDP 磁碟＋VNC SFTP 同一路徑補齊
-		fileTap = NewFileTap(database.DB, h.AuditSink, sess.ID, userID, &assetIDUint, protocol)
-		// 資料傳輸管控（data-transfer-control 5.1/5.6）：**逐次判定**，不是連線
-		// 建立時的一次性快照——每個 put／get 重解析一次，政策改動經 30 秒政策
-		// 快取窗口後即對進行中連線生效（即時層）
-		if h.dataTransfer != nil {
-			dtSvc, uid, aid := h.dataTransfer, userID, assetIDUint
-			fileTap.SetDecider(func(action string) bool {
-				ok, err := dtSvc.AllowsAction(context.Background(), uid, aid, policy.TransferChannelWeb, action)
-				if err != nil {
-					log.Printf("[Handler] 傳輸能力逐次判定失敗（fail-close 拒絕）: action=%s err=%v", action, err)
-					return false
-				}
-				return ok
-			})
-		}
+		fileTap = h.newFileTap(sess, assetRow.Name, drive)
 	}
 	tunnel := NewTunnel(ws, conn, sendTap, recvTap, fileTap)
+	tunnel.SetSessionID(sess.ID)
+
+	// 檔案清單與下載：收線的第一步就中止進行中的下載，早於共用磁碟停止讀取
+	if live := h.registerFiles(sess, assetRow, clientIP, drive, fileTap, tunnel); live != nil {
+		tunnel.SetOnClose(live.Close)
+		defer live.Close()
+	}
 
 	// 鍵盤紀錄：與剪貼簿、檔案 tap 同處建立；錄影與鍵盤紀錄各自啟動、各自失敗，互不影響。
 	// 收尾在 tunnel 結束之後（含提早返回的路徑，Close 冪等）
@@ -523,6 +567,9 @@ func (h *ConnectionHandler) HandleConnect(c *gin.Context) {
 	}
 
 	log.Println("[Handler] 連線已結束")
+	if drive != nil {
+		drive.Stop() // 立即中止進行中的讀取；目錄在返回時刪除
+	}
 	finishKeystroke()
 
 	// 11.3 處理 Guacamole RDP/VNC 錄製檔案。
@@ -615,6 +662,7 @@ func fillDefaults(params map[string]string, protocol string) map[string]string {
 	for k, v := range params {
 		result[k] = v
 	}
+	disableChannelDownload(result, protocol)
 
 	switch protocol {
 	case "rdp":

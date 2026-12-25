@@ -28,6 +28,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // Run by e2e_smoke.sh in dev compose. Only identity/request fixtures are isolated;
@@ -40,10 +41,13 @@ func TestAccessRequestAgentLive(t *testing.T) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, migrateWithAuthz(db, &model.AccessRequestItem{}, &model.AccessRequestApproval{}, &model.ApproverScope{}, &model.AgentToken{}, &model.SessionCommand{}, &model.AlertRule{}, &model.CommandAlert{}, &model.Role{}, &model.UserRole{}, &model.UserGroup{}, &model.UserGroupMember{}, &model.UserGroupRole{}, &model.RoleBindingNode{}))
+	require.NoError(t, migrateWithAuthz(db, &model.AccessRequestItem{}, &model.AccessRequestApproval{}, &model.ApproverScope{}, &model.AgentToken{}, &model.SessionCommand{}, &model.AlertRule{}, &model.CommandAlert{}, &model.Role{}, &model.UserRole{}, &model.UserGroup{}, &model.UserGroupMember{}, &model.UserGroupRole{}, &model.RoleBindingNode{}, &model.AuthzState{}, &model.AgentVisibilityExposure{}))
 	require.NoError(t, db.Model(&model.User{}).Where("id=1").Updates(map[string]any{"kind": model.KindAgent, "owner_user_id": 2}).Error)
 	require.NoError(t, db.Model(&model.User{}).Where("id=2").Update("kind", model.KindHuman).Error)
 	require.NoError(t, db.Model(&model.Asset{}).Where("id=1").Updates(map[string]any{"host": "ssh-test", "port": 2222, "access_policy": model.AccessPolicyApproval}).Error)
+	// The agent's owner may not decide its requests, so the reviewer is someone else.
+	reviewer := model.User{Username: "reviewer", Kind: model.KindHuman, Active: true}
+	require.NoError(t, db.Create(&reviewer).Error)
 	segment := model.AccessPolicyApproval
 	second := model.Asset{Name: "task-second", Protocol: model.ProtocolSSH, Host: "ssh-test", Port: 2222, CreatedBy: 2, AccessPolicy: &segment}
 	require.NoError(t, db.Create(&second).Error)
@@ -66,14 +70,22 @@ func TestAccessRequestAgentLive(t *testing.T) {
 		if aid != 1 {
 			require.NoError(t, db.Create(&model.AssetAuthorization{UserID: &user, AssetID: &aid, Permission: model.PermissionView, GrantedBy: 2}).Error)
 		}
-		approver := uint(2)
-		require.NoError(t, db.Create(&model.ApproverScope{ApproverID: &approver, AssetID: &aid, GrantedBy: 2}).Error)
+		for _, approver := range []uint{2, reviewer.ID} {
+			require.NoError(t, db.Create(&model.ApproverScope{ApproverID: &approver, AssetID: &aid, GrantedBy: 2}).Error)
+		}
 	}
 	matcher := audit.InitAlertMatcher(db, nil)
 	require.NoError(t, matcher.LoadRules())
 	t.Cleanup(func() { audit.InitAlertMatcher(nil, nil) })
 	h.Registry = proxy.NewConnectionRegistry()
 	h.SessionService = session.NewSessionService(h.Registry)
+	h.SessionService.SetAuditSink(audit.NewTxSink())
+	h.SessionService.SetAgentActorSource(func(tx *gorm.DB, sess *model.Session) error {
+		if err := identity.BindAgentSessionPrincipal(tx, sess); err != nil {
+			return err
+		}
+		return authz.BindAgentSessionTask(tx, sess)
+	})
 	h.HostKeys = asset.NewHostKeyService(db)
 	h.AuditService = audit.NewAuditLogService(&config.FeatureFlags{AuditLogEnabled: true})
 	t.Cleanup(func() { h.AuditService.Shutdown(context.Background()) })
@@ -101,11 +113,36 @@ func TestAccessRequestAgentLive(t *testing.T) {
 		t.Logf("PASS HTTP %s %s => 403 (bearer redacted)", surface.method, surface.path)
 	}
 	body := fmt.Sprintf(`{"items":[{"asset_id":1,"accounts":["testuser"]},{"asset_id":%d,"accounts":["testuser","root"]}],"reason":"agent live smoke","duration_minutes":60}`, second.ID)
-	r := httptest.NewRequest("POST", "/api/v1/access-requests", strings.NewReader(body))
-	r.Header.Set("Authorization", "Bearer "+issued.Token)
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, r)
+	submit := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/v1/access-requests", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+issued.Token)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	// The second asset is only viewable so far: a request needs standing connect permission on every asset.
+	w := submit()
+	require.Equal(t, 403, w.Code, w.Body.String())
+	var refused struct {
+		Code    string `json:"code"`
+		Details struct {
+			ItemIndex int  `json:"item_index"`
+			AssetID   uint `json:"asset_id"`
+		} `json:"details"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &refused))
+	require.Equal(t, "RULE_ACCESS_REQUEST_CONNECT_REQUIRED", refused.Code)
+	require.Equal(t, 1, refused.Details.ItemIndex)
+	require.Equal(t, second.ID, refused.Details.AssetID)
+	var created int64
+	require.NoError(t, db.Model(&model.AccessRequest{}).Count(&created).Error)
+	require.Zero(t, created)
+	t.Log("PASS request without connect permission => 403 RULE_ACCESS_REQUEST_CONNECT_REQUIRED, nothing created")
+	// Grant connect on that asset only, limited to the accounts the request names.
+	requester := uint(1)
+	require.NoError(t, db.Create(&model.AssetAuthorization{UserID: &requester, AssetID: &second.ID, Permission: model.PermissionConnect, Accounts: model.AccountScope{"testuser", "root"}, GrantedBy: 2}).Error)
+	w = submit()
 	require.Equal(t, 201, w.Code, w.Body.String())
 	var response struct {
 		ID    uint `json:"id"`
@@ -117,19 +154,24 @@ func TestAccessRequestAgentLive(t *testing.T) {
 	require.Len(t, response.Items, 2)
 	t.Logf("PASS step 1 agent created request=%d two assets; HTTP 201", response.ID)
 	_, err = requests.Approve(2, false, response.ID, authz.DecideInput{ItemID: response.Items[0].ID})
+	require.ErrorIs(t, err, authz.ErrSelfApproval)
+	t.Log("PASS owner cannot approve the agent's request")
+	_, err = requests.Approve(reviewer.ID, false, response.ID, authz.DecideInput{ItemID: response.Items[0].ID})
 	require.NoError(t, err)
 	narrow := []string{"testuser"}
 	duration := 15
-	_, err = requests.Approve(2, false, response.ID, authz.DecideInput{ItemID: response.Items[1].ID, Accounts: &narrow, DurationMinutes: &duration})
+	_, err = requests.Approve(reviewer.ID, false, response.ID, authz.DecideInput{ItemID: response.Items[1].ID, Accounts: &narrow, DurationMinutes: &duration})
 	require.NoError(t, err)
 	t.Log("PASS step 2 reviewer approved first and narrowed second accounts/duration")
 	// Same authenticated context accepted by the HTTP authentication layer; no JWT impersonation.
 	var subject gatewayapi.ConnectSubject
+	var authenticated *gin.Context
 	authRouter := gin.New()
 	authRouter.GET("/context", middleware.AuthMiddleware(h.AuthService), func(c *gin.Context) {
 		auth := middleware.GetAuthContext(c)
 		uid, _ := middleware.GetCurrentUserID(c)
 		subject = gatewayapi.ConnectSubject{UserID: uid, AuthMethod: auth.EffectiveMethod(), CredEpoch: auth.CredEpoch, ClientIP: "127.0.0.1"}
+		authenticated = c.Copy()
 	})
 	q := httptest.NewRequest("GET", "/context", nil)
 	q.RemoteAddr = "127.0.0.1:1234"
@@ -139,8 +181,7 @@ func TestAccessRequestAgentLive(t *testing.T) {
 	require.Equal(t, 200, authW.Code)
 	require.Equal(t, uint(1), subject.UserID)
 	issue := func(aid, account uint) (gatewayapi.ConnectGrant, *gatewayapi.Denial) {
-		c := gateTestContext("POST", "/in-process", nil)
-		return h.IssueConnectGrant(c, subject, &ConnectTokenRequest{AssetID: aid, AccountID: account, AccessRequestID: response.ID})
+		return h.IssueConnectGrant(authenticated, subject, &ConnectTokenRequest{AssetID: aid, AccountID: account, AccessRequestID: response.ID})
 	}
 	grantA, out := issue(1, accounts[1]["testuser"])
 	require.Nil(t, out)
@@ -226,7 +267,7 @@ func TestAccessRequestAgentLive(t *testing.T) {
 	// Preserve a pre-revocation grant and verify redemption rechecks the item.
 	stale, out := issue(1, accounts[1]["testuser"])
 	require.Nil(t, out)
-	_, err = requests.RevokeItem(2, false, "reviewer", response.ID, response.Items[0].ID, "e2e revoke")
+	_, err = requests.RevokeItem(reviewer.ID, false, reviewer.Username, response.ID, response.Items[0].ID, "e2e revoke")
 	require.NoError(t, err)
 	t.Log("PASS step 5 revoke first item with default access_revoke_disconnect=false")
 	require.NoError(t, wsA.SetReadDeadline(time.Now().Add(3*time.Second)))

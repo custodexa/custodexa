@@ -144,8 +144,12 @@ cx_rs_ext_revert() {
     cx_cmd "$(cx_rs_control_command revert)"
     return 1
   fi
+  # Once verified, retries only need local cleanup. The original settings
+  # and the export itself may already be gone on the next invocation.
+  cx_state_unset last_restore.db_covering
+  cx_rs_save || return 1
   cx_rs_abandon_rest || return 1
-  rm -f -- "$file"
+  rm -f -- "$file" || return 1
   cx_rs_plaintext_clear "$CX_RS_DIR" && cx_rs_settle reverted || return 1
   cx_line OK "$(cx_msg rs_ext_revert_done)"
 }

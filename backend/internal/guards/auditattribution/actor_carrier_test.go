@@ -25,6 +25,7 @@ import (
 // carrierExempt 不帶 API token 標示的組法：鍵為「相對路徑#函式#型別」。
 var carrierExempt = map[string]string{
 	"internal/modules/asset/host_inventory_service.go#HostAccountInventoryService.writeDoneAudit#InventoryActor": "盤點結束留痕以發起者身分寫入：盤點在背景工作執行，發起路由也不開放 API token",
+	"internal/modules/asset/executor_host_item.go#hostItemRun.loadAndRun#InventoryActor":                         "主機動作在背景工作執行，以授權脈絡記下的發起者身分寫入；發起的路由不開放 API token",
 	"internal/modules/identity/mapping_rule_preview.go#mappingWriteFromChange#Operator":                          "映射規則變更的影響預覽，只計算不寫入，不產生稽核列",
 	"internal/modules/identity/assignment_guard.go#systemOperator#Operator":                                      "系統操作者（閒置自動停用等背景工作），沒有請求",
 }

@@ -267,6 +267,12 @@
       "text": "{actor} performed \"{change}\" on the host key record[ of asset {asset_name}]: previous {previous_fingerprint}, adopted {adopted_fingerprint}."
     }
   },
+  "system_alert_severity_changed": {
+    "default": {
+      "title": "Alert severity changed",
+      "text": "{actor} changed the severity of \"{alert_type}\" from {severity_before} to {severity_after}."
+    }
+  },
   "notification_channel_changed": {
     "default": {
       "title": "Notification channel changed",
@@ -319,6 +325,12 @@
     "import": {
       "title": "API token attached a stored credential",
       "text": "{actor} used API token \"{token_name}\" to import assets; {asset_count} of them reference {credential_count} stored credential(s)."
+    }
+  },
+  "shared_drive_low_space": {
+    "default": {
+      "title": "Low disk space for Shared",
+      "text": "The disk that holds Shared has {free_bytes} free, below the configured {min_free_bytes}. New RDP connections have no Shared drive. Connections that already have Shared cannot start new uploads; those that could download still can. Connections with Shared can still copy files to it from the remote. If the database is on the same disk, filling it can stop the whole platform. Free up space as soon as possible."
     }
   },
   "passkey_only_admin": {

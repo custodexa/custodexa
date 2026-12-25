@@ -177,6 +177,11 @@
       "columns": {
         "users": ["passkey_admin_alerted_at"]
       }
+    },
+    {
+      "migration": "20261222_executor_host_jobs",
+      "tables": ["executor_host_provisions", "executor_host_jobs", "executor_host_job_items"],
+      "columns": {}
     }
   ]
 }

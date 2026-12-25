@@ -43,7 +43,7 @@ services:
     read_only: true
     tmpfs:
       # 兩塊可寫區的理由與正式版逐字相同（見 `docker-compose.yml`）：
-      # /tmp 供 RDP 磁碟重導的每連線暫存目錄，/home/guacd 供 FreeRDP 的家目錄
+      # /tmp 供 guacd 的暫存檔，/home/guacd 供 FreeRDP 的家目錄
       - /tmp
       - /home/guacd:uid=1000,gid=1000,mode=0700
     environment:
@@ -53,6 +53,11 @@ services:
     volumes:
       # 掛載錄影目錄，讓 guacd 可以寫入 typescript 錄製檔案（DATA_PATH 資料夾根）
       - ${DATA_PATH:-./data}/recordings:/var/lib/custodexa/recordings
+      # RDP 共用磁碟（遠端看到的 Shared）：每條連線一個目錄，由 guacd 寫入、backend 讀取與清除。
+      # RDP_SHARED_PATH 填主機目錄就放在那裡；填 rdp-shared-memory 改放記憶體（見檔尾的磁碟區）。
+      # 主機目錄必須是新建、只給這個用途的目錄，不能與其他資料或備份來源重疊：後端會改它的擁有者與權限。
+      # 兩個服務必須掛同一個來源、同一個容器內路徑。
+      - ${RDP_SHARED_PATH:-${DATA_PATH:-./data}/rdp-shared}:/var/lib/custodexa/rdp-shared
     networks:
       - custodexa-network
     healthcheck:
@@ -104,6 +109,10 @@ services:
       # 審計日誌和錄影檔案（DATA_PATH 資料夾根，預設 ./data；直掛 AUDIT_LOG_PATH/RECORDING_PATH）
       - ${DATA_PATH:-./data}/audit:/var/log/custodexa/audit
       - ${DATA_PATH:-./data}/recordings:/var/lib/custodexa/recordings
+      # RDP 共用磁碟，與 guacd 掛同一個來源。啟動時由程式把目錄設為只有圖形閘道的身分可用
+      # （1000:1000、0700），主機端不需事先建立或 chown。內容是使用者傳輸中的檔案，
+      # 連線結束時嘗試刪除，失敗時稍後重試；不列入備份。
+      - ${RDP_SHARED_PATH:-${DATA_PATH:-./data}/rdp-shared}:/var/lib/custodexa/rdp-shared
       # 錯誤碼 i18n 完備性測試：唯讀掛前端三語 locale 供 apiError bijection 核對
       # 掛載點統一在 /app（容器內專案根）下；testdata 為 Go 慣例目錄（go 工具鏈忽略）
       - ./frontend/src/i18n/locales:/app/testdata/locales:ro
@@ -195,6 +204,8 @@ services:
       # 離機取回暫存根（容器本地快取、非 volume——刻意不掛出：內容是已驗證的
       # 明文副本，容器重建即消失、不進備份範圍）
       OFFSITE_SPOOL_PATH: /var/lib/custodexa/offsite-spool
+      # RDP 共用磁碟的容器內路徑，與下方掛載成對；沒有這個鍵時檔案放在 guacd 的 /tmp、沒有下載
+      RDP_SHARED_DIR: /var/lib/custodexa/rdp-shared
       # apiError 完備性測試定位三語 locale（dev-only 唯讀掛載點）
       APIERROR_LOCALE_DIR: /app/testdata/locales
     depends_on:
@@ -268,6 +279,32 @@ services:
       - custodexa-network
     restart: unless-stopped
 
+  # SSH 認證測試專用靶機：與 ssh-test 同一個映像與帳密，差別只在關閉依來源位址的懲罰。
+  # 認證測試會刻意連續登入失敗，開著懲罰時後面的連線會被拒，測試就得固定等待。
+  # 只供測試使用，不開本機埠；ssh-test 維持預設值。
+  ssh-auth-test:
+    image: linuxserver/openssh-server:latest
+    container_name: custodexa-ssh-auth-test-dev
+    hostname: ssh-auth-test-server
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Taipei
+      - USER_NAME=testuser
+      - USER_PASSWORD=testpass123
+      - PASSWORD_ACCESS=true
+    volumes:
+      # 映像只執行有執行權限的腳本；healthcheck 核對設定確實寫入，sshd 在腳本之後才啟動
+      - ./docker/ssh-auth-test:/custom-cont-init.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "sshd.pam -T -f /config/sshd/sshd_config -h /config/ssh_host_keys/ssh_host_ed25519_key | grep -qx 'persourcepenalties no' && nc -z 127.0.0.1 2222"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - custodexa-network
+    restart: unless-stopped
+
   # 多帳號 SSH 測試靶機（root+testuser，rootful sshd 可切換使用者；
   # 供帳號切換與授權範圍驗證，與 ssh-test 並存）
   ssh-multi-test:
@@ -282,6 +319,44 @@ services:
       # 綁 localhost：root 可密碼登入的靶機不暴露到 LAN（僅本機除錯用；
       # backend 走 docker 網路不經此映射）
       - "127.0.0.1:2223:22"
+    networks:
+      - custodexa-network
+    restart: unless-stopped
+
+  # 可用 sudo 的 SSH 靶機兩台（BusyBox 系與 Debian 系）：專用帳號在主機上建立、重新佈署與移除的
+  # 測試對象。各有 root、免密碼 sudo、需要密碼 sudo、不能 sudo 四種登入帳號；Debian 那台另預放一個
+  # 與專用帳號預設名稱相同的帳號。帳密見 docs/dev/testing.md。
+  # 還原：docker compose exec -T <服務> target-restore
+  ssh-sudo-alpine:
+    image: custodexa/ssh-sudo-alpine:dev
+    pull_policy: never # 不從映像倉庫拉取；本機沒有映像時以本 repo 的原始碼建置。
+    build:
+      context: .
+      dockerfile: docker/ssh-sudo-target/Dockerfile.alpine
+    container_name: custodexa-ssh-sudo-alpine-dev
+    hostname: ssh-sudo-alpine
+    ports:
+      # 綁 localhost：root 可密碼登入的靶機不暴露到 LAN（backend 走 docker 網路不經此映射）
+      - "127.0.0.1:2224:22"
+    cap_add:
+      # 免密碼 sudo 之後的行程要讀上層行程的環境才知道這條連線的來源；一般 Linux 主機的 root 本來就有
+      - SYS_PTRACE
+    networks:
+      - custodexa-network
+    restart: unless-stopped
+
+  ssh-sudo-debian:
+    image: custodexa/ssh-sudo-debian:dev
+    pull_policy: never # 不從映像倉庫拉取；本機沒有映像時以本 repo 的原始碼建置。
+    build:
+      context: .
+      dockerfile: docker/ssh-sudo-target/Dockerfile.debian
+    container_name: custodexa-ssh-sudo-debian-dev
+    hostname: ssh-sudo-debian
+    ports:
+      - "127.0.0.1:2225:22"
+    cap_add:
+      - SYS_PTRACE # 同上
     networks:
       - custodexa-network
     restart: unless-stopped
@@ -649,6 +724,14 @@ volumes:
     driver: local
   k3s_output:
     driver: local
+  # RDP 共用磁碟的記憶體選項：.env 設 RDP_SHARED_PATH=rdp-shared-memory 時才會用到。
+  # 內容在主機重開機後消失；大小由所有連線合用，RDP_SHARED_SIZE 可寫 8g 或 50%。
+  rdp-shared-memory:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${RDP_SHARED_SIZE:-50%},mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"
 
 networks:
   custodexa-network:

@@ -279,6 +279,13 @@ var auditRouteRegistry = map[[2]string]routeAuditEntry{
 	{"GET", "/api/v1/assets/:id/executor/public-key"}:              {classResource, model.ResourceAsset, "命中分類器段 `assets`"},
 	{"GET", "/api/v1/assets/:id/executor/login-check"}:             {classResource, model.ResourceAsset, "命中分類器段 `assets`；唯讀"},
 	{"POST", "/api/v1/assets/:id/executor/login-check"}:            {classResource, model.ResourceAsset, "命中分類器段 `assets`；測試登入另有同交易專屬審計（開始、結束各一筆）"},
+	{"GET", "/api/v1/executor-host-jobs"}:                          {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`"},
+	{"POST", "/api/v1/executor-host-jobs"}:                         {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；一次作用於多台，不注入資產主體，工作與逐台另有交易內專屬審計"},
+	{"GET", "/api/v1/executor-host-jobs/:id"}:                      {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向工作，非資產 id"},
+	{"POST", "/api/v1/executor-host-jobs/:id/cancel"}:              {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向工作，另有交易內專屬審計"},
+	{"GET", "/api/v1/executor-host-jobs/:id/items"}:                {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向工作，非資產 id"},
+	{"POST", "/api/v1/executor-host-jobs/:id/retry"}:               {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向原工作，新工作另有交易內專屬審計"},
+	{"POST", "/api/v1/executor-host-jobs/precheck"}:                {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；唯讀預檢，不連主機也不寫入，記為讀取"},
 	{"DELETE", "/api/v1/assets/:id/files"}:                         {classResource, model.ResourceAsset, "命中分類器段 `assets`"},
 	{"GET", "/api/v1/assets/:id/files"}:                            {classResource, model.ResourceAsset, "命中分類器段 `assets`"},
 	{"GET", "/api/v1/assets/:id/files/download"}:                   {classResource, model.ResourceAsset, "命中分類器段 `assets`"},
@@ -462,6 +469,10 @@ var auditRouteRegistry = map[[2]string]routeAuditEntry{
 	{"POST", "/api/v1/schedules/next-runs"}:                                          {classResource, model.ResourceSchedule, "命中分類器段 `schedules`；無狀態預覽，不讀寫任何資料表"},
 	{"GET", "/api/v1/sessions"}:                                                      {classResource, model.ResourceSession, "命中分類器段 `sessions`"},
 	{"GET", "/api/v1/sessions/:id"}:                                                  {classResource, model.ResourceSession, "命中分類器段 `sessions`"},
+	{"GET", "/api/v1/sessions/:id/files"}:                                            {classResource, model.ResourceSession, "命中分類器段 `sessions`；對象判定通過後由 handler 標記略過通用列，成功與被拒各寫一筆 `file_list`；別人的或已結束的連線（404）仍由中介層留痕"},
+	{"POST", "/api/v1/sessions/:id/downloads"}:                                       {classResource, model.ResourceSession, "命中分類器段 `sessions`；對象判定通過後由 handler 標記略過通用列，被拒寫一筆 `file_download`，開始與結果由下載本身同步寫入；要求後沒有開始的沒有內容離開，不留列"},
+	{"GET", "/api/v1/sessions/:id/downloads"}:                                        {classResource, model.ResourceSession, "命中分類器段 `sessions`；對象判定通過後由 handler 標記略過通用列，規格明定進度查詢不留紀錄（下載期間每秒一次）"},
+	{"DELETE", "/api/v1/sessions/:id/downloads/:transfer"}:                           {classResource, model.ResourceSession, "命中分類器段 `sessions`；對象判定通過後由 handler 標記略過通用列，已開始的下載由它的結果列記為取消"},
 	{"GET", "/api/v1/sessions/:id/clipboard-events"}:                                 {classResource, model.ResourceClipboardEvent, "命中分類器段 `clipboard-events`；子資源前置特判先於容器段 sessions"},
 	{"GET", "/api/v1/sessions/:id/clipboard-events/:eventID/content"}:                {classResource, model.ResourceClipboardEvent, "命中分類器段 `clipboard-events`；單筆內容調閱＝取走證物本體，另有 handler 側逐筆 fail-close 留痕（AP-74），中介層本列為請求層留痕、兩者語義並存"},
 	{"GET", "/api/v1/sessions/:id/keystrokes"}:                                       {classResource, model.ResourceKeystrokeRecord, "命中分類器段 `keystrokes`；子資源前置特判先於容器段 sessions；只回中繼資料、不解密，不另寫 handler 側留痕"},
@@ -640,6 +651,9 @@ var auditRouteRegistry = map[[2]string]routeAuditEntry{
 		"[歸屬：他體系] 守衛攔下頁的確認送出，須早於認證系統可用；攔下模式寫不了審計列" +
 			"（段 2 未起且該模式不得產生任何資料庫寫入），失敗嘗試進 log、" +
 			"成功後的留痕由守衛的 `overridden` 事件承擔（details 帶確認者與確認前失敗次數）"},
+	{"POST", "/api/v1/sessions/:id/downloads/:transfer"}: {classNoIdentity, "",
+		"[歸屬：handler 自寫] 以一次性票證與 cookie 換取檔案內容，由瀏覽器以表單送出、帶不了登入憑證；" +
+			"開始與結果同步寫入 `file_download`（沒有寫成就不送出內容），票證無效與其他拒絕各寫一筆 `status=denied`"},
 	{"GET", "/api/v1/sessions/:id/monitor"}: {classNoIdentity, "",
 		"[歸屬：handler 自寫] 監控 WebSocket，token 於 handler 內自解析；" +
 			"留痕＝AP-70 `sshproxy/handler.go` `auditObserverJoin`（**本 change 新增**，" +

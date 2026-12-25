@@ -240,6 +240,11 @@ var baselineStructuralAssertions = map[string]string{
 	// 但語義變成全表；UNIQUE 被拿掉時重複分派會讓同一人收到兩則
 	"idx_system_alert_outbox_message_recipient": "CREATE UNIQUE INDEX idx_system_alert_outbox_message_recipient " +
 		"ON %s.system_alert_outbox USING btree (message_id, recipient_user_id) WHERE ((audience)::text = 'user'::text)",
+	// 同一資產至多一個未結束的主機動作項目。部分條件被拿掉時已結束的項目永久佔住資產、
+	// 第二個工作排不進來；UNIQUE 被拿掉時兩個工作會同時對同一台主機執行
+	"uniq_executor_host_job_items_active": "CREATE UNIQUE INDEX uniq_executor_host_job_items_active " +
+		"ON %s.executor_host_job_items USING btree (asset_id) " +
+		"WHERE ((status)::text = ANY ((ARRAY['queued'::character varying, 'running'::character varying])::text[]))",
 	// 到期部分索引含收件對象：投遞程序以（通道, 目的地版本, 收件對象）分組輪流取件
 	"idx_system_alert_outbox_due": "CREATE INDEX idx_system_alert_outbox_due ON %s.system_alert_outbox " +
 		"USING btree (source_channel_id, dest_version, audience, next_attempt_at) " +
@@ -350,6 +355,25 @@ var baselineCheckConstraints = map[string]string{
 	"notification_channels_direct_message_type_check": "notification_channels",
 	"system_alert_outbox_audience_check":              "system_alert_outbox",
 	"system_alert_outbox_recipient_ref":               "system_alert_outbox",
+	// 專用帳號主機動作：佈署紀錄的來源與狀態值域、標記形狀（被放寬時非十六進位的標記可寫入，
+	// 而標記會填進主機端腳本，形狀是腳本參數驗證之外的資料層防線）；工作的動作、鑰匙取得方式、
+	// 狀態值域與台數上下限；項目的狀態值域（被放寬時未結束的判定與部分唯一索引的條件對不上）
+	"executor_host_provisions_origin_check": "executor_host_provisions",
+	"executor_host_provisions_state_check":  "executor_host_provisions",
+	"executor_host_provisions_marker_check": "executor_host_provisions",
+	"executor_host_jobs_action_check":       "executor_host_jobs",
+	"executor_host_jobs_key_source_check":   "executor_host_jobs",
+	"executor_host_jobs_status_check":       "executor_host_jobs",
+	"executor_host_jobs_item_count_check":   "executor_host_jobs",
+	"executor_host_job_items_status_check":  "executor_host_job_items",
+	// 來源限定的選擇與「不知道目前設定」的處理值域：被放寬時不認得的值也能寫入，
+	// 送出與重試據以計算每一台清單的分支會落空
+	"executor_host_jobs_source_mode_check":         "executor_host_jobs",
+	"executor_host_jobs_source_unknown_mode_check": "executor_host_jobs",
+	// 項目的登入帳號來源：欄位沒有預設值，漏填的空字串靠這條擋下；被放寬時會默默失去來源
+	"executor_host_job_items_source_account_origin_check": "executor_host_job_items",
+	// 項目送出移除時的佈署來源：被放寬時不認得的值也能寫入，執行前的比對會落空
+	"executor_host_job_items_provision_origin_check": "executor_host_job_items",
 }
 
 func TestBaselineStructuralInvariantsPostgres(t *testing.T) {

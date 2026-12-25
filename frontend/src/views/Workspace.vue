@@ -146,7 +146,10 @@
               :account-id="tab.accountId"
               :protocol="tab.protocol"
               :asset-name="tab.name"
+              :active="tab.key === activeKey"
+              :sftp-enabled="tab.sftpEnabled"
               @status-change="tab.status = $event"
+              @downloads-change="tab.pendingDownloads = $event"
             />
           </div>
 
@@ -188,7 +191,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { h, ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { t } from '@/i18n'
 // 分頁型別圖示取 lucide-vue-next，維持全站 icon 體系一致
 import { Database, SquareTerminal, Monitor, Container } from 'lucide-vue-next'
@@ -288,21 +291,36 @@ function onDocumentClick() {
 
 function menuReconnect() {
   const tab = tabs.value.find((t) => t.key === tabMenu.value.key)
-  if (tab) {
-    // epoch 遞增強制面板 remount 重新撥接。
-    // 主控台另交還上一場會話：新面板首則要帶著它去問未收束單位的下場
-    tabs.value = tabs.value.map((t) =>
-      t.key === tab.key
-        ? {
-          ...t,
-          epoch: (t.epoch || 0) + 1,
-          status: 'connecting',
-          previousSessionId: t.kind === 'console' ? t.sessionId : t.previousSessionId
-        }
-        : t
-    )
-  }
   hideTabMenu()
+  if (!tab) return
+  // 重新連線會先斷線：還有下載時與按「斷線」問同一句
+  if (!tab.pendingDownloads) {
+    reconnect(tab)
+    return
+  }
+  confirmDestructive(
+    t('graphicsFiles.disconnectBody', { n: tab.pendingDownloads }),
+    t('graphicsFiles.disconnectTitle'),
+    { confirmButtonText: t('guacClient.disconnect'), cancelButtonText: t('graphicsFiles.stay') }
+  )
+    .then(() => reconnect(tab))
+    .catch(() => { /* 繼續使用：連線與下載都不變 */ })
+}
+
+function reconnect(tab) {
+  // epoch 遞增強制面板 remount 重新撥接。
+  // 主控台另交還上一場會話：新面板首則要帶著它去問未收束單位的下場
+  tabs.value = tabs.value.map((t) =>
+    t.key === tab.key
+      ? {
+        ...t,
+        epoch: (t.epoch || 0) + 1,
+        status: 'connecting',
+        pendingDownloads: 0,
+        previousSessionId: t.kind === 'console' ? t.sessionId : t.previousSessionId
+      }
+      : t
+  )
 }
 
 function menuDuplicate() {
@@ -315,7 +333,7 @@ function menuDuplicate() {
     } else {
       // 沿用原分頁的帳號：再問一次帳號等於把「複製分頁」降級成「重新開啟」
       createTab(
-        { ...asset, allowed_databases: tab.allowedDatabases },
+        { ...asset, allowed_databases: tab.allowedDatabases, sftp_enabled: tab.sftpEnabled },
         null,
         tab.accountId ? { id: tab.accountId, username: tab.accountUsername } : null,
         tab.accountPicked,
@@ -339,13 +357,19 @@ function needsCloseConfirm(tab) {
 
 function confirmClosing(closing, commit) {
   const unsettled = closing.filter(needsCloseConfirm)
-  if (!unsettled.length) {
+  // 圖形連線還沒有結果的下載，關閉後會停止；數字是這次要關閉的分頁合計
+  const pending = closing.reduce((sum, tab) => sum + (tab.pendingDownloads || 0), 0)
+  const lines = [
+    ...(pending ? [t('graphicsFiles.disconnectBody', { n: pending })] : []),
+    ...(unsettled.length ? [t('workspace.closeUnsettledMessage', { n: unsettled.length })] : []),
+  ]
+  if (!lines.length) {
     // 無未收束狀態：維持既有的「關即關」，不多一道確認
     commit()
     return
   }
   confirmDestructive(
-    t('workspace.closeUnsettledMessage', { n: unsettled.length }),
+    lines.length === 1 ? lines[0] : h('div', { class: 'close-confirm' }, lines.map((line) => h('p', line))),
     t('workspace.closeUnsettledTitle'),
     { confirmButtonText: t('workspace.closeUnsettledConfirm') }
   )
@@ -562,7 +586,10 @@ function createTab(asset, k8s, account, picked = false, kind = 'terminal') {
       pendingEventId: '',
       pendingSql: '',
       previousSessionId: null,
-      unsettled: false
+      unsettled: false,
+      // 圖形連線：還沒有結果的下載數；VNC 資產有沒有啟用檔案傳輸
+      pendingDownloads: 0,
+      sftpEnabled: asset.sftp_enabled === true
     }
   ]
   activeKey.value = key
@@ -756,4 +783,9 @@ defineExpose({ openTab, onAssetClick, openConsoleTab, closeTab, tabs, activeKey,
   justify-content: center;
   height: 100%;
 }
+</style>
+
+<!-- 對話框掛在頁面最外層，樣式不能限定在這個元件 -->
+<style>
+.close-confirm p + p { margin-top: 12px; }
 </style>

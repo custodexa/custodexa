@@ -7,7 +7,7 @@ setup() {
   # shellcheck source=scripts/release/migrations-json.sh
   . "$REPO/scripts/release/migrations-json.sh"
   # Called by the sourced release parser.
-  # shellcheck disable=SC2329
+  # shellcheck disable=SC2329,SC2317
   die() { echo "$*" >&2; exit 1; }
   TREE=$BATS_TEST_TMPDIR/source
   mkdir -p "$TREE/backend/internal/database"
@@ -20,9 +20,18 @@ fixture() {
 
 assert_versions() {
   local expected=$1
-  run migrations_json "$TREE"
+  run migrations_json "${2:-$TREE}"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ "$(jq -c . <<<"$output")" = "$expected" ]
+}
+
+assert_rejected() {
+  bats_require_minimum_version 1.5.0
+  run --separate-stderr migrations_json "$TREE"
+  if [ "$status" -eq 0 ] || [ -n "$output" ] || [ -z "$stderr" ]; then
+    echo "status=$status stdout=$output stderr=$stderr"
+    return 1
+  fi
 }
 
 @test "MANIFEST migrations include single-line entries" {
@@ -59,13 +68,69 @@ assert_versions() {
   [[ $output == *"unrecognized migration entry"* ]]
 }
 
-@test "real migrations slice has one MANIFEST id per Version field" {
-  run migrations_json "$REPO"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  actual=$(jq 'length' <<<"$output")
+@test "MANIFEST migrations ignore nested functions, comments, strings and runes" {
+  cat >"$TREE/backend/internal/database/migrations.go" <<'GO'
+/*
+var migrations = []Migration{
+  {Version: "ignored"},
+}
+*/
+var migrations = []Migration{ // }
+  {Version: "before"},
+  /* },
+     {Version: "comment"}, */
+  {
+    Down: func() error {
+      if ok {
+        _ = Other{Version: "nested"}
+        _ = "escaped \" }, // /* {"
+        _ = '}'
+        _ = `raw
+},
+{Version: "raw"},
+}`
+      }
+      return nil // },
+    },
+    Version: /* { */ "middle",
+  },
+  {Version: "after"},
+}
+GO
+  assert_versions '["before","middle","after"]'
+}
+
+@test "MANIFEST migrations never hide a missing or duplicate Version" {
+  local invalid
+  for invalid in '{Name: "Version: fake"}' '{Down: func() { _ = Other{Version: "nested"} }}' \
+    '{Version: "a", Version: "b"}' '{Version: ""}' '{Version: "a" + "b"}' \
+    '{Version: BaselineVersion}, {Version: "baseline_001"}' '{Version: "before"}'; do
+    fixture "{Version: \"before\"},
+    $invalid,
+    {Version: \"after\"},"
+    assert_rejected || { echo "$invalid"; return 1; }
+  done
+}
+
+@test "MANIFEST migrations reject unknown or unfinished input without a partial list" {
+  local invalid
+  for invalid in '{Version: "a"}, other,' '{Version: "a"}' '{Version: "a", Down: func() {},' \
+    '{Version: "a"}, /*' '{Version: "a", Name: `unfinished' '{Version: "a", Name: "unfinished'; do
+    fixture "{Version: \"before\"},
+    $invalid"
+    assert_rejected || { echo "$invalid"; return 1; }
+  done
+  printf 'var migrations = []Migration{\n{Version: "a"},\n' >"$TREE/backend/internal/database/migrations.go"
+  assert_rejected
+}
+
+@test "real migrations slice matches every MANIFEST id in order" {
+  local base expected
+  base=$(cut -d'"' -f2 < <(grep '^const BaselineVersion = ' "$REPO/backend/internal/database/baseline.go"))
   expected=$(sed -n '/^var migrations = \[\]Migration{$/,/^}$/p' "$REPO/backend/internal/database/migrations.go" |
-    grep -c 'Version:')
-  [ "$actual" -eq "$expected" ]
+    sed -nE 's/^[[:space:]]*[{]?[[:space:]]*Version:[[:space:]]*([^,]+),.*/\1/p' |
+    sed "s/^BaselineVersion$/\"$base\"/" | jq -cs .)
+  assert_versions "$expected" "$REPO"
 }
 
 # ---------- runtime markers ----------
@@ -129,10 +194,10 @@ markers_tree() {
   markers_block "$b"
   run runtime_markers_json "$REPO"
   [ "$status" -eq 0 ] || return 1
-  ! markers_pinned "$output"
+  if markers_pinned "$output"; then return 1; fi
 }
 
 @test "MANIFEST: build-package writes runtime_markers next to migrations" {
-  grep -q 'markers=$(runtime_markers_json "$source")' "$REPO/scripts/release/build-package.sh"
-  grep -q 'runtime_markers: $markers' "$REPO/scripts/release/build-package.sh"
+  grep -qF "markers=\$(runtime_markers_json \"\$source\")" "$REPO/scripts/release/build-package.sh"
+  grep -qF "runtime_markers: \$markers" "$REPO/scripts/release/build-package.sh"
 }

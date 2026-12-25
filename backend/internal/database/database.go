@@ -275,6 +275,11 @@ var schemaParityModels = []interface{}{
 	// 受兩層 parity 守衛；外鍵與挑戰值用途的值域約束只在 DDL
 	&model.WebAuthnCredential{},
 	&model.WebAuthnChallenge{},
+	// 專用帳號主機動作三張表。由增量 migration 20261222_executor_host_jobs 建表，走
+	// schemaDDLStatements() 受兩層 parity 守衛；外鍵、值域約束與未結束項目的部分唯一索引只在 DDL
+	&model.ExecutorHostProvision{},
+	&model.ExecutorHostJob{},
+	&model.ExecutorHostJobItem{},
 }
 
 // SchemaParityModels 回傳 schemaParityModels 的副本。

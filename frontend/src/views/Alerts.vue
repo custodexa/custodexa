@@ -765,7 +765,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CircleCheck, CircleAlert, Clock, RefreshCw } from 'lucide-vue-next'
@@ -882,6 +882,20 @@ const applyDashboardQuery = () => {
     if (!Number.isNaN(a.getTime()) && !Number.isNaN(b.getTime())) timeRange.value = [a, b]
   }
 }
+// 明細的「前往系統告警分級」帶 ?tab=systemAlerts 進來：切到該頁籤並關上明細。
+// 同頁連過來時元件不會重新掛載，所以另外看路由；用過即從網址移除，回到別的頁籤後同一個連結仍有效
+const applyTabQuery = () => {
+  const route = router.currentRoute?.value
+  if (route?.path !== '/alerts' || route.query?.tab !== 'systemAlerts') return
+  if (canManageSystemAlerts.value) {
+    activeTab.value = 'systemAlerts'
+    systemDetailVisible.value = false
+  }
+  const query = { ...route.query }
+  delete query.tab
+  void router.replace({ path: route.path, query })
+}
+watch(() => router.currentRoute?.value?.query?.tab, applyTabQuery)
 const clearCarriedRange = () => {
   carriedStart.value = ''
   carriedEnd.value = ''
@@ -1216,6 +1230,7 @@ const severityLabel = (severity) =>
 
 onMounted(() => {
   applyDashboardQuery()
+  applyTabQuery()
   void fetchAlerts()
   if (canManageRules.value) {
     void fetchRules()

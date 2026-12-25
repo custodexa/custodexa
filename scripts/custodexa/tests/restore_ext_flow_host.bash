@@ -97,3 +97,15 @@ rs_ext_flow_run() {
 }
 rs_ext_flow_resume() { run bash "$ROOT/custodexa.sh" restore --resume --lang en </dev/null; }
 rs_ext_flow_result() { jq -r '."last_restore.result"' "$ROOT/state.json"; }
+
+# The private pre-restore snapshots, lists and verified safety export are retained.
+rs_ext_clean() {
+  local staging leftover
+  staging=$(jq -r '."last_restore.staging"' "$ROOT/state.json")
+  [ -d "$staging" ] || return 1
+  leftover=$(find "$staging" \( -name files-tls -o -name files-audit -o -name files-recordings \
+    -o -name '*.tar.gz' -o -name db.dump -o -name env.bak -o -name env.merged -o -name key.raw \
+    -o -name '*.sql' -o -name grants -o -name grants.kept -o -name .pgpass -o -name cert.pem \
+    -o -name db-ca.pem -o -name privkey.pem -o -name nginx-tls.conf.template \)) || return 1
+  [ -z "$leftover" ] || { echo "$leftover"; return 1; }
+}

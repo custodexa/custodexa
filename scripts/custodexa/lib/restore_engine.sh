@@ -4,6 +4,9 @@
 # shellcheck disable=SC2034
 cx_rs_run() {
   local phase rc step release=$CX_ROOT/releases/$CX_RS_VERSION
+  CX_OVERLAYS=$(cx_rs_get deploy.overlays)
+  CX_COMPOSE_ENV=$CX_ROOT/.env
+  [ -f "$CX_COMPOSE_ENV" ] || CX_COMPOSE_ENV=$CX_RS_DIR/env.merged
   while :; do
     phase=$(cx_rs_phase_value)
     rc=0
@@ -77,9 +80,6 @@ cx_rs_run() {
 # log and checked host choices; only the first unfinished stage is run again.
 cx_rs_execute() {
   local rc=0
-  CX_OVERLAYS=$(cx_rs_get deploy.overlays)
-  CX_COMPOSE_ENV=$CX_ROOT/.env
-  [ -f "$CX_COMPOSE_ENV" ] || CX_COMPOSE_ENV=$CX_RS_DIR/env.merged
   cx_rs_run || rc=$?
   if [ "$rc" = 0 ]; then cx_rs_finish || rc=$?; fi
   # A held external database printed its own stop screen.
@@ -100,7 +100,8 @@ cx_rs_continue() {
       if cx_br_flags_given && { [ "$(cx_state_get last_restore.phase)" != prepared ] || [ "$(cx_state_get last_restore.covering)" = 1 ]; }; then
         cx_line FAIL "$(cx_msg rs_safety_flags_phase)"; return 2
       fi
-      cx_rs_resume_input && cx_rs_execute ;;
+      if cx_rs_recordings_checked; then cx_rs_finish
+      else cx_rs_resume_input && cx_rs_execute; fi ;;
     revert) cx_rs_revert || rc=$?; [ "$rc" != 1 ] || cx_rs_failure; return "$rc" ;;
     abandon) cx_rs_abandon || rc=$?; [ "$rc" != 1 ] || cx_rs_failure; return "$rc" ;;
   esac

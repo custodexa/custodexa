@@ -540,8 +540,11 @@ const singleVisible = ref(false)
 const singleTarget = ref(null)
 const singleForm = ref({ disposition: 'benign', note: '' })
 const singleSubmitting = ref(false)
+// 每次開啟加一：送出途中按「取消」或改開別筆後，只關閉送出的那一次
+let singleSeq = 0
 
 const openSingle = (row) => {
+  singleSeq += 1
   singleTarget.value = row
   singleForm.value = { disposition: 'benign', note: '' }
   singleVisible.value = true
@@ -549,13 +552,14 @@ const openSingle = (row) => {
 
 const submitSingle = async () => {
   if (!singleTarget.value) return
+  const seq = singleSeq
   singleSubmitting.value = true
   try {
     await reviewAlert(singleTarget.value.id, {
       disposition: singleForm.value.disposition,
       note: singleForm.value.note.trim(),
     })
-    singleVisible.value = false
+    if (seq === singleSeq) singleVisible.value = false
   } catch (error) {
     // 錯誤由全域攔截器提示；不論成敗都重取，畫面以伺服器現況為準
     console.error('審閱告警失敗:', error?.response?.status)

@@ -104,7 +104,7 @@ func runSystemAlertCatalogRouteCases(t *testing.T) {
 	newEnv := func(t *testing.T) (*gorm.DB, *recordingAuditTx, *api.SystemAlertHandler) {
 		db := newSystemAlertRouteDB(t)
 		tx := &recordingAuditTx{}
-		return db, tx, api.NewSystemAlertHandler(audit.NewSystemAlertCatalogService(db, tx), nil)
+		return db, tx, api.NewSystemAlertHandler(audit.NewSystemAlertCatalogService(db, tx).WithSystemAlertSink(audit.NewSystemAlertSink(nil)), nil)
 	}
 	superAdmin := principalWith(model.BuiltinSuperAdmin, model.RoleAdmin)
 	securityAdmin := principalWith(model.BuiltinSecurityAdmin, "系統安全管理員")
@@ -171,14 +171,14 @@ func runSystemAlertCatalogRouteCases(t *testing.T) {
 		}
 	})
 
-	t.Run("目錄得 23 種且與登錄一致，筆數只在具稽核檢視時出現", func(t *testing.T) {
+	t.Run("目錄得 25 種且與登錄一致，筆數只在具稽核檢視時出現", func(t *testing.T) {
 		db, _, h := newEnv(t)
 		var want []string
 		for _, d := range audit.SystemAlertCatalog() {
 			want = append(want, string(d.Type))
 		}
-		if len(want) != 23 {
-			t.Fatalf("登錄應為 23 種，實為 %d", len(want))
+		if len(want) != 25 {
+			t.Fatalf("登錄應為 25 種，實為 %d", len(want))
 		}
 		if err := db.Create(&model.SystemAlertSeverityOverride{AlertType: "management_role_granted", Severity: "low", UpdatedBy: 1}).Error; err != nil {
 			t.Fatal(err)
@@ -201,8 +201,8 @@ func runSystemAlertCatalogRouteCases(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &withAudit); err != nil || w.Code != 200 {
 			t.Fatalf("解析失敗 %d %v", w.Code, err)
 		}
-		if len(withoutAudit.Types) != 23 || len(withAudit.Types) != 23 {
-			t.Fatalf("目錄筆數 %d／%d，應皆為 23", len(withoutAudit.Types), len(withAudit.Types))
+		if len(withoutAudit.Types) != 25 || len(withAudit.Types) != 25 {
+			t.Fatalf("目錄筆數 %d／%d，應皆為 25", len(withoutAudit.Types), len(withAudit.Types))
 		}
 		for i, k := range want {
 			if withoutAudit.Types[i].Key != k || withAudit.Types[i].Key != k {
@@ -283,10 +283,10 @@ func runSystemAlertCatalogRouteCases(t *testing.T) {
 		}
 	})
 
-	t.Run("分級調為低後仍產生告警並排入投遞佇列，明細回投遞狀態與操作日誌", func(t *testing.T) {
+	t.Run("分級調為低後仍產生告警並排入符合門檻的通道，明細回投遞狀態與操作日誌", func(t *testing.T) {
 		db, _, h := newEnv(t)
 		if err := db.Create(&model.NotificationChannel{Name: "ops", Type: "webhook", URL: "https://hook.example.test/x",
-			Enabled: true, Language: "zh-TW", MinSeverity: "high"}).Error; err != nil {
+			Enabled: true, Language: "zh-TW", MinSeverity: "low"}).Error; err != nil {
 			t.Fatal(err)
 		}
 		w := doJSON(newSystemAlertRouteEngine(h, securityAdmin), "PUT", "/api/v1/system-alert-types/management_role_granted", `{"severity":"low"}`)

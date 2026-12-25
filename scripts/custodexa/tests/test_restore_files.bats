@@ -60,3 +60,11 @@ setup() { rs_files_host; }
   [ "$status" = 0 ] || { echo "$output"; return 1; }
   [ ! -e "$RS_FILES_TEMPLATE.before-restore-import-test" ]
 }
+@test "restore files: the RDP shared drive is not part of a restore, no file of an ended session comes back" {
+  export RS_FILES_REC=true
+  [ ! -e "$ROOT/data/rdp-shared" ]
+  rs_files_run
+  [ "$status" = 0 ] || { echo "$output"; return 1; }
+  [ -f "$ROOT/data/recordings/other.cast" ]
+  [ ! -e "$ROOT/data/rdp-shared" ]
+}

@@ -362,7 +362,7 @@ contributions under a closed-source license.
 
 ### Third-Party Components
 
-The distribution also contains 219 third-party components, each retaining its original
+The distribution also contains 297 third-party components, each retaining its original
 license; see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) for the inventory,
 [NOTICE](NOTICE) for Apache License 2.0 attribution notices, and [`licenses/`](licenses/)
 for copies of the license texts.

@@ -1,0 +1,6 @@
+#!/usr/bin/with-contenv bash
+# Runs before sshd starts. The authentication tests make rejected logins on purpose, one after
+# another from a single address; per-source penalties would refuse the next test's connection.
+set -eu
+conf=/config/sshd/sshd_config
+grep -qx 'PerSourcePenalties no' "$conf" || printf '\nPerSourcePenalties no\n' >> "$conf"

@@ -1,6 +1,11 @@
 # Custodexa - API 規格文件
 
-> 最後更新：2026-12-02（passkey 的修正：對外位址明寫協定預設埠時，`origin` 不寫出預設埠；passkey 名稱另拒絕格式字元；改名與登錄、其他改名逐一執行；刪除帳號時一併刪除該帳號的 passkey 與未用完的挑戰值；強制註冊的驗證器 App 設定與 passkey 選項在寫入前檢查憑證世代；簽章計數器在提交點原子判定；帳號完全沒有可用驗證方式時，第一步的登入列 details 帶 `reason`。路由未變）
+> 最後更新：2026-12-24（新增專用帳號主機工作七條端點、移除的確認值與重試分組；`GET /assets/:id/executor` 新增 `deployment`、`latest_host_item`；操作日誌的 `resource` 值域補齊）
+> 前次更新：2026-12-24（新增圖形連線的檔案列表與下載端點，以及圖形連線的檔案指令行為；操作日誌 `status` 新增 `unknown`；系統告警新增 `shared_drive_low_space`）
+> 前次更新：2026-12-24（告警分級調整的交易與投遞規則）
+> 前次更新：2026-12-22（安全政策新增文字型鍵 `executor_source_addresses`（平台連到主機時的來源位址清單），變更稽核的詳情另帶 `old_count`、`new_count`。路由未變）
+> 前次更新：2026-12-21（系統安全告警依通道門檻篩選，明細新增 `skipped_channels`）
+> 前次更新：2026-12-02（passkey 的修正：對外位址明寫協定預設埠時，`origin` 不寫出預設埠；passkey 名稱另拒絕格式字元；改名與登錄、其他改名逐一執行；刪除帳號時一併刪除該帳號的 passkey 與未用完的挑戰值；強制註冊的驗證器 App 設定與 passkey 選項在寫入前檢查憑證世代；簽章計數器在提交點原子判定；帳號完全沒有可用驗證方式時，第一步的登入列 details 帶 `reason`。路由未變）
 > 前次更新：2026-12-03（管理端停用 MFA 一併使該帳號既有的會話失效；登入第二步的失敗稽核列帶上帳號。路由不變）。再前次：2026-12-01（passkey 作為登入第二步：新增十條路由——登入第二步 `POST /auth/mfa/passkey/options`、`/verify`，強制註冊 `POST /auth/mfa/enroll/passkey/options`、`/finish`，自助管理 `GET /auth/passkeys`、`POST /auth/passkeys/register/options`、`/register/finish`、`/confirm/options`、`PATCH`／`DELETE /auth/passkeys/:id`；登入回應新增 `mfa_methods`、`mfa_unavailable_reason`、`enrollment_methods`、`enrollment_totp_required`、`mfa_totp_bind_required`、`totp_bind_token`（passkey 全部登錄在另一個網址時，即使另有可用方式也帶 `mfa_unavailable_reason`），`GET /auth/passkeys` 帶 `origin`，`user` 與 `GET /auth/me` 新增 `passkey_count`；新的受限憑證 `totp_bind_token`（scope `mfa_totp_bind`）；`POST /auth/mfa/setup` 新增選填 `passkey_assertion`；具帳號管理權限的帳號須保留驗證器 App；`POST /users/:id/mfa/disable` 一併移除全部 passkey，回應帶 `passkeys_removed`；使用者列表與單筆讀取新增 `passkey_count`、`totp_required_missing`，單筆讀取另帶逐把的 `passkeys`；驗證碼路徑的登入成功稽核列帶 `mfa_factor`；passkey 登錄、改名、刪除與管理端停用的稽核列 details 新增 `confirmed_with`、`old_name`、`target_username`，刪除被拒列帶 `passkey_name`，登入第二步沒有可用 passkey 的失敗列帶 `reason`；新增十九個錯誤碼。路由新增十條）
 > 前次更新：2026-11-23（每日簽核大量處理：新增路由 `POST /command-alerts/batch-review`（一次請求審閱至多 500 筆告警，`alert:manage`；可含審閱者本人觸發的告警，須明示確認筆數；逐筆回報結果，已有審閱結果者帶既有處置分類；交易 30 秒時限、不因用戶端中斷而中止；新增錯誤碼 `VALIDATION_ALERT_BATCH_TOO_LARGE`、`CONFLICT_ALERT_BATCH_SELF_ACK`）；`GET /daily-reviews/days/:date` 的未審閱告警新增 `reason_code`、`username`、`asset_name`、`target_kind`、`target_id`、`params`；`GET /daily-reviews/pending` 每一天新增 `unreviewed_alert_types`；單筆審閱的稽核列 details 新增 `self_review`；`RULE_ALERT_BATCH_SELF_TRIGGERED` 的說明改寫。路由新增一條）
 > 前次更新：2026-11-21（登入後回到原頁：`POST /auth/login` 新增選填 `next`，成功與三種中間狀態回應帶 `redirect_next`；單一登入發起的 `next` 改用同一個較窄的判準，只收七個站內頁面與 `tab`、`request`、`user_id` 三個查詢鍵，其他路徑改回 `/`。定向通知：新增系統事件 `targeted_notification_undelivered`，`notification_channel_changed` 新增 `dm_auto_off`；改密工作提醒改以系統事件 `credential_rotation_alert` 送出，不再是指令告警的形狀；通道新增 `direct_message_enabled`（對個人派送）與唯讀的 `direct_message_url_allowed`；投遞紀錄新增 `audience` 篩選與每列 `audience`、`recipient_username`、`recipient_slack_id`；測試發送新增 `to_self`；新增錯誤碼 `VALIDATION_CHANNEL_DM_CONFLICT`、`VALIDATION_CHANNEL_DM_URL_NOT_ALLOWED`、`VALIDATION_CHANNEL_DM_TYPE_UNSUPPORTED`、`VALIDATION_DELIVERY_AUDIENCE`；路由不變。通知投遞層：新增路由 `GET /notification-channels/:id/deliveries`（投遞紀錄，分頁，`state` 篩選，回應帶 `pending_counts` 與每列 `throttled_since`）；通道新增類型 `slack_app` 與欄位 `target`，回應新增 `destination_changed_at`、`destination_version`，列表另帶 `health`；更新改為在交易內依現值判斷：改型別須同時帶網址、`slack_app` 改網址須同時帶 token；測試發送本文新增可選的 `shape`，平台回報的失敗回 200 帶 `platform_error`；新增錯誤碼 `VALIDATION_CHANNEL_TARGET`、`VALIDATION_CHANNEL_SECRET`、`VALIDATION_CHANNEL_SECRET_REQUIRED`、`VALIDATION_CHANNEL_TYPE_CHANGE_NEEDS_URL`、`VALIDATION_CHANNEL_URL_CHANGE_NEEDS_SECRET`、`VALIDATION_DELIVERY_STATE`；webhook 三種形狀新增頂層 `notification` 物件，既有欄位不變，`management_role_granted`（角色定義變更）不再把角色名稱放在 `recipient`（值的更正），連線申請的逐項拒絕與逐項撤銷新增 `item_asset_name`；系統告警明細的送達項新增 `reason_code`、`last_error`、`end_reason`、`channel_disabled`；投遞規則改為最多嘗試 48 次，指令告警與系統事件改為持久投遞；連線申請的逐項核准新增 `item_asset_name`、`approved_item_count` 與 `pending_item_count`，建立與核准新增 `duration_minutes`（`duration_hours` 維持只在整小時時帶），核准、拒絕、撤銷的 `notification.actor` 改為做決定或撤銷的人；投遞紀錄、通道健康與系統告警明細的錯誤文字只留 HTTP 狀態碼與平台錯誤碼；測試發送被轉址規則擋下時回 200 帶 `reason_code`。路由新增一條）
@@ -365,6 +370,13 @@ docker compose run --rm --no-deps -v ./docs:/app/cmd/server/testdata/docs-rw bac
 | GET | `/api/v1/dashboard/retention-adjustments` | always |
 | GET | `/api/v1/db-console` | always |
 | GET | `/api/v1/db-console/sessions/:id/results/:event_id/export` | always |
+| GET | `/api/v1/executor-host-jobs` | always |
+| POST | `/api/v1/executor-host-jobs` | always |
+| GET | `/api/v1/executor-host-jobs/:id` | always |
+| POST | `/api/v1/executor-host-jobs/:id/cancel` | always |
+| GET | `/api/v1/executor-host-jobs/:id/items` | always |
+| POST | `/api/v1/executor-host-jobs/:id/retry` | always |
+| POST | `/api/v1/executor-host-jobs/precheck` | always |
 | GET | `/api/v1/identity-sources` | always |
 | GET | `/api/v1/identity-sources/:type/:sourceId/external-groups` | always |
 | PUT | `/api/v1/identity-sources/:type/:sourceId/external-groups/:externalGroupId` | always |
@@ -478,6 +490,11 @@ docker compose run --rm --no-deps -v ./docs:/app/cmd/server/testdata/docs-rw bac
 | GET | `/api/v1/sessions/:id/clipboard-events` | always |
 | GET | `/api/v1/sessions/:id/clipboard-events/:eventID/content` | always |
 | GET | `/api/v1/sessions/:id/commands` | always |
+| GET | `/api/v1/sessions/:id/downloads` | always |
+| POST | `/api/v1/sessions/:id/downloads` | always |
+| DELETE | `/api/v1/sessions/:id/downloads/:transfer` | always |
+| POST | `/api/v1/sessions/:id/downloads/:transfer` | always |
+| GET | `/api/v1/sessions/:id/files` | always |
 | GET | `/api/v1/sessions/:id/keystrokes` | always |
 | POST | `/api/v1/sessions/:id/keystrokes/view` | always |
 | GET | `/api/v1/sessions/:id/monitor` | always |
@@ -2837,6 +2854,20 @@ GET    /api/v1/assets/:id/executor/login-check （asset:executor-manage；最近
 不帶識別、名稱與台數；不具憑證檢視能力者拿到精簡形狀）。`PUT` 的成功回應與 `GET` 同形，同樣帶這兩欄。
 `source` 屬設定者本來就知道的事實，不含秘密。
 
+**主機部署狀態**（只在 `GET` 回傳）：已設定時另回 `deployment`。
+
+| `deployment` 欄位 | 說明 |
+|---|---|
+| `status` | `none`（沒有平台的部署紀錄）、`pending`（已登錄，主機尚未確認完成）、`deployed` |
+| `origin` | `created`（由平台建立）、`adopted`（接管既有帳號）；`none` 時為 `""` |
+| `deployed_at` | 最近一次部署完成的時間，沒有時為 `null` |
+| `source_state` | `restricted`（有限定來源）、`unrestricted`、`uncertain`（主機上的設定不確定）；不是 `deployed` 時為 `""` |
+| `source_count`、`source_outdated` | 限定幾項，以及是否與安全政策現在的清單不同；只在 `restricted` 時有意義 |
+
+不論有沒有設定都回 `latest_host_item`：這台還沒結束的主機工作項目；沒有的話，為最近一次以失敗或中斷結束的項目。
+最近一次成功，或專用帳號之後已清除、更換或另行設定時為 `null`。欄位同「專用帳號主機工作 API」的逐台項目，
+另加 `action`、`source_mode`、`source_unknown_mode`、`run_inventory`、`adopt`。
+
 **設定與更換**（`PUT`）：本文帶 `source` 與 `expected_account_id`（必帶；`0` 表示送出者認為目前沒有專用帳號，
 非零為要換掉的那一筆的 `account_id`，與當下不符回 409 `RULE_EXECUTOR_STATE_CHANGED`）。四種來源：
 
@@ -2884,8 +2915,8 @@ ssh 資產，其餘回 422 `RULE_EXECUTOR_CHECK_PLATFORM_UNSUPPORTED`（不撥�
 - `GET` 回 `{tested, stale, success, code, method, inventory_read, account_username?, checked_at?}`。尚未測試過時
   `tested` 與 `stale` 皆為 false；有結果但專用帳號的掛載、憑證或就位的秘密版本已與測試當時不同時 `stale` 為 true、
   不帶結果內容（舊結果不當作現況）；其餘 `tested` 為 true。
-- 同一專用帳號與改密、盤點互斥：等不到互斥（5 秒）回 409 `CONFLICT_EXECUTOR_CHECK_BUSY`；發起後專用帳號已被清除或
-  更換回 409 `RULE_EXECUTOR_STATE_CHANGED`。每操作者、每資產與全域各設有上限（同時數或頻率），另有與專用帳號盤點共用的
+- 同一專用帳號與改密、盤點互斥：等不到互斥（5 秒）回 409 `CONFLICT_EXECUTOR_CHECK_BUSY`；等候互斥後、連線前檢查發現專用帳號已被清除、
+  更換或改名，回 409 `RULE_EXECUTOR_STATE_CHANGED`。每操作者、每資產與全域各設有上限（同時數或頻率），另有與專用帳號盤點共用的
   目標身分上限，超過回 429 `RULE_EXECUTOR_CHECK_RATE_LIMITED`；429 與其他錯誤都不帶 `Retry-After` 與任何數值。
   內部錯誤回 500 `INTERNAL_EXECUTOR_CHECK`。回應與審計都不含遠端輸出、指紋或任何秘密。
 - 撥號走主機金鑰的背景路徑（`path` 為 `executor_login_check`）：指紋與記錄不符時不送出憑證。時限：撥號 15 秒、
@@ -3469,6 +3500,417 @@ SSH 首連記錄 host key（SSH 終端、SFTP、SSH 直連測試、改密與輪�
 | DELETE | `/assets/:id/host-key` | 重置（主機重灌場景）：標記本資產「重置待記錄」，下次連線直接記錄當次指紋並清除觀察紀錄；只有沿用記錄（無自身記錄）時同樣可重置；不刪任何記錄列。生效的重置同交易產生 `host_key_record_changed` 告警（告警寫不進去即不生效）。本資產自身與同位址皆無記錄，或本資產已標記待重置（重複重置）時，回 404 無可重置，不發告警。有待確認指紋時建議改用採用 | 超級管理員保留（不可指派給自訂角色）；路由層即只放行超級管理者，非超管回 403 `AUTH_PERMISSION_DENIED`（單一形狀），鏈上另有同判定的第二道 |
 
 
+## 專用帳號主機工作 API
+
+以工作的形式，在多台 Linux 主機上建立、重新部署或移除堡壘機專用帳號，或只做測試登入與盤點。平台以資產上既有的登入帳號連到主機執行。
+一個工作只有一種動作，含 1 到 500 個資產，每個資產是一個項目，由背景逐台執行。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/executor-host-jobs/precheck` | 預檢：逐台判定會不會執行，不連主機、不寫入 |
+| POST | `/executor-host-jobs` | 送出工作 → 202 |
+| GET | `/executor-host-jobs` | 工作清單 |
+| GET | `/executor-host-jobs/:id` | 工作摘要與重試分組 |
+| GET | `/executor-host-jobs/:id/items` | 逐台項目 |
+| POST | `/executor-host-jobs/:id/cancel` | 取消排隊中的項目 |
+| POST | `/executor-host-jobs/:id/retry` | 把沒有成功的項目開成新工作 → 202 |
+
+**權限**：七條都需要 `asset:executor-manage`，沒有時回 403 `AUTH_PERMISSION_DENIED`。個人 API token 與自動化帳號不能使用。
+- 可以看到的工作：自己發起的，以及至少有一台在自己管理範圍內的。對全系統持有 `asset:executor-manage` 的使用者看得到全部。看不到的工作與不存在的工作都回 404 `NOTFOUND_EXECUTOR_HOST_JOB`。
+- 範圍外的主機不列出，只在 `out_of_scope_asset_count` 給台數；其他數字、分組與提示都只算範圍內的。`can_cancel` 與取消的回應例外，算的是整份工作。
+- 取消與重試限發起者，或對全系統持有 `asset:executor-manage` 的使用者；看得到但沒有資格時回 403。兩者都不限於看得到的主機，見「取消」與「重試」。
+- 每一台開始前，會以發起者當時的權限再判定一次。
+
+**共通格式**：
+- 成功的回應包在 `data` 裡；清單另有同層的 `total`、`page`、`page_size`。
+- 時間為 RFC 3339。沒有值的時間、識別與物件為 `null`，沒有值的字串為 `""`，欄位不省略。
+- 回應不含秘密、公鑰、主機上的 uid 與家目錄，來源位址只給項數。
+- `reason_code` 是每一台的結果，不是 HTTP 錯誤碼，值見「原因碼」。
+
+| 名稱 | 值 |
+|---|---|
+| `action` | `provision`（建立）、`redeploy`（重新部署）、`remove`（在主機上移除）、`verify`（只做測試登入與盤點） |
+| 工作 `status` | `running`、`completed`、`cancelled`（有人取消，而且沒有執行中的項目） |
+| 項目 `status` | `queued`、`running`、`succeeded`、`failed`、`skipped`、`cancelled`、`interrupted` |
+| 步驟 `step` | `register`、`connect`、`host`、`record`、`login_check`、`inventory`、`clear` |
+| 步驟 `result` | `ok`、`failed`、`reverted`（只用於 `register`：主機沒有改動，平台上的登錄已撤回） |
+| 重試 `category` | `ready`、`credential_check`、`host_check`、`not_started` |
+
+各動作的步驟：`provision` 為 register、connect、host、record、login_check、inventory；`redeploy` 為 connect、host、record、login_check；
+`remove` 為 connect、host、clear；`verify` 為 login_check、inventory。`run_inventory` 為 `false` 時沒有 inventory。
+
+共用的物件：
+
+| 物件 | 欄位 |
+|---|---|
+| 資產 `asset` | `id`、`name`、`host`、`deleted`（資產已刪除） |
+| 登入帳號 `login_account` | `id`、`username`（帳號已刪除時為 `""`）、`origin`（`default` 取自資產的預設帳號，`specified` 為操作者指定）。整個物件為 `null` 時看同層的 `login_account_available`：`true` 表示有登入帳號但呼叫者不能檢視，`false` 表示沒有 |
+| 各狀態台數 `counts` | `queued`、`running`、`succeeded`、`failed`、`skipped`、`cancelled`、`interrupted` |
+| 略過原因 `skip_reasons[]` | `reason_code`、`count`，台數多到少 |
+
+### 預檢
+
+```
+POST /api/v1/executor-host-jobs/precheck
+```
+
+**請求**（預檢與送出相同；未列出的欄位回 400 `VALIDATION_BAD_REQUEST`）：
+
+| 欄位 | 型別 | 規則 |
+|---|---|---|
+| `action` | string | 必填 |
+| `asset_ids` | uint[] | 必填，去重後 1 到 500 個 |
+| `login_account_id` | uint | 選填，指定登入帳號；只有一台時可帶，`verify` 不可帶。不帶時各台用自己的預設帳號 |
+| `key_source` | string | `provision` 必填，其他動作不可帶：`generate`（每台各自產生）、`generate_shared`（產生一把供這批共用）、`shared`（選用既有的共用憑證） |
+| `shared_credential_id` | uint | `shared` 必填，其他情形不可帶 |
+| `account_name` | string | `generate` 與 `generate_shared` 必填，須符合 `^[a-z_][a-z0-9_-]{0,31}$`；其他情形不可帶，`shared` 的名稱取自憑證 |
+| `shared_credential_name` | string | 選填，只用於 `generate_shared`；不帶時為 `<account_name>-job-<工作編號>` |
+| `shared_credential_ownership` | object | 只用於 `generate_shared`，形狀與規則同新增共用憑證的歸屬 |
+| `adopt` | bool | 預設 `false`，是否接管主機上的同名帳號；只用於 `provision` 與 `redeploy`，而且只有一台時可為 `true` |
+| `source_mode` | string | `provision` 與 `redeploy` 必填，其他動作不可帶：`keep`（維持各台目前的設定，只限 `redeploy`）、`apply`（套用安全政策 `executor_source_addresses` 現在的清單）、`none`（不限定） |
+| `source_unknown_mode` | string | 選填，只用於 `source_mode=keep`，決定不知道目前設定的主機怎麼處理：`skip`（預設，這次不做）、`apply`、`none` |
+| `run_inventory` | bool | 預設 `true`，完成後是否盤點；只用於 `provision` 與 `verify` |
+| `confirmed_total` | int | 使用共用金鑰時確認的總台數，見「送出」；沒有用到共用金鑰時不可帶 |
+| `confirmed_remove` | object | 移除時確認的內容，見「移除的確認值」；其他動作不可帶 |
+
+`generate` 另需 `credential:create`，`shared` 另需 `credential:bind`，`generate_shared` 兩者都要。
+
+**回應** (200)：
+
+| 欄位 | 說明 |
+|---|---|
+| `selected_count` | 去重後的台數，等於下面三個數字相加 |
+| `run_count`、`skip_count` | 會執行與會略過的台數 |
+| `unavailable_count` | 範圍外或不存在的台數，不指出是哪幾台；大於 0 時送出會被拒 |
+| `first_contact_count` | 會執行的主機中，還沒有主機指紋紀錄的台數 |
+| `shared_key_total` | 這批完成後，這把共用金鑰作為專用帳號的總台數，含其他還沒結束的工作；沒有需要確認的總台數時為 `null` |
+| `source_list_count` | 安全政策現在的來源位址項數；為 0 時不能選 `apply` |
+| `source` | 只在 `source_mode=keep` 有值：`restricted`（目前有限定）、`restricted_outdated`（其中與安全政策現在的清單不同）、`unrestricted`、`unknown` 各幾台 |
+| `remove` | 只在 `remove` 有值：`created`、`adopted`、`confirmation`，見「移除的確認值」 |
+| `skip_reasons` | 略過的原因與台數 |
+| `items[]` | 範圍內的每一台，依請求的順序，不分頁 |
+
+`items[]` 的欄位：
+
+| 欄位 | 說明 |
+|---|---|
+| `asset`、`login_account`、`login_account_available` | 見上方共用的物件；`verify` 不用登入帳號 |
+| `result`、`reason_code` | `run` 或 `skip`；略過時帶原因碼，同時符合多個時只給一個 |
+| `executor_username` | 這台現在的專用帳號名，沒有時為 `""` |
+| `first_contact` | 還沒有主機指紋紀錄 |
+| `pending_host_decision` | 要連上主機才能判定：重新部署一台沒有部署紀錄的主機，而且沒有指定接管 |
+| `source_state` | 目前的來源限定：`restricted`、`unrestricted`、`unknown`；`source_mode` 不是 `keep` 時為 `""` |
+| `source_count`、`source_outdated` | 目前限定幾項，以及是否與安全政策現在的清單不同 |
+| `source_applied` | 這次的處理：`keep`、`apply`、`none`；略過時為 `""` |
+
+### 送出
+
+```
+POST /api/v1/executor-host-jobs
+```
+
+請求同預檢。送出時會以當下的狀態重新判定，不沿用預檢的結果。
+
+**回應** (202)：
+```json
+{"data": {"id": 1296, "status": "running", "item_count": 486,
+  "counts": {"queued": 412, "running": 0, "succeeded": 0, "failed": 0, "skipped": 74, "cancelled": 0, "interrupted": 0},
+  "skip_reasons": [{"reason_code": "EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS", "count": 74}]}}
+```
+
+- 不適用的主機記為略過，不算錯誤。全部略過時仍回 202，`status` 直接是 `completed`。
+- 清單含範圍外或不存在的資產時，回 404 `NOTFOUND_BATCH_ITEMS_UNAVAILABLE`，不建立工作。
+- 使用共用金鑰時，`confirmed_total` 要等於預檢的 `shared_key_total`。沒有帶或不符時回 409 `RULE_EXECUTOR_SHARED_HOST_COUNT`，`params.count` 為現在的台數，不建立工作。
+- 接續未完成的建立：會執行的每一台都已在平台登錄同一種金鑰、但主機還沒確認完成時，沿用已登錄的金鑰，不產生也不更換。
+  這時 `shared_key_total` 為 `null`，不檢查 `confirmed_total`；沒有指定 `shared_credential_id` 時，也不需要上述的憑證權限。
+  指定的憑證或帳號名與已登錄的不同時，那一台略過，原因碼 `EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS`。
+
+### 移除的確認值
+
+移除由平台建立的帳號時，會連同家目錄一起刪除；移除接管的帳號時，通常只收回平台加上的部分。
+
+**接管的帳號也可能被刪除**：帳號接管之後，如果在主機上消失過、又由平台重建，部署紀錄可能仍寫著接管。這時移除會刪除帳號、家目錄與其中的內容，不能復原。
+`created`、`adopted` 與 `confirmation` 都依平台的部署紀錄計算，不能排除這種情形。不論是哪一種，移除前都請先到主機上核對帳號，並備份需要的資料。
+
+送出與重試移除時，都要帶回操作者確認過的內容。
+
+預檢與每個重試分組的 `remove` 為 `{"created": 3, "adopted": 1, "confirmation": "..."}`：
+
+- `created`、`adopted` 是主機上會執行移除的台數，依部署紀錄寫的由平台建立或接管分開。主機上已移除、只剩清除平台設定的不算。
+- `confirmation` 是確認值，代表這一批要移除的對象。請原樣帶回，不要解析或自行計算。任何一台的對象換過，值就不同，即使台數相同。改密與金鑰輪替不影響它。
+
+請求的 `confirmed_remove` 為 `{"created": 3, "adopted": 1, "confirmations": ["..."]}`，三個欄位都必填：
+
+- 送出時，`confirmations` 只放預檢的那一個值。
+- 重試時，`created` 與 `adopted` 為選到的各組相加，`confirmations` 放每一組各自的值，不合併也不去重，次序不拘。
+- 欄位缺漏、數字為負或 `confirmations` 為空時，回 400 `VALIDATION_EXECUTOR_HOST_JOB_FIELD`，`params.field` 為 `confirmed_remove`。
+- 台數或確認值與當下不符時，回 409 `RULE_EXECUTOR_HOST_REMOVE_COUNT`，`params` 為現在的 `created` 與 `adopted`，不建立工作。對象換了而台數相同時也是這個碼。請重新預檢（重試則重讀工作摘要）後再確認。
+
+排隊期間對象換過的主機不會連線，見下。
+
+**部署後在平台上改過帳號名的**：主機上仍是原來名稱的帳號，以現在的名稱移除找不到它。原來的帳號、公鑰與 sudo 規則不會被移除。其他檢查都通過時，結果依主機的情形而定：
+
+| 主機的情形 | 結果 |
+|---|---|
+| 由平台建立，沒有現在名稱的帳號，部署紀錄裡的家目錄還在 | 失敗，原因碼 `EXECUTOR_HOST_REMOVE_RESIDUE`。這時不代表原來的帳號已刪除 |
+| 由平台建立，而主機上另有現在名稱的帳號 | 失敗，原因碼通常是 `EXECUTOR_HOST_REMOVE_MARKER_MISMATCH` |
+| 除第一列外，沒有現在名稱的帳號，規則檔被保留 | 失敗，停在 `host`，原因碼 `EXECUTOR_HOST_RULE_FILE_CONFLICT`，`flags` 有 `rule_file_kept` |
+| 除第一列外，沒有現在名稱的帳號，規則檔不在，或是 root 所有的空檔（會一併刪除） | 成功，並清除平台設定；原來的帳號與公鑰可能還在 |
+| 接管的帳號，而主機上另有現在名稱的帳號 | 可能成功，並清除平台設定；規則檔留著時 `flags` 有 `rule_file_kept`，原來的帳號、公鑰與規則可能還有效 |
+
+- 失敗時，平台上的專用帳號與部署紀錄都保留，重試類別為 `ready`。改回原來的名稱並重新確認後，可以重試。
+- 規則檔的內容不是平台為現在的名稱寫的，就會被保留，並附 `rule_file_kept`。root 所有的空檔例外：會被刪除，不附這個旗標。
+- 帳號已在主機上刪除、規則檔又被保留的，也會得到 `EXECUTOR_HOST_RULE_FILE_CONFLICT`；處理掉規則檔之後可以重試。
+- 帳號仍在、名稱也沒改，只是規則檔被保留的，移除照常完成，並附 `rule_file_kept`。
+- 規則檔可以刪除，但備份位置 `/etc/sudoers.d/custodexa-executor.prev` 有不是平台為這個帳號寫的檔案時，也會以 `EXECUTOR_HOST_RULE_FILE_CONFLICT` 失敗，主機沒有變更，也沒有 `rule_file_kept`。這與改名無關，處理掉那個檔案之後可以重試。
+- 主機的 sudo 設定語法有錯時，會先以 `EXECUTOR_HOST_SUDOERS_INVALID` 失敗。
+
+### 排隊期間更換專用帳號
+
+每一台要處理哪一個專用帳號，在送出時就定下。連線之前發現專用帳號換了一個或改了帳號名時，那一台不連線、不改動主機，結果為失敗，原因碼 `EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED`。改密與金鑰輪替不算更換。
+
+| 動作 | 停下的條件 | 重試 |
+|---|---|---|
+| `redeploy`、`verify` | 專用帳號不是送出時的那一個 | 仍以原本的那一個為準，不會改做現在的；只要還是更換後的狀態，就會以同一個原因碼停下。要對現在的專用帳號做，請重新送出 |
+| `remove` | 同上，或部署紀錄、帳號來源變了 | 重新確認後，以現在的為準 |
+| `provision`，送出時已有專用帳號（接續未完成的建立，或重試時只剩測試登入與盤點） | 同 `redeploy`；換成的那一個有沒有部署紀錄都一樣 | 同 `redeploy` |
+| `provision`，送出時沒有、執行時登錄成功 | 從登錄起記下是哪一個與它的帳號名，之後同 `redeploy` | 同 `redeploy`；登錄已撤回的（`register` 為 `reverted`）照下一列 |
+| `provision`，還沒登錄過 | 不核對；之後另外設定了的記為略過，原因碼 `EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS` | 以重試當下的狀態重新判定 |
+
+- 送出時已有專用帳號，或建立時已登錄過，之後被清除而沒有再設定的，記為略過，原因碼 `EXECUTOR_HOST_SKIP_NO_EXECUTOR`，各動作相同。`provision` 也不會重新登錄；要重新建立請重新送出。重試送出之前就已清除的，在送出時就略過。
+- 已經開始處理這一台、還在等其他工作放開帳號時才被清除的，結果為失敗，原因碼 `EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED`，各動作相同。
+- 這一次已經連過主機、之後才更換的，不用這個原因碼，維持停下的那一步原本的原因碼。
+- 移除時主機上已移除、只剩清除平台設定的重試，排隊期間換了一個或改了帳號名時停在 `clear`，原因碼同樣是 `EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED`，現在的設定保留。送出重試之前就換掉或改名的，要重新確認，確認後會在主機上移除現在的那一個。
+- 主機正在移除時才改名的，主機端移除步驟已完成，接管的帳號通常仍保留；平台上改過名的設定不清除，停在 `clear`，原因碼 `EXECUTOR_HOST_CLEAR_FAILED`。
+- 盤點受理之後、連線之前才更換、改名或清除的，盤點不連線，以 `INVENTORY_EXECUTOR_CHANGED` 結束；項目仍為成功，因為盤點已受理。
+
+### 工作清單
+
+```
+GET /api/v1/executor-host-jobs?page=1&page_size=20
+```
+
+依編號新到舊。`page_size` 預設 20、上限 100；不合法的值以預設代替。
+
+| 欄位 | 說明 |
+|---|---|
+| `id`、`action`、`status` | 工作編號、動作、狀態 |
+| `stop_reason` | 連續多台驗證被拒而自動停下時為 `EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES`，其他為 `""`；自動停下的工作 `status` 為 `completed`，見下 |
+| `item_count`、`out_of_scope_asset_count` | 範圍內與範圍外的台數 |
+| `counts` | 各狀態台數 |
+| `single_asset` | 工作只有一台而且在範圍內時為該資產，否則為 `null` |
+| `retry_of_job_id` | 由重試開出時的原工作；看不到原工作時為 `null` |
+| `initiated_by`、`initiated_by_name` | 發起者 |
+| `created_at`、`ended_at` | 送出與全部結束的時間 |
+
+**自動停下**：最近完成的五台都是驗證失敗時，工作會自動停下。
+
+- 計入：登入被拒、sudo 拒絕密碼，以及以密碼測試登入被拒。以金鑰測試登入被拒不計入。
+- 停下時只取消還在排隊的主機，另外可能有至多兩台正在進行。
+- 從第一台起就都被拒時，最多會連到七台。前面有成功的主機時，總台數會更多。
+
+### 工作摘要
+
+```
+GET /api/v1/executor-host-jobs/:id
+```
+
+除了清單的欄位，另有：
+
+| 欄位 | 說明 |
+|---|---|
+| `key_source`、`adopt`、`source_mode`、`source_unknown_mode`、`run_inventory` | 送出時的選項 |
+| `account_name` | 專用帳號名；取自共用憑證而呼叫者看不到該憑證時為 `""` |
+| `shared_credential` | 共用憑證 `{id, name}`；沒有使用或看不到時為 `null` |
+| `shared_credential_hidden` | 有使用共用憑證，但呼叫者看不到 |
+| `confirmed_total` | 確認過的總台數，只給可以取消與重試這個工作的人 |
+| `login_account_origin` | 範圍內有任何一台使用預設登入帳號，或範圍內沒有主機時為 `default`，否則為 `specified` |
+| `source_count` | 送出當下來源位址清單的項數；`source_mode` 與 `source_unknown_mode` 都不是 `apply` 時為 0 |
+| `cancelled_by_name`、`cancelled_at` | 取消者與取消時間 |
+| `can_cancel`、`can_retry` | 呼叫者現在能不能取消、重試。`can_cancel` 看整份工作有沒有排隊中的主機，所以範圍內的 `counts.queued` 為 0 時也可能是 `true` |
+| `reasons[]` | `{status, reason_code, count}`，只列有原因碼的 |
+| `auto_stop` | 自動停下時為 `{at, threshold, cancelled_count, in_flight_count, in_flight_failed}`：時間、連續幾台才停下、取消幾台、停下時正在執行的台數，以及其中失敗的台數；其他為 `null` |
+| `notices.rule_restore_failed` | sudo 規則檔沒有還原成功的 `count` 與前 5 台 `assets` |
+| `notices.rule_file_kept` | 移除後規則檔仍留在主機上的 `count` 與前 5 台 `assets` |
+| `notices.not_ready` | 已設定專用帳號但現在還不能用的 `count`，以及三種原因 `host_failed`、`interrupted`、`login_check_failed` 各幾台。以現在的狀態計算；測試登入沒有實際連上主機的不算 |
+| `retry_groups[]` | 重試分組，見「重試」；工作還沒結束時為 `[]` |
+
+### 逐台項目
+
+```
+GET /api/v1/executor-host-jobs/:id/items
+```
+
+| 查詢參數 | 說明 |
+|---|---|
+| `page`、`page_size` | 預設 1 與 50，每頁上限 100 |
+| `status` | 項目狀態，可重複帶 |
+| `reason_code` | 原因碼；不認得的值回空清單 |
+| `category` | 重試類別；工作還沒結束時不生效 |
+| `asset_id` | 只看一台；範圍外、不存在與不在這個工作裡的，都回空清單 |
+
+`status` 或 `category` 不在值域內，或 `asset_id` 不是正整數時，回 400 `VALIDATION_BAD_PARAMS`。
+排序為執行中、失敗與中斷、成功、排隊中、略過、已取消，同組依結束時間新到舊。
+
+| 欄位 | 說明 |
+|---|---|
+| `id`、`job_id`、`asset`、`status` | 項目、所屬工作、資產、狀態 |
+| `login_account`、`login_account_available` | 見上方共用的物件 |
+| `current_default_username` | 原因碼為 `EXECUTOR_HOST_DEFAULT_ACCOUNT_CHANGED`，而且呼叫者能檢視這台的帳號時，現在的預設帳號名；其他為 `""` |
+| `executor_username` | 這台的專用帳號名；看不到時為 `""` |
+| `current_step`、`failed_step` | 執行中的步驟、停在哪一步 |
+| `reason_code` | 略過、失敗、取消或中斷的原因 |
+| `flags[]` | 主機回報的提示：`external_name_service`（名稱服務含本機以外的來源）、`rule_file_kept`（移除時規則檔不是平台為這個帳號寫的，沒有動它）、`rule_restore_failed`、`sudoers_file_mode`（規則目錄有權限不符的檔案）、`shadow_entry_left`（帳號已不在，但密碼檔還有同名的列）、`script_head_lost`（登入帳號的啟動檔可能影響執行，結果不確定） |
+| `host_origin` | 主機這次回報的帳號來源：`created`（由平台建立）、`adopted`（接管既有帳號）；沒有回報時為 `""`。移除成功後以這個值為準：`created` 是帳號連同家目錄已刪除，`adopted` 是只收回平台加上的部分；`""` 不代表帳號或家目錄還在 |
+| `steps[]` | `{step, result, reason_code, at}`，依執行先後，沒做到的步驟不出現。項目為 `interrupted` 時，停下的步驟也記為 `failed`，不代表主機上的動作已確定失敗 |
+| `reverted` | 平台上的登錄已撤回 |
+| `outcome_unknown` | 已開始處理這台，但沒有取得可確認的主機結果。不能推斷有沒有連上主機，也不能推斷主機上有沒有改動 |
+| `not_ready` | 已設定專用帳號但現在還不能用，算法同 `notices.not_ready` |
+| `login_check` | 這個項目的測試登入 `{code, method, inventory_read, checked_at, correlation_id}`，值域同單台的測試登入，`code` 為 `""` 即通過；沒有結果時為 `null` |
+| `source_restricted`、`source_count` | 這台要寫入的公鑰是否限定來源、限定幾項 |
+| `inventory_scan_id` | 發起的盤點編號。`inventory` 步驟成功只代表已受理，結果看盤點紀錄；受理之後服務重新啟動時，沒做完的盤點會中斷，重試工作不會再發起，要另外盤點一次 |
+| `diagnostic` | 主機回報的訊息，純文字，在項目結束後保留 30 天；沒有時為 `""`。可有多列，合計最多 4,000 字元；超過時截斷，最後一列為 `[truncated]`，計入上限。內容是主機上工具的原文，可能出現公鑰與家目錄路徑 |
+| `diagnostic_expired` | 曾有訊息，但保留期已過 |
+| `retry_category` | 可以重試時所屬的類別；其他為 `""` |
+| `started_at`、`ended_at` | 開始執行（不含排隊）與結束的時間 |
+
+### 取消
+
+```
+POST /api/v1/executor-host-jobs/:id/cancel
+```
+
+沒有請求本文。排隊中的項目改為已取消，執行中的會做完。取消的是整份工作，包含呼叫者管理範圍以外、清單上看不到的主機。
+
+**回應** (200)：`{"data": {"id": 1296, "status": "running", "cancelled_count": 373, "running_count": 3}}`
+
+`cancelled_count` 是這次取消的台數，`running_count` 是還在執行的台數，都算整份工作，可能大於範圍內看到的數字。沒有排隊中的項目時，回 409 `RULE_EXECUTOR_HOST_JOB_NOTHING_QUEUED`。
+
+### 重試
+
+```
+POST /api/v1/executor-host-jobs/:id/retry
+```
+
+工作結束後才能重試。重試會開一個新工作，沿用原工作的選項，並以當下的狀態重新判定；主機上已完成的步驟通常不重做。成功與略過的項目不能重試。
+
+分組的數字只算範圍內的，但選定一組後，會納入整份工作裡屬於這一組的全部主機。其中有任何一台不在呼叫者的管理範圍內或資產已刪除時，
+整個請求回 404 `NOTFOUND_BATCH_ITEMS_UNAVAILABLE`，不建立工作。
+
+摘要的 `retry_groups[]` 把可以重試的項目依類別與原因碼分組：
+
+| `category` | 項目 | `default_selected` |
+|---|---|---|
+| `ready` | 可以直接重試 | `true` |
+| `credential_check` | 登入帳號或提權密碼被拒，或以密碼測試登入時被拒；請先確認帳號與密碼 | `false` |
+| `host_check` | 主機上的 sudo 規則檔沒有還原成功；請先到主機上確認 | `false` |
+| `not_started` | 還沒開始就取消 | `false` |
+
+| 分組欄位 | 說明 |
+|---|---|
+| `category`、`reason_code`、`count`、`default_selected` | 類別、原因碼、台數、不指定分組時是否納入 |
+| `host_write_count` | 重試時會執行主機步驟的台數 |
+| `check_only_count` | 只重做測試登入或盤點的台數 |
+| `clear_only_count` | 主機上已移除，只剩清除平台設定的台數；與前兩個數字相加等於 `count` |
+| `login_rejected_rewrite_count` | `host_write_count` 之中，因測試登入被拒而要以現在的來源位址清單重寫的台數 |
+| `not_ready_count` | 已設定專用帳號但現在還不能用的台數 |
+| `remove` | 只在移除的工作有值，見「移除的確認值」 |
+
+**請求**：
+
+| 欄位 | 說明 |
+|---|---|
+| `groups` | 選填，`[{"category": "ready", "reason_code": "EXECUTOR_HOST_TIMEOUT"}]`，取自 `retry_groups`。不帶時納入全部 `default_selected` 的組；空陣列或現在沒有的組回 400 |
+| `confirmed_total` | 使用共用金鑰，而且重算的總台數超過原工作確認的數字時必填 |
+| `confirmed_remove` | 移除的工作必填，其他動作不可帶 |
+
+**回應** (202)：同「送出」，另有 `retry_of_job_id`。
+
+### 原因碼
+
+略過（項目 `status` 為 `skipped`）：
+
+| 碼 | 意義 |
+|---|---|
+| `EXECUTOR_HOST_SKIP_PLATFORM_UNSUPPORTED` | 不支援這個平台 |
+| `EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS` | 已有專用帳號 |
+| `EXECUTOR_HOST_SKIP_NO_EXECUTOR` | 沒有專用帳號 |
+| `EXECUTOR_HOST_SKIP_NOT_KEY_EXECUTOR` | 專用帳號不是金鑰型 |
+| `EXECUTOR_HOST_SKIP_PUBLIC_KEY_MISSING` | 憑證沒有可用的公鑰 |
+| `EXECUTOR_HOST_SKIP_NO_PROVISION_RECORD` | 沒有部署紀錄，不能由平台移除 |
+| `EXECUTOR_HOST_SKIP_NO_LOGIN_ACCOUNT` | 沒有可用的登入帳號 |
+| `EXECUTOR_HOST_SKIP_CREDENTIAL_ROTATING` | 要用的憑證正在改密 |
+| `EXECUTOR_HOST_SKIP_ITEM_ACTIVE` | 這台已有還沒結束的主機工作 |
+| `EXECUTOR_HOST_SKIP_SOURCE_UNKNOWN` | 不知道目前的來源限定，而且選了 `skip` |
+| `EXECUTOR_HOST_SKIP_LOGIN_IS_EXECUTOR` | 登入帳號就是這台的專用帳號 |
+| `EXECUTOR_HOST_SKIP_ACCOUNT_NAME_TAKEN` | 這台在平台上已有同名的帳號 |
+
+失敗、取消與中斷（下表省略共同的前綴 `EXECUTOR_HOST_`）：
+
+| 階段 | 碼 |
+|---|---|
+| 連線與登入 | `CONNECTION_FAILED`、`LOGIN_FAILED`、`HOST_KEY_MISMATCH`、`HOST_KEY_CHECK_FAILED`、`LOGIN_SECRET_INVALID`、`LOGIN_SECRET_UNAVAILABLE`、`TIMEOUT`、`SCRIPT_TIMEOUT`、`SCRIPT_STOPPED` |
+| 提權 | `ESCALATION_DENIED`、`ESCALATION_NEEDS_PASSWORD`、`ESCALATION_PASSWORD_REJECTED`、`ESCALATION_UNAVAILABLE`、`ROOT_NOT_READY`、`SUDO_MISSING`、`SUDO_REQUIRES_TTY` |
+| 主機檢查 | `NOT_ROOT`、`TOOL_MISSING`、`SUDOERS_DIR_NOT_INCLUDED`、`SUDOERS_INVALID`、`TOOL_PATH_UNSAFE`、`ACCOUNT_EXISTS`、`ADOPTED_UID_MISMATCH`、`HOME_PATH_OCCUPIED`、`ACCOUNT_FILES_UNSAFE`、`RULE_FILE_CONFLICT`、`BUSY`、`SOURCE_NOT_IN_LIST`、`SOURCE_UNKNOWN`、`HOME_PARENT_NOT_WRITABLE`、`GROUP_EXISTS`、`ACCOUNT_TOOL_LEFTOVER` |
+| 主機寫入 | `CREATE_ACCOUNT_FAILED`、`RULE_SYNTAX_FAILED`、`RULE_WRITE_FAILED`、`KEY_WRITE_FAILED` |
+| 主機移除 | `REMOVE_MARKER_MISMATCH`、`REMOVE_UID_MISMATCH`、`REMOVE_HOME_MISMATCH`、`REMOVE_HOME_UNSAFE`、`REMOVE_SHARED`、`REMOVE_MOUNT_POINT`、`REMOVE_PROCESSES_RUNNING`、`REMOVE_ACCOUNT_FAILED`、`REMOVE_RESIDUE`、`REMOVE_ENTRIES_SHARED` |
+| 參數與主機輸出 | `PARAM_INVALID`、`OUTPUT_MALFORMED`、`OUTPUT_LIMIT`、`HOST_VALUE_INVALID` |
+| 平台步驟 | `REGISTER_FAILED`、`LOGIN_CHECK_FAILED`、`INVENTORY_NOT_ACCEPTED`、`CLEAR_FAILED` |
+| 執行前重新判定 | `AUTHORIZATION_REVOKED`、`DEFAULT_ACCOUNT_CHANGED`、`LOGIN_ACCOUNT_ROTATING`、`ACCOUNT_BUSY`、`PROVISION_ORIGIN_CHANGED` |
+| 停止與其他 | `CONSECUTIVE_AUTH_FAILURES`、`CANCELLED_BY_USER`、`INTERRUPTED`、`UNEXPECTED` |
+
+`EXECUTOR_HOST_AUTHORIZATION_REVOKED` 出現在已取消的項目時，沒有連線；出現在失敗的移除項目時，主機已連過，移除可能只完成一部分。
+
+`EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED` 的條件與重試方式見「排隊期間更換專用帳號」。
+
+### 錯誤碼
+
+| HTTP | `code` | 何時 |
+|---|---|---|
+| 400 | `VALIDATION_BAD_REQUEST` | 本文不是合法的 JSON，或含未列出的欄位 |
+| 400 | `VALIDATION_EXECUTOR_HOST_JOB_FIELD` | 欄位缺漏、值無效，或不適用於這個動作；`params.field` 為欄位名 |
+| 400 | `VALIDATION_EXECUTOR_HOST_JOB_SIZE` | 去重後沒有資產或超過上限；`params` 為 `max` 與 `count` |
+| 400 | `VALIDATION_CREDENTIAL_OWNERSHIP_INVALID` | `shared_credential_ownership` 不合法，或需要指定而沒有帶 |
+| 400 | `VALIDATION_INVALID_ID` | 路徑上的工作編號不是數字 |
+| 400 | `VALIDATION_BAD_PARAMS` | 逐台項目的篩選條件不合法 |
+| 403 | `AUTH_PERMISSION_DENIED` | 沒有需要的權限，或沒有資格取消、重試這個工作 |
+| 404 | `NOTFOUND_EXECUTOR_HOST_JOB` | 工作不存在或看不到 |
+| 404 | `NOTFOUND_BATCH_ITEMS_UNAVAILABLE` | 送出或重試的資產有範圍外或不存在的；`params.count` 為台數 |
+| 404 | `NOTFOUND_CREDENTIAL` | 共用憑證不存在或看不到 |
+| 404 | `NOTFOUND_ASSET_NODE` | `shared_credential_ownership` 指定的節點不存在 |
+| 409 | `RULE_CREDENTIAL_PURPOSE_MISMATCH` | 共用憑證已用於登入帳號 |
+| 409 | `CONFLICT_CREDENTIAL_NAME` | `shared_credential_name` 與既有的共用憑證同名 |
+| 409 | `RULE_EXECUTOR_HOST_SOURCE_LIST_EMPTY` | 選了 `apply`，但安全政策的來源位址清單是空的 |
+| 409 | `RULE_EXECUTOR_SHARED_HOST_COUNT` | 共用金鑰的總台數沒有確認或不符；`params.count` 為現在的台數 |
+| 409 | `RULE_EXECUTOR_HOST_REMOVE_COUNT` | 要移除的內容與確認時不同；`params` 為現在的 `created` 與 `adopted` |
+| 409 | `RULE_EXECUTOR_HOST_JOB_NOTHING_QUEUED` | 沒有排隊中的項目可以取消 |
+| 409 | `RULE_EXECUTOR_HOST_JOB_NOT_ENDED` | 工作還沒結束，不能重試 |
+| 409 | `RULE_EXECUTOR_HOST_RETRY_EMPTY` | 沒有指定 `groups`，而且沒有可以直接重試的項目 |
+| 500 | `INTERNAL_EXECUTOR_HOST_JOB` | 其他平台錯誤 |
+
+### 操作日誌
+
+| 事件 | `action`／`resource` | `details` 的 `operation` |
+|---|---|---|
+| 送出（含重試） | `create`／`executor_host_job` | `executor_host_job_submit` |
+| 取消 | `update`／`executor_host_job` | `executor_host_job_cancel` |
+| 每台開始主機動作 | `update`／`asset` | `executor_host_start` |
+| 每台結束主機動作 | `update`／`asset` | `executor_host_done` |
+
+- 送出的 `details` 有 `job_id`、`action`、`item_count`、`queued`、`skipped`，以及有值時才出現的 `asset_name`（只有一台時）、`key_source`、`account_name`、`shared_credential_id`、
+  `confirmed_total`、`adopt`、`source_mode`、`source_unknown_mode`、`source_count`、`run_inventory`、`retry_of_job_id`。
+- 取消的 `details` 有 `job_id`、`action`、`cancelled_count`，只有一台時另有 `asset_name`。
+- 開始與結束的 `details` 一定有 `account_id`、`account_username`、`executor_host_job_id`、`correlation_id` 與 `host_action`；`asset_name`、`credential_id`、`credential_scope`、`source` 有值時才出現。兩筆的 `correlation_id` 相同。
+- `host_action` 一定有 `action` 與 `adopt`；`login_account_id`、`login_username` 有值時才出現。
+  `source_restricted` 在建立與重新部署時出現，移除時沒有；`source_count` 只在 `source_restricted` 為 `true` 時出現。沒有成功的結束另有 `step` 與 `reason_code`。
+- 由工作執行的專用帳號設定與清除、測試登入與盤點，各自的紀錄也帶 `executor_host_job_id`。
+
+結束的 `status` 為 `success`、`failure` 或 `unknown`。`unknown` 是結果不確定：已開始處理這台，但沒有取得可確認的主機結果，例如逾時、斷線、輸出無法判讀，或執行中服務重新啟動。
+開始的紀錄在連線之前寫入，所以不能從 `unknown` 推斷內容有沒有送到主機、主機上有沒有改動，也不能當成成功或失敗。操作日誌列表可以用 `status=unknown` 篩選。
+開始與結束只涵蓋主機上的動作；之後的測試登入與盤點看各自的紀錄。
+
+---
+
 ## 主機帳號盤點 API
 
 登入目標主機（目前只支援以 SSH 連線的 Linux／Unix 主機），唯讀列出本機帳號、群組與 sudo 規則，判定每個帳號是否具特權、是否可登入、是否已納管（資產上有同名的資產帳號），只回報、不建立或修改主機上的任何帳號。登入身分由伺服端決定：資產有堡壘機專用帳號時用專用帳號（不退回預設帳號），否則用預設帳號。執行的指令為固定常數；以預設帳號登入時不以 `sudo` 提權，讀不到的項目如實標為無法讀取，結果標為部分完成；以非 root 的專用帳號登入時，帳號與群組清單照常讀取，讀不到的 sudo 規則另以一條固定的提權讀取取得（只讀 `/etc/sudoers` 與 `/etc/sudoers.d`，需要主機上有對應的 sudo 規則），讀取被拒時同樣如實標為無法讀取。
@@ -3504,7 +3946,7 @@ SSH 首連記錄 host key（SSH 終端、SFTP、SSH 直連測試、改密與輪�
 | `INVENTORY_ASSET_CHANGED` | 執行開始時資產已刪除或不再是可盤點的平台 |
 | `INVENTORY_PERSIST_FAILED` | 結果、審計或告警寫入失敗，整筆回滾 |
 | `INVENTORY_INTERRUPTED` | 服務重新啟動時仍未結束，收尾為中斷 |
-| `INVENTORY_EXECUTOR_CHANGED` | 以專用帳號發起的盤點，執行開始時專用帳號已被清除或更換，不撥號、不改用預設帳號 |
+| `INVENTORY_EXECUTOR_CHANGED` | 以專用帳號發起的盤點，執行開始時專用帳號已被清除、更換或改名，不撥號、不改用預設帳號 |
 | `INVENTORY_EXECUTOR_BUSY` | 執行開始時專用帳號的憑證正在整組輪替、掛載有未驗證候選，或等不到輪替互斥（30 秒），不撥號 |
 | `INVENTORY_EXECUTOR_UNAVAILABLE` | 執行開始時專用帳號沒有可用的秘密、無法解封，或帳號名或秘密含不允許的字元，不撥號 |
 
@@ -3567,6 +4009,165 @@ SSH 首連記錄 host key（SSH 終端、SFTP、SSH 直連測試、改密與輪�
 > 五個檔案端點與 `GET /assets/:id/transfer-capabilities` 在授權判定之前先套用呼叫者的來源網段限制：
 > 來源不在允許範圍內回 403 `AUTH_SOURCE_NOT_ALLOWED`，不觸及目標主機並留 `denied` 審計；
 > 此判定不依資產，對存在與不存在的資產回應相同。未設來源限制的使用者與允許來源內的請求不受影響。
+
+---
+
+## 圖形連線的檔案 API（RDP／VNC）
+
+> 供連線頁面列出與下載進行中 RDP／VNC 連線的檔案。RDP 讀的是共用磁碟（遠端看到的 Shared），
+> VNC 經資產設定的 SFTP 連線讀目標主機。上傳不走這組端點，見「WebSocket 連線」的「檔案指令」。
+> 部署設定與限制見 `docs/ops/deployment-topology-limits.md` 的「File transfer in RDP and VNC sessions」。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/sessions/:id/files?path=` | 列出資料夾 |
+| POST | `/sessions/:id/downloads` | 要求下載，回一次性票證 → 201 |
+| POST | `/sessions/:id/downloads/:transfer` | 以票證換檔案內容 |
+| GET | `/sessions/:id/downloads` | 這次連線的檔案狀態與下載進度 |
+| DELETE | `/sessions/:id/downloads/:transfer` | 取消下載 |
+
+**權限**：只有建立這次連線的使用者可用，而且連線必須由目前的服務實例持有、仍在進行。
+需要登入的四個端點，對別人的連線（含管理員）、不存在、已結束與不是圖形的連線，一律回 404 `NOTFOUND_SESSION`，不分辨。
+個人 API token 與自動化帳號不能使用。以票證換內容的端點不需要登入憑證，先由票證與 cookie 判定：連線結束後票證即失效，路徑上的編號不符時也一樣，都回 401 `AUTH_DOWNLOAD_TICKET_INVALID`。
+
+**判定時機**：列表、要求下載與兌換票證時，都重新判定帳號狀態、來源網段與傳輸政策 `file_download_enabled`；內容開始送出前再判定一次。
+查進度與取消只看帳號狀態與來源網段，政策關閉後仍可使用。
+
+**共通格式**：
+- `:id` 是連線編號，`:transfer` 是這次連線的傳輸序號（正整數，與上傳共用）。
+- 路徑是相對路徑，以 `/` 分隔，開頭沒有 `/`；空字串是根目錄。
+- 時間是 Unix 秒，大小是位元組。
+- 五個端點的回應都帶 `Cache-Control: no-store` 與 `Referrer-Policy: no-referrer`。
+
+### 列出資料夾
+
+**回應** (200)：
+```json
+{"path": "reports",
+ "entries": [{"name": "2026", "is_dir": true, "size": 0, "mod_time": 1766455320, "invalid_name": false},
+             {"name": "summary.txt", "is_dir": false, "size": 12288, "mod_time": 1766455320, "invalid_name": false}],
+ "total": 2, "truncated": false, "skipped": 0}
+```
+
+- 資料夾在前，其餘依名稱排序；最多回 5,000 項，超過時 `truncated` 為 `true`，`total` 是截斷前的數量。
+- `skipped` 是沒有列出的項目數。RDP 不列出連結、特殊檔案、有多個硬連結的檔案，以及不在同一個檔案系統的項目。
+  VNC 的連結指向可讀取的一般檔案或資料夾時照常列出，名稱是連結的名稱，類型、大小與時間是目標的；指不到的連結與特殊檔案不列出。
+- `invalid_name` 為 `true` 表示名稱不是合法編碼，這個項目不能下載。
+
+### 要求下載與票證
+
+**請求**：`{"path": "reports/summary.txt"}`
+
+**回應** (201)：`{"transfer": 7, "ticket": "...", "expires_in": 60, "name": "summary.txt", "size": 12288}`
+
+回應另設 cookie `custodexa_download`：`HttpOnly`、`SameSite=Strict`、存活 60 秒，路徑只限這一次下載的網址；
+`Secure` 與登入 cookie 採相同設定。
+
+- 票證 60 秒內有效，只能用一次，綁定使用者、連線、傳輸序號、檔案與取得票證的瀏覽器（以 cookie 辨識）。
+- 同一次連線同時只能有一個下載。
+- 還沒兌換的票證，每位使用者最多 32 張，整個服務最多 4,096 張。
+- 要求失敗時不會配發傳輸序號。
+
+### 以票證換內容
+
+**請求**：`Content-Type: application/x-www-form-urlencoded`，本文只有 `ticket` 一個欄位，上限 4 KB。放在查詢字串的票證不收。
+
+**回應** (200)：檔案內容，帶 `Content-Length`、`Content-Disposition: attachment`、`X-Content-Type-Options: nosniff` 與 `X-Accel-Buffering: no`。
+不支援 `Range`，中斷後要重新要求下載。
+
+- 要求下載時會檢查檔案兩次，RDP 相隔 1 秒，VNC 相隔 2 秒；兌換票證時再與當時的狀態比對。開始送出內容前，另會觀察瀏覽器有沒有中斷。
+- RDP 比對大小、修改時間與是否為同一個檔案，並在儲存位置支援時，檢查有沒有程式以可寫入的方式開著它。任何一項不符就不提供。
+- VNC 只比對大小與修改時間，而且允許檔案變大，所以不能保證沒有程式正在寫入，也不能保證找出所有的內容變更。
+- 標頭送出後才發生的失敗，HTTP 狀態仍是 200，連線會提前關閉。結果以進度端點與操作日誌為準。
+- 45 秒寫不出資料，或 30 秒讀不到檔案內容時中止。
+- 傳送期間檢查出變動時中止。VNC 檔案變大時不中止，依開始時的大小送完，並標示 `grew`。
+- 票證不存在、用過、過期、不屬於這次下載，或 cookie 不符，都回 401 `AUTH_DOWNLOAD_TICKET_INVALID`，回應相同；原因只寫進操作日誌。
+- 票證正確但 cookie 不符時，票證作廢，這次傳輸也立即結束。
+
+### 查進度
+
+**回應** (200)：
+```json
+{"via": "rdp-shared", "shared_drive": "available", "file_account": "",
+ "downloads": [{"transfer": 7, "path": "reports/summary.txt", "name": "summary.txt", "state": "sending",
+                "size": 12288, "sent": 4096, "released": true, "completed": false, "grew": false, "reason": ""}]}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `via` | `rdp-shared`、`vnc-sftp`；VNC 資產沒有啟用檔案傳輸時為空字串 |
+| `shared_drive` | RDP 連線建立時決定：`available`、`low_space`（磁碟空間不足）、`unavailable`（目錄無法使用）、`not_configured`（部署沒有設定共用目錄）；VNC 為空字串 |
+| `file_account` | VNC 檔案傳輸帳號的名稱；RDP 為空字串 |
+| `downloads[]` | 依 `transfer` 由小到大；進行中的一定列出，已結束的保留最近 100 筆 |
+| `state` | `waiting`（等待兌換）、`preparing`、`sending`、`ended` |
+| `sent` | 已寫進回應的位元組數，可能多於瀏覽器實際收到的量 |
+| `released` | 內容是否曾開始送出 |
+| `completed` | 內容是否全部送出；不代表瀏覽器已存檔，也不證明來源檔案在傳送期間完全沒有變動 |
+| `grew` | 檔案在傳送期間變大 |
+| `reason` | 結束而沒有完成時的原因，其餘為空字串 |
+
+`reason` 的值：
+- 沒有開始送出：`cancelled`、`client_aborted`、`ticket_expired`、`file_busy`、`file_changed`、`target_unreachable`、`host_key_mismatch`、
+  `asset_changed`、`global_policy`、`user_inactive`、`account_locked`、`source_not_allowed`、`server_error`、`connection_closed`。
+- 已開始但沒有完成：`cancelled`、`client_aborted`、`source_changed`、`read_error`、`stalled`、`connection_closed`。
+
+查進度不寫操作日誌，也不會重置閒置計時。
+
+### 取消下載
+
+**回應** (200)：該次傳輸，欄位與 `downloads[]` 的一項相同，`state` 已是 `ended`。
+可以重複呼叫；已結束的傳輸維持原本的結果。沒有這次傳輸時回 404 `NOTFOUND_SESSION`。
+
+### 錯誤
+
+| HTTP | `code` | 何時 |
+|---|---|---|
+| 400 | `VALIDATION_SESSION_FILE_PATH` | 路徑或請求格式不正確 |
+| 401 | `AUTH_DOWNLOAD_TICKET_INVALID` | 票證或 cookie 無效（只有兌換端點） |
+| 403 | `RULE_TRANSFER_DENIED` | 傳輸政策不允許，`params` 為 `action=file_download`、`reason=global_policy` |
+| 403 | `AUTH_USER_INACTIVE` | 帳號已停用 |
+| 403 | `AUTH_SOURCE_NOT_ALLOWED` | 來源不在允許的網段，另帶 `reason: "source_not_allowed"` |
+| 423 | `AUTH_ACCOUNT_LOCKED` | 帳號已鎖定 |
+| 404 | `NOTFOUND_SESSION` | 見上方「權限」 |
+| 404 | `NOTFOUND_SESSION_FILE` | 檔案或資料夾不存在、類型不符，或不能下載：特殊檔案、名稱不是合法編碼；RDP 另含連結、有多個硬連結的檔案，以及不在同一個檔案系統的項目 |
+| 409 | `RULE_SESSION_FILE_UNAVAILABLE` | 這次連線沒有可讀的檔案；`params.status` 為 `low_space`、`unavailable` 或 `not_configured` |
+| 409 | `RULE_SESSION_FILE_BUSY` | 要求下載時，兩次檢查之間檔案有變動（VNC 只變大的不算）；或 RDP 檢查到有程式以可寫入的方式開著它 |
+| 409 | `RULE_SESSION_FILE_CHANGED` | 兌換票證時，檔案與要求下載時不同（VNC 只變大的不算）；或 RDP 在要求下載的檢查期間，檔案被移走或換成另一個 |
+| 409 | `RULE_SESSION_DOWNLOAD_ACTIVE` | 同一次連線已有下載在進行 |
+| 409 | `RULE_SSH_HOST_KEY_MISMATCH_REFUSED` | VNC 目標主機的金鑰與記錄不符；憑證沒有送出 |
+| 409 | `RULE_SESSION_FILE_ASSET_CHANGED` | VNC 資產的檔案傳輸位址、埠或帳號在連線期間改過 |
+| 502 | `RULE_SESSION_FILE_TARGET_UNREACHABLE` | VNC 連不上目標主機，或檔案傳輸帳號被拒 |
+| 502 | `INTERNAL_SESSION_FILE_READ` | 讀取失敗 |
+| 504 | `INTERNAL_SESSION_FILE_TIMEOUT` | 讀取逾時 |
+| 503 | `RULE_SESSION_DOWNLOAD_LIMIT` | 還沒兌換的票證已達上限 |
+| 500 | `INTERNAL_SESSION_DOWNLOAD` | 其他平台錯誤，下載沒有開始 |
+
+### 操作日誌
+
+列表寫 `action=file_list`，下載寫 `action=file_download`，`resource=file`。一次開始的下載有兩筆：`phase=started` 與一筆結果。
+`status` 為：開始與完成 `success`、未完成 `failure`、被拒 `denied`、結果不確定 `unknown`。
+開始的紀錄寫不進去時，不會送出內容。
+
+`path` 為檔案或資料夾的路徑，最多 500 字元。放不下時寫成「開頭…/檔名」，完整的路徑另寫在 `details` 的 `full_path`；
+檔名連同前面的 `/` 超過 300 字元時，只留檔名的尾端 300 字元，副檔名仍在。
+有沒有縮短以 `full_path` 是否存在為準，因為檔名本身可以含 `…`。圖形連線的上傳與被擋下的 `get` 指令也依這個規則。
+轉送到 syslog 的紀錄只有 `path`，不含 `details`；匯出的檔案兩者都有。
+
+`details` 的欄位（沒有值的不寫）：
+
+| 欄位 | 說明 |
+|---|---|
+| `session_id`、`asset_name`、`via` | 連線編號、資產名稱、檔案來源 |
+| `phase` | `started`、`completed`、`incomplete`、`denied`（登記後才被拒）、`unknown`（服務停止前沒有寫下結果，之後補記）；登記前就被拒的沒有這個欄位 |
+| `stream` | `download:<transfer>`，同一次下載的各筆相同 |
+| `size` | 開始與完成為檔案大小，未完成為已送出的大小；`phase=unknown` 時沒有 |
+| `file_size` | 未完成時的檔案大小 |
+| `sha256` | 只有完成時有，依實際送出的內容計算 |
+| `grew` | 檔案在傳送期間變大時為 `true` |
+| `real_path` | VNC 經由連結時的實際路徑 |
+| `full_path` | 完整的路徑，只在 `path` 縮短時有；下載與列表照原樣寫，上傳超過 4096 字元時以同樣方式縮短 |
+| `reason` | 未完成或被拒的原因；票證被拒時為 `ticket_missing`、`ticket_invalid`、`ticket_expired`、`ticket_purpose_mismatch`、`ticket_browser_mismatch`；`phase=unknown` 時為 `interrupted`，進度端點不會出現這個值 |
+| `cause` | 補充 `reason=source_not_allowed`：帳號的來源網段設定無法解讀時為 `parse_error`；來源不在網段內時沒有這個欄位。只寫進操作日誌，不回給客戶端 |
 
 ---
 
@@ -4056,9 +4657,11 @@ POST /api/v1/command-alerts/batch-review
 
 系統安全告警（`kind=system_security`）由系統在高風險設定與授權變更、連線時主機金鑰不符、服務啟動時偵測到其他實例的同一交易內產生，
 **不能刪除、不能停用，只能調整分級**；告警記錄只隨告警保留期限（`retention_alert_days`）清除。類型由後端登錄表產生，目錄 API 與介面都讀同一份登錄，
-登錄共 22 種，分五組：位址與傳輸安全、密碼、身分與權限、系統安全設定、通知。每一種都有對應的產生路徑；
+登錄共 25 種，分五組：位址與傳輸安全、密碼、身分與權限、系統安全設定、通知。每一種都有對應的產生路徑；
 `concurrent_instance_detected`（系統安全設定組，預設 high，操作者為系統）在服務啟動時偵測到可能有其他實例同時運行時產生，
 參數為 `signal`（`overridden`／`peers`）、`peers_query`（`ok`／`failed`），並依情形帶 `peers`、`confirm_source`（`env`／`page`）、`confirmed_by`。
+`shared_drive_low_space`（系統安全設定組，預設 high，操作者為系統）在 Shared 所在磁碟的可用空間低於設定值時產生，每次進入這個狀態一則，
+恢復時不產生；參數為 `free_bytes`、`min_free_bytes`、`resume_bytes`（恢復上傳所需的可用空間）。它在系統檢查磁碟空間時產生，沒有對應的操作日誌。
 
 | 方法 | 路徑 | 權限 | 說明 |
 |---|---|---|---|
@@ -4069,15 +4672,22 @@ POST /api/v1/command-alerts/batch-review
 - `PUT` 嚴格解碼：主體帶 `severity` 以外的任何欄位（含啟停或刪除意圖）回 400 `VALIDATION_SYSTEM_ALERT_LOCKED`；
   值不在三值內回 400 `VALIDATION_SYSTEM_ALERT_SEVERITY`；未登錄的鍵回 404 `NOTFOUND_SYSTEM_ALERT_TYPE`。
   分級覆寫與審計（`resource=system_alert_type`、`action=update`，details 記類型鍵與前後分級）同一交易，
-  審計寫不進去即不改分級。沒有刪除或停用的路由。
+  只有有效分級改變時，稽核 `details` 才帶 `correlation_id`，用來對應同一交易產生的一則「告警分級調整」（`system_alert_severity_changed`），
+  明細參數為 `alert_type`、`severity_before`、`severity_after`。調整本類型也適用，分級相同時不產生告警。
+  審計或告警寫入失敗時分級不變。沒有刪除或停用的路由。
 - `system-detail` 對不存在或不是系統告警的列回 404 `NOTFOUND_COMMAND_ALERT`。投遞狀態 `state`
   四值：`pending`／`retrying`／`delivered`／`abandoned`（系統安全告警不會被取消）；明細不含目的地網址或密鑰；`last_error` 只留 HTTP 狀態碼與平台錯誤碼（例如 `HTTP 404`、`HTTP 200, platform error: not_in_channel`），連線錯誤為空字串、以 `reason_code` 表達，與投遞紀錄相同。
 - 產生告警的業務寫入若告警寫不進去，整筆回滾，回該端點既有的 500 內部錯誤碼（`INTERNAL_SYSTEM_ALERT_RAISE` 用於分級調整寫入失敗）。
 
-**分級只影響呈現與送出順序，不決定是否產生或送出**：每筆系統告警在產生當下為**每一個啟用中的通知通道**
-各排一筆投遞，**不受通道 `min_severity` 門檻過濾**；分級（產生當下的有效分級快照）只決定投遞順序
-（高、中、低）與畫面上的標示。沒有任何啟用通道時不排投遞、事後也不補送，明細的 `deliveries` 為空；
-syslog 轉發照常。啟用中但網址或密鑰密文解不開的通道不擋下產生告警的業務寫入：告警與其他目的地照常，
+- `skipped_channels` 列出因門檻未推送的啟用通道，每項含 `channel_id`（數字）、`name`、`min_severity`（產生當時的值）。
+  `null` 表示舊版沒有記錄，`[]` 表示沒有略過。當 `deliveries` 為空，清單非空代表所有啟用通道都因門檻略過，否則代表沒有啟用通道。
+
+**分級與投遞**：系統安全告警在產生交易內依有效分級篩選啟用通道，一般類型達到門檻才解開目的地並去重。
+「告警分級調整」預設為高，無論自身分級為何，所有啟用中的通道都納入投遞，停用的通道不納入。
+相同目的地仍去重，告警與投遞紀錄保存當時的有效分級，`skipped_channels` 為 `[]`。
+通道變更時，本通道可讀的前後快照免篩，已由快照排入的通道不列入略過清單。其他通道各依門檻判斷，即使共用同一目的地也分別記錄略過情形。
+門檻或分級事後調整不取消、不補送，投遞與重送不再判斷。告警入庫與 syslog 轉發照常。
+符合門檻或免篩但網址或密鑰密文解不開的啟用通道不擋下產生告警的業務寫入：告警與其他目的地照常，
 該通道在 `deliveries` 中是一筆 `abandoned`、`attempts` 為 0 的投遞（伺服器日誌另記原因）；這樣的通道仍可修改或刪除。
 
 **投遞語義**：系統安全告警與指令告警、系統事件共用同一套持久投遞（規則見「通知通道 API」的「投遞規則」）。
@@ -4151,7 +4761,7 @@ Slack Web API 送到 `target` 指定的頻道，`Authorization: Bearer <token>`�
 **通道變更本身會產生系統告警**：新增、修改、停用、啟用、刪除通道時，在同一交易內寫審計
 （`resource=notify_channel`，沿用 create／update／delete；details 記變更的欄位與遮罩後的前後網址，
 不含 secret 與完整網址；傳輸風險確認與門檻前後值併入同一列）並產生 `notification_channel_changed`。
-這筆告警除了送到其他啟用通道，**也送到本通道變更前與變更後的目的地**（以類型、網址、secret、目標去重；
+這筆告警除了排入符合門檻的其他啟用通道，**也排入本通道變更前與變更後可讀的目的地，不受門檻限制**（以類型、網址、secret、目標去重；
 停用與刪除時舊目的地仍會收到）。任一步失敗整筆回滾，通道設定不變。沒有任何欄位實際變動的重複存檔
 只寫審計、不產生告警。刪除不等外部回應：通道列在同一交易刪除，通知由投遞佇列在提交後自快照送出。
 測試發送不是變更，不產生告警。
@@ -4193,9 +4803,9 @@ Create 未傳預設 `zh-TW`；Update **省略＝保留舊值**，顯式傳空字
 
 **`min_severity`（推送門檻）**: 三值 `low`（全部告警）／`medium`（中、高等級）／`high`（只有高等級），
 Create 未傳預設 `low`；Update **省略＝保留舊值**，顯式傳空字串或白名單外值一律拒
-（400＋`VALIDATION_CHANNEL_MIN_SEVERITY`）。只作用於指令告警，在分派到各通道時判斷：告警等級不低於門檻才分派到該通道，
-等級為空或不在三值內照送；系統安全告警、系統事件與測試發送不受影響。列表與詳情回應皆帶此欄。
-門檻實際改變時另寫一筆稽核列（`resource=notify_channel`、details 帶 `changes[]{field,old,new}`）。
+（400＋`VALIDATION_CHANNEL_MIN_SEVERITY`）。指令告警在分派時、系統安全告警在產生時判斷：告警等級不低於門檻才分派到該通道，
+等級為空或不在三值內照送；告警分級調整、通道變更告警中本通道可讀的前後快照、系統事件與測試發送不受影響。列表與詳情回應皆帶此欄。
+門檻實際改變時併入通道變更的稽核列（`resource=notify_channel`、details 帶 `changes[]{field,old,new}`）。
 
 **回應的新欄位**（列表、新增與更新回應）：
 - `target`：同請求。
@@ -5362,7 +5972,15 @@ PCI 建議 365——金鑰超齡提醒天數，反映於金鑰清冊的 `reminde
 `dek_cache_ttl_seconds`（int，空值合法；空＝資料金鑰解封後常駐記憶體不限期（預設）、`0`＝每次使用時向 KEK 保管處現解且用完即清、`N`＝自解封起 N 秒固定期限到期重解不續期；全部 KEK 模式可設；封存時立即失效；保管處故障不回退舊快取）；
 登入前告示（`text` 型，無基準建議值）: `login_banner_title`（`max_length` 120、單行）、
 `login_banner_body`（`max_length` 2000、`multiline`；內文為空即登入頁不顯示告示，
-標題不會單獨顯示。兩鍵的內容於登入前對任何人可讀，見上方登入前告示段）。
+標題不會單獨顯示。兩鍵的內容於登入前對任何人可讀，見上方登入前告示段）；
+平台連到主機時的來源位址（`text` 型，無基準建議值，不對照任何內建組條文）: `executor_source_addresses`
+（`max_length` 1024、單行、`list_format` 為 `source_address_list`、預設空字串）。值為逗號分隔的 IPv4、IPv6 位址或網段，
+0 到 16 項；存入前正規化為標準寫法（IPv6 取壓縮小寫，前綴長度等於位址長度的網段記為單一位址，去重並保留先後）。
+IPv6 形式的 IPv4（例如 `::ffff:10.0.0.1`）改寫為一般 IPv4 寫法，網段的前綴長度減 96，短於 96 者拒絕。
+主機名、萬用字元、否定式、帶區域識別的位址、前綴長度為 0 的網段、主機位元不為零的網段（例如 `10.0.0.1/24`）與
+超過 16 項一律回 400 `VALIDATION_POLICY_INVALID_VALUE`（`params.key` 為本鍵）。改了清單不會改動任何主機。
+變更寫入政策變更稽核：詳情的 `changes[]` 帶前後全文，
+另帶 `old_count`、`new_count`（前後項數）。
 
 另有兩組政策鍵於他處詳述而不重複列於此：錄影 fail-close（`recording_failclose_enabled`，見連線簽發段）
 與傳輸風險（7 個 `transport_*`，見傳輸安全段）。
@@ -6490,8 +7108,8 @@ GET /api/v1/audit-logs
 |------|------|------|
 | `user_id` | uint | 操作者 ID |
 | `action` | string | create/read/update/delete/execute/login/logout/unlock/file_list/file_upload/file_download/file_mkdir/file_delete/recording_failed/approve/reject/cancel/expire/revoke/review |
-| `resource` | string | asset/session/recording/user/user_group/auth/file/security_policy/command_alert/audit_export/access_review/retention/daily_review/syslog_setting/audit_log/command/key_management/transmission/access_request/approver_scope/change_secret_plan/authorization/audit_timeline/clipboard_event/audit_checkpoint/audit_failure/audit_integrity/alert_rule/notify_channel/oidc_provider/ldap_directory/asset_group/snippet/role/unclassified（共 35，權威來源為 `backend/internal/model/audit_log.go` 的 `Resource*` 常數；前後端值域由雙向守衛釘住） |
-| `status` | string | success/failure/denied |
+| `resource` | string | asset/session/recording/user/user_group/auth/file/security_policy/command_alert/audit_export/access_review/retention/daily_review/syslog_setting/audit_log/command/key_management/transmission/access_request/approver_scope/change_secret_plan/authorization/audit_timeline/clipboard_event/audit_checkpoint/audit_failure/audit_integrity/alert_rule/notify_channel/oidc_provider/ldap_directory/asset_group/snippet/role/unclassified/agent_token/agent_tool_call/api_token/compliance_map/credential/executor_host_job/instance_guard/keystroke_record/offsite_storage/policy_group/rotation_report/schedule/system_alert_type/user_group_role/user_role（共 50，權威來源為 `backend/internal/model/audit_log.go` 的 `Resource*` 常數；前後端值域由雙向守衛釘住） |
+| `status` | string | success/failure/denied/unknown（結果不確定） |
 | `client_ip` | string | 客戶端 IP |
 | `key` | string | 只看某一個安全政策設定鍵的變更列（例：`password_min_length`）；與 `resource` 併用為 AND |
 | `request_id` | string | 精確比對請求識別碼（至多 100 字元），取回同一次請求寫下的全部列；與其他條件併用為 AND |
@@ -6596,12 +7214,21 @@ GET /api/v1/audit/subjects?type=<user|asset|ip>&q=<prefix>&limit=<n>
 供工作台的樞紐選擇器做前綴查詢。**`type=ip` 的回應與 `user`／`asset` 是不同形狀**：
 
 ```jsonc
-// type=user / type=asset
-{"data": [{"id": 7, "name": "alice", "display_name": "Alice", "active": true, "deleted": false}], "total": 1}
+// type=user
+{"data": [{"kind": "human", "id": 7, "name": "alice", "display_name": "Alice", "active": true, "deleted": false},
+          {"kind": "agent", "owner_user_id": 7, "id": 12, "name": "deploy-bot", "display_name": "deploy-bot", "active": true, "deleted": false}], "total": 2}
+
+// type=asset —— 沒有 kind 與 owner_user_id，display_name 是資產的主機位址
+{"data": [{"id": 3, "name": "web-01", "display_name": "192.0.2.10", "active": true, "deleted": false}], "total": 1}
 
 // type=ip —— 位址沒有整數 id，也沒有啟停與軟刪語義
 {"data": [{"ip": "198.51.100.7", "last_seen_at": "2026-08-26T10:00:00+08:00"}], "total": 1}
 ```
+
+`type=user` 另有兩個欄位：
+
+- `kind`：`human`（一般使用者）或 `agent`（自動化帳號）。
+- `owner_user_id`：擁有者的使用者 id，只在有值時出現。自動化帳號一定有，一般使用者沒有這個欄位。
 
 `type=ip` 的候選自帳號來源位址基準表導出，**只含成功登入或建線過的位址**，依最近見到時間降序。
 只出現在拒絕列的位址不會進候選——但時間軸接受任一合法位址，呼叫端直接輸入即可查詢。
@@ -7583,8 +8210,34 @@ Upgrade: websocket（子協議 guacamole）
 - 只收 token + asset_id；目標主機與憑證由後端從資產庫解密注入 guacd 握手，
   前端與 URL 全程不出現 hostname/username/password（帶 `hostname`/`password` 參數直接 400）
 - SSH 已退出此路徑：`protocol=ssh` 資產回 400，請改用 `GET /api/v1/ssh`
-- RDP 啟用磁碟重導（Shared drive，每連線獨立路徑）；RDP/VNC 皆啟用 Guacamole 原生錄製（`.guac`）
+- RDP 啟用磁碟重導（Shared，每連線獨立路徑；空間不足或目錄無法使用時，連線照常建立但沒有 Shared）；RDP/VNC 皆啟用 Guacamole 原生錄製（`.guac`）
 - RDP/VNC 剪貼簿內容旁路留存
+
+**識別**：隧道開始時，伺服器先送一條操作碼為空字串的指令，參數是連線編號（Guacamole 用戶端程式庫的 `tunnel.uuid`），
+用作「圖形連線的檔案 API」的 `:id`。
+
+**檔案指令**：檔案只能經「圖形連線的檔案 API」下載，這條 WebSocket 只用於上傳。
+
+| 指令 | 行為 |
+|---|---|
+| 伺服器往客戶端的 `body`、`file` | 不轉送給客戶端，同一個串流之後的 `blob` 與 `end` 也不轉送 |
+| 客戶端的 `get` | 不轉送，也不回 `ack`；操作日誌記一筆被拒的 `file_download`，原因為 `global_policy` 或 `channel_unsupported` |
+| 客戶端的 `put`、`file`（上傳） | 每次開啟時判定；允許才轉送。擋下時回 `ack`，並記一筆被拒的 `file_upload`；同一個串流之後的 `blob` 與 `end` 也不轉送 |
+
+擋下上傳的 `ack`，訊息欄是原因碼：
+
+| 訊息欄 | 狀態碼 | 說明 |
+|---|---|---|
+| `global_policy` | 771 | 傳輸政策 `file_upload_enabled` 不允許 |
+| `shared_low_space` | 513 | Shared 所在磁碟空間不足（只有 RDP） |
+| `shared_unavailable` | 513 | 共用目錄無法使用（只有 RDP） |
+
+- `ack` 的參數依序是串流編號、訊息欄、狀態碼。
+- 政策與空間同時不允許時，回政策的原因。
+- 請以訊息欄判斷原因。圖形閘道寫檔失敗也會回 771，但訊息欄不是上表的值。
+- RDP 以 `file` 上傳時，檔案一律放在 Shared 的根目錄，名稱中的 `/` 與 `\` 換成 `_`。
+- 允許的上傳在操作日誌有兩筆 `file_upload`：開始時 `phase=started`，收到 `end` 時 `phase=completed`。連線關閉時還沒收到 `end` 的，第二筆為 `phase=incomplete`、`status=failure`。
+  同一次上傳的兩筆 `stream` 相同。`via` 在 RDP 為 `guac-drive`，VNC 為 `guac-sftp`。
 
 ### 文字終端連線（SSH / 資料庫 CLI / K8s exec）
 

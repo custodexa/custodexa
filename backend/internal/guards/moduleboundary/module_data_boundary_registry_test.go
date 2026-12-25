@@ -31,6 +31,11 @@ var tableOwner = map[string]string{
 	"host_account_findings": "asset",
 	// 堡壘機專用帳號的測試登入結果：結果對象是資產的專用帳號掛載，語義同屬 asset
 	"executor_login_checks": "asset",
+	// 專用帳號主機動作：佈署紀錄掛在專用帳號掛載上（隨掛載移除而刪除），工作與逐台項目操作的對象
+	// 是資產的專用帳號，判定與狀態機同屬 asset
+	"executor_host_provisions": "asset",
+	"executor_host_jobs":       "asset",
+	"executor_host_job_items":  "asset",
 	// 輪替證據報告的排程（rotation-evidence-report）：排程的業務語義
 	// （範圍、區間錨點、留存）與其產出的資料同屬 asset
 	"rotation_report_schedules": "asset",
@@ -223,6 +228,9 @@ var nonTableModelStructs = map[string]bool{
 	"request_origin_keys":            true, // requestOriginKey：請求識別與來源位址的 context 鍵型別，不是表
 	"audit_attributions":             true, // auditAttribution：稽核歸因標示的值物件（放在交易 context），不是表
 	"passkey_views":                  true, // PasskeyView：passkey 清單一列的回應形狀（本人清單與帳號詳情共用），不是表
+	"executor_host_step_results":     true, // ExecutorHostStepResult：主機動作項目 step_results 欄的 JSON 元素形狀，不是表
+	"executor_host_login_checks":     true, // ExecutorHostLoginCheck：上述步驟結果中測試登入部分的 JSON 形狀，不是表
+	"executor_host_action_audits":    true, // ExecutorHostActionAudit：主機動作稽核 Details 中的 JSON 形狀，不是表
 }
 
 // infraTables 不屬於任何業務模組的基礎設施表／系統目錄。

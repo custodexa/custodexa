@@ -17,7 +17,7 @@ import (
 // 系統告警目錄與明細的服務層。
 //
 // 目錄只提供「讀」與「調分級」兩個動作：系統告警沒有停用或刪除入口，分級調到最低仍會
-// 產生告警並送到每個啟用通道。分級覆寫與審計在同一交易內，審計寫不進去則分級不變。
+// 產生告警，推送依目錄宣告與通道門檻決定。分級覆寫、審計與分級調整告警同交易。
 
 // 目錄近期筆數的統計窗。
 const systemAlertRecentWindow = 30 * 24 * time.Hour
@@ -46,6 +46,7 @@ type SystemAlertSeverityActor struct {
 type SystemAlertCatalogService struct {
 	db      *gorm.DB
 	auditTx port.TxSink
+	alerts  port.SystemAlertSink
 	now     func() time.Time
 }
 
@@ -53,6 +54,12 @@ type SystemAlertCatalogService struct {
 // 組裝根傳入已通過自檢的實例；nil 時調分級回錯而不是無審計寫入）。
 func NewSystemAlertCatalogService(db *gorm.DB, auditTx port.TxSink) *SystemAlertCatalogService {
 	return &SystemAlertCatalogService{db: db, auditTx: auditTx, now: time.Now}
+}
+
+// WithSystemAlertSink 注入調整分級時使用的交易內告警落地面。
+func (s *SystemAlertCatalogService) WithSystemAlertSink(sink port.SystemAlertSink) *SystemAlertCatalogService {
+	s.alerts = sink
+	return s
 }
 
 // List 依登錄順序回傳全部類型；withRecent 為真時附近 30 天筆數。
@@ -106,7 +113,7 @@ func (s *SystemAlertCatalogService) recentCounts() (map[string]int64, error) {
 	return out, nil
 }
 
-// SetSeverity 調整一個類型的分級，覆寫與審計同交易。
+// SetSeverity 調整一個類型的分級，覆寫、審計與告警同交易。
 // 未登錄回 ErrSystemAlertTypeUnknown，非三值回 ErrSystemAlertSeverityInvalid。
 func (s *SystemAlertCatalogService) SetSeverity(key, severity string, actor SystemAlertSeverityActor) (SystemAlertSeverityChange, error) {
 	t := port.SystemAlertType(key)
@@ -126,10 +133,18 @@ func (s *SystemAlertCatalogService) SetSeverity(key, severity string, actor Syst
 			return err
 		}
 		change = c
-		raw, err := json.Marshal(map[string]string{
+		details := map[string]string{
 			"event": "system_alert_severity_change", "alert_type": key,
 			"severity_before": c.Before, "severity_after": c.After,
-		})
+		}
+		if c.Before != c.After {
+			corr, err := newAlertCorrelationID()
+			if err != nil {
+				return err
+			}
+			details["correlation_id"] = corr
+		}
+		raw, err := json.Marshal(details)
 		if err != nil {
 			return fmt.Errorf("編碼分級調整審計詳情失敗: %w", err)
 		}
@@ -142,6 +157,19 @@ func (s *SystemAlertCatalogService) SetSeverity(key, severity string, actor Syst
 			Details:  string(raw),
 		}); err != nil {
 			return fmt.Errorf("分級調整審計留痕失敗: %w", err)
+		}
+		if c.Before == c.After {
+			return nil
+		}
+		_, err = port.RaiseInTx(s.alerts, tx, port.SystemAlertEvent{
+			Type:     port.SystemAlertSeverityChanged,
+			Actor:    port.SystemAlertActor{UserID: actor.ID, Username: actor.Name},
+			ClientIP: actor.IP, CorrelationID: details["correlation_id"],
+			Target: port.SystemAlertTarget{Kind: port.SystemAlertTargetSystemSetting},
+			Params: map[string]string{"alert_type": key, "severity_before": c.Before, "severity_after": c.After},
+		})
+		if err != nil {
+			return fmt.Errorf("寫入分級調整告警失敗: %w", err)
 		}
 		return nil
 	})
@@ -174,6 +202,13 @@ type SystemAlertScopeNode struct {
 	Path string `json:"path"`
 }
 
+// SkippedChannel 保存告警產生時的通道識別與門檻。
+type SkippedChannel struct {
+	ChannelID   uint   `json:"channel_id"`
+	Name        string `json:"name"`
+	MinSeverity string `json:"min_severity"`
+}
+
 // SystemAlertDetailView 一筆系統告警的結構化明細。
 type SystemAlertDetailView struct {
 	AlertID       uint
@@ -194,8 +229,9 @@ type SystemAlertDetailView struct {
 	// 審計列沒有請求識別時為空。
 	RequestID string
 	// ActorUserID 操作者的使用者編號（告警列記錄的操作者）；系統動作為 0。
-	ActorUserID uint
-	Deliveries  []SystemAlertDeliveryView
+	ActorUserID     uint
+	Deliveries      []SystemAlertDeliveryView
+	SkippedChannels []SkippedChannel
 	// ScopeNodes 管理類發放的節點範圍（由接入層依參數 scope_node_ids 換算路徑後填入）；
 	// 沒有節點範圍時為空。
 	ScopeNodes []SystemAlertScopeNode
@@ -228,6 +264,11 @@ func (s *SystemAlertCatalogService) Detail(alertID uint) (*SystemAlertDetailView
 		TriggeredAt: alert.TriggeredAt, ActorName: actor, ActorUserID: alert.UserID,
 		TargetKind: detail.TargetKind, TargetID: detail.TargetID,
 		Params: params, CorrelationID: detail.CorrelationID,
+	}
+	if detail.SkippedChannels != nil {
+		if err := json.Unmarshal([]byte(*detail.SkippedChannels), &view.SkippedChannels); err != nil {
+			return nil, fmt.Errorf("解析略過通道失敗: %w", err)
+		}
 	}
 	if def, ok := LookupSystemAlertType(port.SystemAlertType(detail.AlertType)); ok {
 		view.Group = def.Group

@@ -10,14 +10,15 @@ const AlertKindSystemSecurity = "system_security"
 
 // SystemAlertDetail 系統告警明細（alert_id 即 command_alerts 主鍵，告警被保留政策清除時級聯刪除）。
 type SystemAlertDetail struct {
-	AlertID       uint       `gorm:"primaryKey;autoIncrement:false" json:"alert_id"`
-	AlertType     string     `gorm:"size:64;not null" json:"alert_type"`
-	TargetKind    string     `gorm:"size:32;not null" json:"target_kind"`
-	TargetID      string     `gorm:"size:128;not null" json:"target_id"`
-	Params        string     `gorm:"type:text;not null" json:"params"`
-	CorrelationID string     `gorm:"size:64;not null" json:"correlation_id"`
-	PublishedAt   *time.Time `json:"published_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
+	AlertID         uint       `gorm:"primaryKey;autoIncrement:false" json:"alert_id"`
+	AlertType       string     `gorm:"size:64;not null" json:"alert_type"`
+	TargetKind      string     `gorm:"size:32;not null" json:"target_kind"`
+	TargetID        string     `gorm:"size:128;not null" json:"target_id"`
+	Params          string     `gorm:"type:text;not null" json:"params"`
+	CorrelationID   string     `gorm:"size:64;not null" json:"correlation_id"`
+	SkippedChannels *string    `gorm:"type:text" json:"-"`
+	PublishedAt     *time.Time `json:"published_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
 }
 
 // TableName 指定表名

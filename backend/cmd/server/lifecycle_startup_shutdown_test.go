@@ -65,6 +65,7 @@ var expectedReleaseRegistration = []string{
 	"auditFailureService",           // R-3
 	"syslogForwarder",               // R-4　晚於 R-5 執行（先解 hook 再停轉發器）
 	"auditIntegrity",                // R-5　SetAuditCreateHooks(nil,nil) ＋ 解單例
+	"sharedDrive",                   // R-5b 晚於 connectionRegistry 執行：連線都關閉後才刪除其目錄
 	"connectionRegistry",            // R-6
 	"auditService",                  // R-7　已知排序張力，見本檔末
 	"alertMatcher",                  // R-8
@@ -72,6 +73,7 @@ var expectedReleaseRegistration = []string{
 	"exportSigning",                 // R-10 衍生材料，早於根材料執行
 	"checkpointSigning",             // R-10b 同上（檢查點簽章鑰，多版本逐一歸零）
 	"keystrokeService",              // R-10c 停止鍵盤紀錄對帳迴圈（各會話紀錄由 handler 自行收尾）
+	"sessionFiles",                  // R-10d 早於連線註冊表與審計服務執行：先中止下載並寫完結果
 	"changeSecretScheduler",         // R-11
 	"changeSecretRetryScheduler",    // R-11b
 	"accessRequestScheduler",        // R-12
@@ -93,6 +95,7 @@ var expectedReleaseRegistration = []string{
 	// systemAlertOutboxWorker 登記於 starts 末位：恢復封章先於所有 worker，
 	// 且 LIFO 下它最先停（不在資料庫關閉之後還送信）
 	"systemAlertOutboxWorker", // 迴圈登記（系統安全告警持久投遞）
+	"executorHostJobWorkers",  // 迴圈登記：最晚登記的背景工作 ⇒ 最先停止認領新的主機動作
 	"metricsRefresher",        // R-13 段 2 最後登記（接替 perfMonitor）
 	"sealJournalReplay",       // R-1　publishStage2 內登記 ⇒ 最先被等待
 }

@@ -142,6 +142,13 @@
     "permissions": []
   },
   {
+    "path": "/executor-host-jobs",
+    "kind": "all",
+    "permissions": [
+      "asset:executor-manage"
+    ]
+  },
+  {
     "path": "/identity-sources",
     "kind": "all",
     "permissions": [

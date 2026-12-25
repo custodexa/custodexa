@@ -101,8 +101,8 @@ services:
     read_only: true
     tmpfs:
       # 唯讀根之下保留的兩塊可寫區，兩塊都是實測出來的，不是預防性給的：
-      # (1) /tmp——RDP 磁碟重導的每連線暫存目錄由 backend 以 drive-path 指定在
-      #     此之下（見 backend/internal/proxy/handler.go），少了它檔案傳輸建不起來。
+      # (1) /tmp——guacd 的暫存檔。沒有設定 RDP_SHARED_DIR 時，RDP 共用磁碟的
+      #     每連線目錄也放在這裡；有設定時改放下方掛載的共用目錄。
       # (2) /home/guacd——FreeRDP 啟動時要求執行身分的家目錄可寫，唯讀根之下它會
       #     在安全協商階段就失敗（實測：RDP 連線回「Security negotiation failed」，
       #     VNC 不受影響）。內容只有 FreeRDP 自己的組態，本來就隨容器生滅，故以
@@ -113,6 +113,11 @@ services:
     volumes:
       # 與 backend 共享錄影目錄，讓 guacd 寫出的 RDP/VNC 錄影持久且 backend 可讀
       - ${DATA_PATH:-./data}/recordings:/var/lib/custodexa/recordings
+      # RDP 共用磁碟（遠端看到的 Shared）：每條連線一個目錄，由 guacd 寫入、backend 讀取與清除。
+      # RDP_SHARED_PATH 填主機目錄就放在那裡；填 rdp-shared-memory 改放記憶體（見檔尾的磁碟區）。
+      # 主機目錄必須是新建、只給這個用途的目錄，不能與其他資料或備份來源重疊：後端會改它的擁有者與權限。
+      # 兩個服務必須掛同一個來源、同一個容器內路徑。
+      - ${RDP_SHARED_PATH:-${DATA_PATH:-./data}/rdp-shared}:/var/lib/custodexa/rdp-shared
     networks:
       - custodexa-network
     healthcheck:
@@ -180,9 +185,15 @@ services:
       # 離機取回暫存根（容器本地快取、非 volume——刻意不掛出：內容是已驗證的
       # 明文副本，容器重建即消失、不進備份範圍）
       OFFSITE_SPOOL_PATH: /var/lib/custodexa/offsite-spool
+      # RDP 共用磁碟的容器內路徑，與下方掛載成對；沒有這個鍵時檔案放在 guacd 的 /tmp、沒有下載
+      RDP_SHARED_DIR: /var/lib/custodexa/rdp-shared
     volumes:
       - ${DATA_PATH:-./data}/audit:/var/log/custodexa/audit
       - ${DATA_PATH:-./data}/recordings:/var/lib/custodexa/recordings
+      # RDP 共用磁碟，與 guacd 掛同一個來源。啟動時由程式把目錄設為只有圖形閘道的身分可用
+      # （1000:1000、0700），主機端不需事先建立或 chown。內容是使用者傳輸中的檔案，
+      # 連線結束時嘗試刪除，失敗時稍後重試；不列入備份。
+      - ${RDP_SHARED_PATH:-${DATA_PATH:-./data}/rdp-shared}:/var/lib/custodexa/rdp-shared
       # 匯出產物目錄：只有 backend 讀寫（以容器內 root 執行），啟動時由程式把目錄權限
       # 設為 0700、產物檔為 0600，主機端不需事先建立或 chown。證據包產物含解密後的
       # 明文，故這個目錄不列入備份指令的預設範圍（見 docs/ops/backup-and-restore.md §2）。
@@ -277,7 +288,17 @@ services:
       - custodexa-network
     restart: always
 
-# audit/recordings/exports/postgres 皆改 ${DATA_PATH:-./data} bind mount，無 named volume
+# audit/recordings/exports/postgres 皆改 ${DATA_PATH:-./data} bind mount；唯一的 named volume 是下方的記憶體選項
+volumes:
+  # RDP 共用磁碟的記憶體選項：.env 設 RDP_SHARED_PATH=rdp-shared-memory 時才會用到。
+  # 內容在主機重開機後消失；大小由所有連線合用，RDP_SHARED_SIZE 可寫 8g 或 50%。
+  rdp-shared-memory:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${RDP_SHARED_SIZE:-50%},mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"
+
 networks:
   custodexa-network:
     driver: bridge

@@ -132,7 +132,7 @@ func alertRowOf(a gatewayapi.CommandAlert) model.CommandAlert {
 		SessionID:   a.SessionID,
 		UserID:      a.Actor.UserID,
 		AssetID:     a.AssetID,
-		Command:     a.Command,
+		Command:     model.StorableText(a.Command), // 存不下的字元會讓整批告警寫不進去
 		Note:        a.Note,
 		Severity:    a.Level,
 		TriggeredAt: a.OccurredAt,

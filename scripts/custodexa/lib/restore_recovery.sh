@@ -41,8 +41,13 @@ cx_rs_interrupted() {
 cx_rs_plaintext_clear() {
   local dir=$1
   [ -d "$dir" ] || return 0
-  find "$dir" -type f \( -name db.dump -o -name env.bak -o -name '*.tar.gz' -o -name env.merged -o -name key.raw -o -name '*.sql' \) -delete || return 1
-  rm -rf -- "$dir/files-audit" "$dir/files-tls" "$dir/files-recordings"
+  # Include the nested safety restore and interrupted verification jobs.
+  # Keep the pre-restore snapshots, operator reports and safety export.
+  find "$dir" -type d \( -name files-audit -o -name files-tls -o -name files-recordings \
+    -o -name .partial-db -o -name sql -o -name 'safety-check-*' \) -prune -exec rm -rf -- {} + || return 1
+  find "$dir" -type f \( -name db.dump -o -name env.bak -o -name '*.tar.gz' -o -name env.merged \
+    -o -name key.raw -o -name '*.sql' -o -name grants -o -name grants.kept -o -name .pgpass \
+    -o -name cert.pem -o -name db-ca.pem -o -name nginx-tls.conf.template \) -delete
 }
 # A timeout leaves exit=reverting and in_progress, so another --revert can finish the startup.
 cx_rs_restart_original() {

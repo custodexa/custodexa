@@ -56,6 +56,9 @@ docker compose exec -T frontend npm run lint
 - **多帳號功能用 `ssh-multi-test` 靶機**（rootful sshd，root＋testuser 兩帳號可切換）；
   `ssh-test` 是 rootless、**只支援 testuser**，第二帳號建線必失敗
   （channel open error）——這是靶機限制，不是產品 bug。
+- **`TestSSHPasswordCallback*` 用 `ssh-auth-test` 靶機**（sshproxy、session、asset 三個套件），
+  跑之前先 `docker compose up -d --wait ssh-auth-test`（healthcheck 會核對設定已生效）。它關閉了 sshd 依來源位址的懲罰，
+  連續的登入失敗才不會讓後面的連線被拒；`ssh-test` 維持預設值，不要拿來跑這幾支。
 - **跑前端測試前先停測試靶機**：它們是常駐固定成本，而前端測試一個都用不到。
   指令與判準見下方「當它真的是負載：判準與清場程序」。
 - **整合測試突然全紅、錯誤是泛用的 `FAILURE`／`permission denied`／寫入失敗時，
@@ -186,12 +189,12 @@ load 高於核心數數倍即為過載。可參考的量級：load 達核心數�
 **負載有三個來源，前兩個是自己製造的**：
 
 - **測試靶機常駐**。開發版編排檔的測試靶機（dex／fake-gcs／k3s／ldap／localstack／
-  mssql／mysql／postgres-test／rdp／ssh／ssh-multi／vault／vnc），`up -d` 會全部帶起來並**一直開著**。
+  mssql／mysql／postgres-test／rdp／ssh／ssh-auth／ssh-multi／vault／vnc），`up -d` 會全部帶起來並**一直開著**。
   前端測試是 happy-dom 單元測試，一個靶機都不需要。跑前端測試前先停：
 
   ```bash
   docker compose stop dex fake-gcs k3s-test ldap-test localstack mssql-test \
-    mysql-test postgres-test rdp-test ssh-multi-test ssh-test vault vnc-test
+    mysql-test postgres-test rdp-test ssh-auth-test ssh-multi-test ssh-test vault vnc-test
   ```
 
   只留 postgres／backend／frontend／guacd 四個。要跑協議整合測試時再個別起回來。
@@ -481,6 +484,41 @@ ADMIN_PASS='<現行 admin 密碼>' bash scripts/e2e_smoke.sh
 - 修改煙測腳本後，除了跑通，**還要抽查稽核庫裡實際送出的請求體**——
   shell 引用類 bug（如舊版 bash 對 `$$` 的 ANSI-C 誤讀）的症狀離根因極遠，
   稽核庫的 `request_body` 是唯一直接證據。
+
+### 可用 sudo 的 SSH 靶機（專用帳號的主機佈署）
+
+兩台靶機分屬兩個套件家族，供平台在主機上建立、重新佈署與移除專用帳號的測試。
+以 `docker compose up -d ssh-sudo-alpine ssh-sudo-debian` 啟動；backend 經 docker 網路以
+服務名與 22 埠連線，本機除錯走 localhost 映射埠。帳密只用於開發環境。
+
+| 靶機（服務名） | 本機埠 | `sh` | 建帳號程式 |
+| --- | --- | --- | --- |
+| ssh-sudo-alpine | 2224 | BusyBox ash | BusyBox `adduser` |
+| ssh-sudo-debian | 2225 | dash | `useradd` |
+
+兩台都有下列四種登入帳號，sudo 規則在 `/etc/sudoers.d/50-provision-logins`：
+
+| 帳號 | 開發密碼 | sudo | `sudo -n true` |
+| --- | --- | --- | --- |
+| root | rootpass123 | 本身即 root | 0 |
+| prov-nopass | nopass123 | `ALL=(ALL) NOPASSWD: ALL` | 0 |
+| prov-pass | sudopass123 | `ALL=(ALL) ALL`（以自己的密碼） | 1，`a password is required` |
+| prov-nosudo | nosudo123 | 沒有規則 | 1，`a password is required` |
+
+`sudo -n` 分不出「需要密碼」與「沒有規則」：兩者都回 1 與同一句訊息。要以密碼經標準輸入
+執行一次（`sudo -S`）才會分開：prov-pass 回 0，prov-nosudo 回 1 並訊息 `is not in the sudoers file`。
+
+ssh-sudo-debian 另預放一個與專用帳號預設名稱相同的帳號 `custodexa-exec`：註解欄為
+`preexisting test account`（不是平台寫入的標記）、密碼欄不可用、`authorized_keys` 已有一把
+公鑰（私鑰在建置時即丟棄），供「帳號已存在」與接管的情境。
+
+**還原**：`docker compose exec -T <服務名> target-restore` 把帳號資料庫（passwd、group、shadow、
+gshadow）、`/etc/sudoers` 與規則目錄、`/home` 下的目錄、各帳號的 `.ssh` 回復到建置映像時保存的
+基準，並以 `target-state` 與基準逐列比對（權限、擁有者、型別、內容雜湊、帳號清單），不一致時
+結束碼為 1。基準以外的帳號先結束其行程再移除家目錄。還原只處理主機；平台上對應資產的
+專用帳號由測試的準備步驟另行清除（見 `scripts/dev/provision_targets_seed.py`）。
+`target-state` 也可單獨執行，查看目前與基準的差異：
+`docker compose exec -T ssh-sudo-alpine sh -c 'target-state | diff /var/lib/target-baseline/state.txt -'`。
 
 ### 目錄與身分提供者的群組測試資料
 

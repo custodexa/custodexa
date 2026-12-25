@@ -94,6 +94,7 @@ func testDeps(isRelease, auditLogEnabled bool) routeDeps {
 		asset:                 &api.AssetHandler{},
 		assetAccount:          &api.AssetAccountHandler{},
 		assetExecutor:         &api.AssetExecutorHandler{},
+		executorHostJob:       &api.ExecutorHostJobHandler{},
 		session:               &api.SessionHandler{},
 		myConnection:          &api.MyConnectionHandler{},
 		sessionCommand:        &api.SessionCommandHandler{},
@@ -130,6 +131,7 @@ func testDeps(isRelease, auditLogEnabled bool) routeDeps {
 		changeSecret:       &api.ChangeSecretHandler{},
 		accessRequest:      &api.AccessRequestHandler{},
 		sftp:               &api.SFTPHandler{},
+		sessionFiles:       &api.SessionFilesHandler{},
 
 		conn: &proxy.ConnectionHandler{},
 		ssh:  &sshproxy.Handler{},

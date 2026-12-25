@@ -27,9 +27,9 @@ import (
 // 整筆回滾。提交後不需要生產端做任何動作：離機轉發與通道投遞都由背景投遞程序讀到已提交的列
 // 才執行，所以沒有「忘記補呼叫」這種漏洞。
 //
-// 目的地決定：產生當下每個啟用中的通道各一筆，**不看推送門檻**——門檻只過濾一般告警。
+// 目的地決定：產生當下依目錄宣告與有效分級篩選啟用通道，再合併通道變更前後快照並去重。
 // 沒有啟用通道時佇列為零筆，告警列照常存在，也不事後補送。
-// 設定解不開的通道（KEK 變更後舊密文解不開之類）不讓業務操作失敗：告警列與明細照常落地、其他通道照常排入，
+// 通過門檻但設定解不開的通道（KEK 變更後舊密文解不開之類）不讓業務操作失敗：告警列與明細照常落地、其他通道照常排入，
 // 該通道留一筆立即放棄、帶原因的投遞紀錄，明細與伺服器日誌都看得到。
 
 // systemAlertDestination 一個投遞目的地的明文快照（只在記憶體內短暫存在，落庫前即信封加密）。
@@ -114,23 +114,29 @@ func (s *systemAlertSink) raise(tx *gorm.DB, ev port.SystemAlertEvent, extra []s
 	if err != nil {
 		return port.SystemAlertReceipt{}, fmt.Errorf("編碼系統告警參數失敗: %w", err)
 	}
+	dests, unreadable, skipped, err := s.enabledDestinations(tx, severity, def.BypassThreshold, extra)
+	if err != nil {
+		return port.SystemAlertReceipt{}, err
+	}
+	encoded, err := json.Marshal(skipped)
+	if err != nil {
+		return port.SystemAlertReceipt{}, fmt.Errorf("編碼略過通道失敗: %w", err)
+	}
+	snapshot := string(encoded)
 	detail := model.SystemAlertDetail{
-		AlertID:       row.ID,
-		AlertType:     string(ev.Type),
-		TargetKind:    string(ev.Target.Kind),
-		TargetID:      ev.Target.ID,
-		Params:        string(paramsJSON),
-		CorrelationID: ev.CorrelationID,
-		CreatedAt:     occurred,
+		SkippedChannels: &snapshot,
+		AlertID:         row.ID,
+		AlertType:       string(ev.Type),
+		TargetKind:      string(ev.Target.Kind),
+		TargetID:        ev.Target.ID,
+		Params:          string(paramsJSON),
+		CorrelationID:   ev.CorrelationID,
+		CreatedAt:       occurred,
 	}
 	if err := tx.Create(&detail).Error; err != nil {
 		return port.SystemAlertReceipt{}, fmt.Errorf("寫入系統告警明細失敗: %w", err)
 	}
 
-	dests, unreadable, err := s.enabledDestinations(tx)
-	if err != nil {
-		return port.SystemAlertReceipt{}, err
-	}
 	dests = mergeSystemAlertDestinations(dests, extra)
 	now := s.now()
 	alertID := row.ID
@@ -198,7 +204,7 @@ func (s *systemAlertSink) raise(tx *gorm.DB, ev port.SystemAlertEvent, extra []s
 		}
 		log.Printf("[SystemAlert] 通道 %d（%s）的設定無法解讀，告警 %d 對它的投遞已標記放棄: %v", u.ch.ID, u.ch.Name, row.ID, u.cause)
 	}
-	return port.SystemAlertReceipt{AlertID: row.ID, Severity: severity, Destinations: len(dests), Unreadable: len(unreadable)}, nil
+	return port.SystemAlertReceipt{AlertID: row.ID, Severity: severity, Destinations: len(dests), Unreadable: len(unreadable), SkippedChannels: len(skipped)}, nil
 }
 
 // unreadableChannel 啟用中但網址或密鑰解不開的通道；reason 是落庫的原因（不含任何密文或底層錯誤原文），
@@ -209,17 +215,31 @@ type unreadableChannel struct {
 	cause  error
 }
 
-// enabledDestinations 讀出目前啟用中的全部通道並解開明文快照。
+// enabledDestinations 只解開符合門檻或類型免篩的啟用通道。
 // 解不開的通道不讓整個呼叫失敗（那會讓一個壞掉的通知設定擋下所有會產生系統告警的業務操作），
 // 另列回傳，由呼叫端留下放棄紀錄。
-func (s *systemAlertSink) enabledDestinations(tx *gorm.DB) ([]systemAlertDestination, []unreadableChannel, error) {
+func (s *systemAlertSink) enabledDestinations(tx *gorm.DB, severity string, bypassThreshold bool, extra []systemAlertDestination) ([]systemAlertDestination, []unreadableChannel, []SkippedChannel, error) {
 	var channels []model.NotificationChannel
 	if err := tx.Where("enabled = ?", true).Order("id").Find(&channels).Error; err != nil {
-		return nil, nil, fmt.Errorf("讀取啟用中的通知通道失敗: %w", err)
+		return nil, nil, nil, fmt.Errorf("讀取啟用中的通知通道失敗: %w", err)
 	}
 	out := make([]systemAlertDestination, 0, len(channels))
 	var unreadable []unreadableChannel
+	skipped := make([]SkippedChannel, 0)
+	snapshots := make(map[uint]bool, len(extra))
+	for _, d := range extra {
+		if d.SourceChannelID != nil {
+			snapshots[*d.SourceChannelID] = true
+		}
+	}
 	for _, ch := range channels {
+		if !bypassThreshold && !channelAdmitsSeverity(ch.MinSeverity, severity) {
+			// 變更前後有可讀快照的本通道已排入投遞。
+			if !snapshots[ch.ID] {
+				skipped = append(skipped, SkippedChannel{ChannelID: ch.ID, Name: ch.Name, MinSeverity: ch.MinSeverity})
+			}
+			continue
+		}
 		d, err := channelDestination(s.codec, ch)
 		if err != nil {
 			unreadable = append(unreadable, unreadableChannel{
@@ -231,7 +251,7 @@ func (s *systemAlertSink) enabledDestinations(tx *gorm.DB) ([]systemAlertDestina
 		}
 		out = append(out, d)
 	}
-	return out, unreadable, nil
+	return out, unreadable, skipped, nil
 }
 
 // newDeliveryKey 產生投遞識別：128 位元 CSPRNG、32 個十六進位字元。

@@ -42,17 +42,34 @@ func (s *AssetExecutorService) executorPublicKey(ctx context.Context, db *gorm.D
 	if cred.SecretType != model.ChangeSecretTypeSSHKey {
 		return "", nil
 	}
-	if cred.Scope == model.CredentialScopeShared && !isSystemCaller(ctx) {
-		if s.credVisibility == nil {
-			return "", nil
-		}
-		visible, err := s.credVisibility.SharedCredentialVisible(ctx, cred.ID)
-		if err != nil {
+	if cred.Scope == model.CredentialScopeShared {
+		if visible, err := s.sharedCredentialVisible(ctx, db, cred.ID); err != nil || !visible {
 			return "", err
 		}
-		if !visible || !s.accounts.mgmt.viewableCredentials(ctx, db, []uint{cred.ID})[cred.ID] {
-			return "", nil
-		}
+	}
+	return effectivePublicKey(db, exec)
+}
+
+// sharedCredentialVisible 共用憑證的識別與名稱能不能給這個主體，與公鑰的揭露同一個判定。
+func (s *AssetExecutorService) sharedCredentialVisible(ctx context.Context, db *gorm.DB, credentialID uint) (bool, error) {
+	if isSystemCaller(ctx) {
+		return true, nil
+	}
+	if s.credVisibility == nil {
+		return false, nil
+	}
+	visible, err := s.credVisibility.SharedCredentialVisible(ctx, credentialID)
+	if err != nil || !visible {
+		return false, err
+	}
+	return s.accounts.mgmt.viewableCredentials(ctx, db, []uint{credentialID})[credentialID], nil
+}
+
+// effectivePublicKey 就位版本的公鑰（type＋base64），沒有就回空字串。不判可見性：只給上面的揭露判定，
+// 與把公鑰寫到主機上的動作用；後者不把公鑰內容帶進任何回應、日誌或審計。
+func effectivePublicKey(db *gorm.DB, exec *model.AssetAccount) (string, error) {
+	if exec.EffectiveVersionID == nil {
+		return "", nil
 	}
 	var version model.CredentialSecretVersion
 	if err := db.Select("id", "public_key").Where("id = ?", *exec.EffectiveVersionID).First(&version).Error; err != nil {
@@ -89,6 +106,11 @@ func (s *AssetExecutorService) fillPublicKeyView(ctx context.Context, dto *Asset
 	return nil
 }
 
+// executorKeyComment 平台為專用帳號公鑰行產生的註解，不帶資產識別。
+func executorKeyComment(exec *model.AssetAccount) string {
+	return fmt.Sprintf("%s-credential-%d", branding.Slug, exec.CredentialID)
+}
+
 // ExportPublicKey 匯出 authorized_keys 單行（comment＝<slug>-credential-<id>，不帶資產識別），同交易寫讀取審計。
 func (s *AssetExecutorService) ExportPublicKey(ctx context.Context, assetID uint) (string, error) {
 	if _, err := s.accounts.assets.GetByID(assetID); err != nil {
@@ -111,7 +133,7 @@ func (s *AssetExecutorService) ExportPublicKey(ctx context.Context, assetID uint
 		if key == "" {
 			return ErrAssetExecutorPublicKeyNotFound
 		}
-		line = fmt.Sprintf("%s %s-credential-%d", key, branding.Slug, exec.CredentialID)
+		line = key + " " + executorKeyComment(exec)
 		credID, credScope := credentialAuditRef(tx, exec.CredentialID)
 		return writeAssetAccountAudit(s.accounts.auditTx, tx, model.AssetAccountAudit{
 			AssetID:         assetID,

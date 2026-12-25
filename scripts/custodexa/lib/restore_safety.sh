@@ -278,7 +278,10 @@ cx_rs_safety() {
   cx_bk_vars
   if [ "${CX_RS_ACTION:-}" = resume ]; then
     # A new preflight is needed for a retry; own backups do not need a readable old database.
-    cx_rs_safety_preflight || true
+    if ! cx_br_flags_given; then
+      cx_rs_require_client || return 1
+      cx_rs_safety_preflight || true
+    fi
     cx_rs_safety_choose || return "$?"
   fi
   if [ "$CX_RS_SAFETY_CHOICE" = own ]; then cx_rs_safety_own

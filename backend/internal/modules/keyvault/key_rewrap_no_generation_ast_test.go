@@ -653,8 +653,8 @@ var randomnessSourceAllowlist = []randomnessSourceException{
 			"只用於審計列、轉錄與匯出 URL 的定址排序，不進 KEK/DEK/HMAC 任何金鑰路徑，非金鑰材料。"},
 	{File: "internal/modules/asset/asset_security_change.go", Func: "newAssetCorrelationID",
 		Reason: "資產模組的關聯識別（16 bytes hex：資產安全相關變更、憑證秘密宣告與脫離共用），寫入同交易的審計列與系統告警明細供互相回查；純識別字，非加密材料、從不安裝為 KEK。"},
-	{File: "internal/modules/audit/notification_channel_service.go", Func: "newChannelCorrelationID",
-		Reason: "通知通道變更的關聯識別（16 bytes hex），寫入同交易的審計列與系統告警明細供互相回查；純識別字，非加密材料、從不安裝為 KEK。"},
+	{File: "internal/modules/audit/notification_channel_service.go", Func: "newAlertCorrelationID",
+		Reason: "通知通道變更與告警分級調整共用的關聯識別（16 bytes hex），寫入同交易的審計列與系統告警明細供互相回查；純識別字，非加密材料、從不安裝為 KEK。"},
 	{File: "internal/modules/audit/system_alert_sink.go", Func: "newDeliveryKey",
 		Reason: "系統告警投遞列的投遞識別（16 bytes hex，排入佇列當下產生、同列重送不變），隨通知送給收端做去重；" +
 			"純識別字，不參與加解密、從不安裝為 KEK。"},
@@ -672,6 +672,12 @@ var randomnessSourceAllowlist = []randomnessSourceException{
 		Reason: "受保護帳號操作的關聯編號（16 bytes hex），串起同一操作的審計列與告警；純識別字，非加密材料、從不安裝為 KEK。"},
 	{File: "internal/modules/asset/credential_impact.go", Func: "newImpactConfirmationID",
 		Reason: "產出一次性的影響確認識別（16 bytes hex，只回給操作者的不透明識別），非金鑰材料、從不安裝為 KEK。"},
+	{File: "internal/executorhost/script.go", Func: "render",
+		Reason: "主機腳本輸出中結果列的一次性前綴（hex，隨腳本送到目標主機），讓平台把結果列與登入訊息等其他輸出分開；不參與加解密、從不安裝為 KEK。"},
+	{File: "internal/modules/asset/executor_host_action.go", Func: "begin",
+		Reason: "專用帳號佈署紀錄的標記（hex，寫進目標主機的帳號說明），移除時據此辨認帳號是否由平台建立；純識別字，非加密材料、從不安裝為 KEK。"},
+	{File: "internal/sessionfiles/ticket.go", Func: "randomToken",
+		Reason: "工作階段檔案下載的一次性票證與綁定瀏覽器的 cookie 值（各 32 bytes，只在記憶體內保存雜湊、短時效、兌換即失效），非加密材料、從不安裝為 KEK。"},
 	{File: "internal/dbrotate/scram.go", Func: "SCRAMVerifier",
 		Reason: "資料庫帳號改密時產生 PostgreSQL SCRAM-SHA-256 verifier 的鹽值（16 bytes，以標準 base64 寫進 verifier 交給目標資料庫保存），鹽值本身公開、不參與平台的加解密，非金鑰材料、從不安裝為 KEK。"},
 }

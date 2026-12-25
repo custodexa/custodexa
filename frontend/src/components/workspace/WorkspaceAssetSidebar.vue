@@ -8,8 +8,10 @@
       v-if="canViewAssets"
       class="sidebar-search"
     >
+      <!-- data-local-keys：圖形連線開著時，在這裡打的字不送往遠端主機 -->
       <el-input
         v-model="assetFilter"
+        data-local-keys
         size="small"
         :placeholder="$t('workspace.searchAssets')"
         :prefix-icon="Search"

@@ -1,13 +1,13 @@
 {
  "commit": "daca3314",
  "captured_at": "2026-10-15",
- "routes": 381,
- "routes_sha256": "7813c06613c8b04d7d2aa6db6ea0dd38157a19e1391affeab45d8f2f4c08226a",
- "entry_rules": 37,
+ "routes": 393,
+ "routes_sha256": "d10133fb748d3dd5e2125fb9b90effdb9f55320ce454ee95f917b44baea319d7",
+ "entry_rules": 38,
  "groups": {
   "B": 82,
   "I": 27,
-  "R": 5715,
+  "R": 5895,
   "T": 9
  },
  "schema": {
@@ -1099,6 +1099,10 @@
   "2026-11-15 R: Two single-rule read routes join the external group mapping API, one per rule kind; no existing recorded answer or write changes (recapture at commit 291007cff)",
   "2026-11-20 R: Notification delivery layer: new read-only delivery records route for notification channels (recapture on a working tree based on commit efd39134f)",
   "2026-11-23 R: Add alert batch review route (recapture at commit unknown)",
-  "2026-12-01 R: Add passkey routes: sign-in second step, first-time enrollment with a passkey, and self-service passkey management (recapture at commit unknown)"
+  "2026-12-01 R: Add passkey routes: sign-in second step, first-time enrollment with a passkey, and self-service passkey management (recapture at commit unknown)",
+  "2026-12-23 R: Adds the file list, download request, download, progress and cancel routes of live remote desktop sessions. (recapture at commit unknown)",
+  "2026-12-24 R: The dedicated account deployment page adds one front-end entry rule (38); the route set and every recorded answer are unchanged (recapture at commit unknown)",
+  "2026-12-24 R: Adds the seven routes of dedicated account host action jobs: precheck, submit, list, summary, items, cancel and retry. The dedicated account detail gains one approved field; no other recorded answer changes. (recapture at commit unknown)",
+  "2026-12-24 R: Submitting, retrying or cancelling a dedicated account host action job now records the client address in its audit entry, and the precheck answer gains the dedicated account name of each asset; the six uncommitted records of these two new routes are captured again. No other recorded answer changes. (recapture at commit unknown)"
  ]
 }

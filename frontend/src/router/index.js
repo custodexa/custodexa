@@ -336,6 +336,19 @@ const routes = [
         meta: { requiresAuth: true, ...entryMeta('/account-inventory') },
       },
       {
+        // 專用帳號部署：工作清單與單一工作的進度
+        path: 'executor-host-jobs',
+        name: 'ExecutorHostJobs',
+        component: () => import('../views/ExecutorHostJobs.vue'),
+        meta: { requiresAuth: true, ...entryMeta('/executor-host-jobs') },
+      },
+      {
+        path: 'executor-host-jobs/:id(\\d+)',
+        name: 'ExecutorHostJobDetail',
+        component: () => import('../views/ExecutorHostJobDetail.vue'),
+        meta: { requiresAuth: true, ...entryMeta('/executor-host-jobs') },
+      },
+      {
         path: 'transmission-inventory',
         name: 'TransmissionInventory',
         component: () => import('../views/TransmissionInventory.vue'),

@@ -4,6 +4,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import AssetExecutorSection from '@/components/asset/AssetExecutorSection.vue'
 import { setCapabilitiesForTests, resetCapabilities } from '@/composables/useCapabilities'
+import i18n from '@/i18n'
 import zhTW from '@/i18n/locales/zh-TW.json'
 import enUS from '@/i18n/locales/en-US.json'
 import jaJP from '@/i18n/locales/ja-JP.json'
@@ -246,6 +247,61 @@ describe('ExecutorClear', () => {
     expect(document.activeElement).not.toBe(wrapper.get('[data-test="executor-clear-confirm-btn"]').element)
   })
 
+  const openClear = async (executor) => {
+    getMock.mockResolvedValue(executor)
+    const wrapper = mountSection()
+    await flushPromises()
+    await wrapper.get('[data-test="executor-clear"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it.each(['created', 'adopted'])('有主機說明（%s）時第一段只說不再登入與不變更主機，不再教主機上怎麼處理', async (origin) => {
+    for (const secretType of ['ssh_key', 'password']) {
+      const wrapper = await openClear(generated({ secret_type: secretType, deployment: { status: 'deployed', origin } }))
+      expect(wrapper.find('[data-test="executor-clear-host-note"]').exists()).toBe(true)
+      expect(wrapper.get('[data-test="executor-clear-body"]').text())
+        .toBe('平台之後不再用 cx-exec 登入這台。清除不會變更主機。')
+      wrapper.unmount()
+    }
+  })
+
+  it('沒有主機說明時依秘密型別說明主機上怎麼處理：金鑰提公鑰與 sudo，密碼不提', async () => {
+    try {
+      for (const [locale, keyWord] of [['zh-TW', '公鑰'], ['en-US', 'public key'], ['ja-JP', '公開鍵']]) {
+        i18n.global.locale.value = locale
+        const key = await openClear(generated())
+        const keyText = key.get('[data-test="executor-clear-body"]').text()
+        expect(keyText).toContain(keyWord)
+        expect(keyText).toContain('sudo')
+        key.unmount()
+        const password = await openClear(generated({ source: 'inline', secret_type: 'password', has_public_key: false }))
+        const text = password.get('[data-test="executor-clear-body"]').text()
+        expect(text).not.toMatch(/公鑰|public key|公開鍵|sudo/i)
+        expect(text).toMatch(/確認這個帳號的用途|what this account is used for|このアカウントの用途/)
+        password.unmount()
+      }
+    } finally {
+      i18n.global.locale.value = 'zh-TW'
+    }
+  })
+
+  it('英文各句之間有空格', async () => {
+    i18n.global.locale.value = 'en-US'
+    try {
+      for (const over of [{}, { source: 'inline', secret_type: 'password', has_public_key: false }]) {
+        const wrapper = await openClear(generated(over))
+        const text = wrapper.get('[data-test="executor-clear-body"]').text()
+        expect(text).toContain("doesn't change the host. To end access")
+        expect(text).toMatch(/\. (The platform-generated key|This secret) /)
+        expect(text).not.toMatch(/\.[A-Z]/)
+        wrapper.unmount()
+      }
+    } finally {
+      i18n.global.locale.value = 'zh-TW'
+    }
+  })
+
   it('範圍外共用來源末句不含任何數字', async () => {
     getMock.mockResolvedValue(outOfScope())
     const wrapper = mountSection()
@@ -265,7 +321,7 @@ describe('ExecutorClear', () => {
     expect(deleteMock).toHaveBeenCalledWith(5, 7)
     expect(wrapper.find('[data-test="executor-unconfigured"]').exists()).toBe(true)
     const done = wrapper.get('[data-test="executor-notice-cleared"]').text()
-    expect(done).toContain('仍在')
+    expect(done).toContain('沒有變更主機')
     expect(done).not.toContain('撤銷')
     expect(wrapper.emitted('changed')).toHaveLength(1)
   })

@@ -126,7 +126,7 @@ func TestHostIdentityConfirmWiring(t *testing.T) {
 		}
 	})
 
-	t.Run("缺依賴檢查字面早於改密排程與路由建構", func(t *testing.T) {
+	t.Run("缺依賴檢查字面早於背景啟動、改密排程與路由建構", func(t *testing.T) {
 		body, err := os.ReadFile(filepath.Join(lifecycleModuleRoot(t), "cmd", "server", "stage2.go"))
 		if err != nil {
 			t.Fatalf("讀取 stage2.go 失敗: %v", err)
@@ -141,6 +141,7 @@ func TestHostIdentityConfirmWiring(t *testing.T) {
 		}
 		check := at(`fail("hostIdentityTakeoverWiring"`)
 		for _, later := range []string{
+			"sessionFiles.Start(",
 			"changeSecretScheduler.Start()",
 			"changeSecretRetryScheduler.Start()",
 			`mark("apiHandlers")`,

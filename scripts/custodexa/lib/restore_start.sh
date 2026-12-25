@@ -107,7 +107,6 @@ cx_rs_kek_verify() {
   cx_state_set last_restore.kek_evidence runtime-id && cx_rs_phase "done" || return 1
   if [ "${CX_RS_PROGRESS_ID:-}" = key ]; then cx_rs_progress_end key
   else cx_line OK "$(cx_msg rs_runtime_match "$id")"; fi
-  [ "$CX_RS_WAS_AWAITING" != 1 ] || cx_line OK "$(cx_msg rs_restore_done "$CX_RS_VERSION")"
 }
 cx_rs_start() {
   local phase provider step=9 total=10

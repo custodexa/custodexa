@@ -149,6 +149,7 @@ func TestEntrySummaryCoversReachablePages(t *testing.T) {
 		"/commands":              "audit_logs",
 		"/access-control":        "security_policies",
 		"/change-secret-batches": "change_secret",
+		"/executor-host-jobs":    "asset_executor",
 	}
 	pages := EntryPagePaths()
 	rules := map[string]RouteEntryRule{}

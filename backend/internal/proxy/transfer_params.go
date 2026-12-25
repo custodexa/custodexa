@@ -40,13 +40,22 @@ func applyTransferParams(params map[string]string, protocol string, caps policy.
 
 	switch protocol {
 	case "rdp":
-		// RDP 磁碟重導（enable-drive）的方向控制
+		// RDP 磁碟重導（enable-drive）的上傳控制
 		params["disable-upload"] = strconv.FormatBool(!caps.FileUpload)
-		params["disable-download"] = strconv.FormatBool(!caps.FileDownload)
 	case "vnc":
 		// VNC 走 guacd SFTP 側車，參數帶 sftp- 前綴。
-		// 側車未啟用（資產未開 SftpEnabled）時這兩個參數是無害的空轉
+		// 側車未啟用（資產未開 SftpEnabled）時這個參數是無害的空轉
 		params["sftp-disable-upload"] = strconv.FormatBool(!caps.FileUpload)
-		params["sftp-disable-download"] = strconv.FormatBool(!caps.FileDownload)
+	}
+}
+
+// disableChannelDownload 一律關閉圖形閘道自己的下載：檔案由後端另外提供，不經圖形通道。
+// 與政策無關，所以不在 applyTransferParams 之內，由 fillDefaults 對每條連線寫入。
+func disableChannelDownload(params map[string]string, protocol string) {
+	switch protocol {
+	case "rdp":
+		params["disable-download"] = "true"
+	case "vnc":
+		params["sftp-disable-download"] = "true"
 	}
 }

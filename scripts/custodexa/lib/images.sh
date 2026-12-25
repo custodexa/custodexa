@@ -18,6 +18,7 @@
 #                                    computed here from its bytes (index.json is only used to find it)
 # The config digest is always compared with the MANIFEST before anything is loaded.
 
+declare -gA CX_IMG_SAFETY=() # populated locally only while reverting a restore
 declare -gA CX_IMG_REF=() CX_IMG_ID=() CX_IMG_SRC=()
 declare -ga CX_IMG_NAMES=() CX_TOOL_NAMES=() CX_IMG_ALL=()
 CX_IMG_STORE=""
@@ -182,10 +183,21 @@ cx_img_loaded_id() {
 # an upgrade left (previous.*: a restore of the upgrade's backup reads that release), when the loaded
 # MANIFEST is that release's (state keys <current|previous>.image_ids, .tool_image_ids).
 cx_img_installed_ids() {
-  local kv at
-  for at in current previous; do
-    [ "$(cx_state_get "$at.version")" = "$(cx_mf version)" ] || continue
-    for kv in $(cx_state_get "$at.image_ids") $(cx_state_get "$at.tool_image_ids"); do
+  local kv at version ids want
+  want=$(cx_mf version)
+  [ -n "$want" ] || return 0
+  for at in current previous safety; do
+    # Only a safety restore supplies the pre-restore installation record.
+    # The on-disk current and previous may both name the restored release.
+    if [ "$at" = safety ]; then
+      version=${CX_IMG_SAFETY[current.version]:-}
+      ids="${CX_IMG_SAFETY[current.image_ids]:-} ${CX_IMG_SAFETY[current.tool_image_ids]:-}"
+    else
+      version=$(cx_state_get "$at.version")
+      ids="$(cx_state_get "$at.image_ids") $(cx_state_get "$at.tool_image_ids")"
+    fi
+    [ "$version" = "$want" ] || continue
+    for kv in $ids; do
       [ "${kv%%=*}" = "$1" ] && printf '%s ' "${kv#*=}"
     done
   done

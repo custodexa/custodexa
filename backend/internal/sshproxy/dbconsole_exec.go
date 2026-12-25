@@ -135,7 +135,7 @@ func (s *consoleSession) recordNotSent(unit, database string, index, total int) 
 	row.ResultStatus = model.ResultStatusCancelled
 	row.ResultReason = model.ReasonBatchStopped
 	row.TxStateAfter = s.txStateOrUnknown()
-	if err := s.recorder.Insert(row); err != nil {
+	if err := s.insertUnsent(row); err != nil {
 		s.reportAuditFailure(err)
 		return
 	}
@@ -145,6 +145,14 @@ func (s *consoleSession) recordNotSent(unit, database string, index, total int) 
 		Sets: []dbconsole.ResultSet{}, TxState: s.txStateOrUnknown()})
 	_ = index
 	_ = total
+}
+
+// insertUnsent 寫入沒有送往目標端的語句。存不下的字元換成替代字元，被擋下的內容才留得住。
+//
+// 要送出的語句不走這裡：原文存不下就寫不進去，也就不執行，紀錄與實際送出的內容才會一致。
+func (s *consoleSession) insertUnsent(row *model.SessionCommand) error {
+	row.Command = model.StorableText(row.Command)
+	return s.recorder.Insert(row)
 }
 
 // runUnit 一個執行單位的完整順序。回傳「後續批次可否繼續」。
@@ -177,7 +185,7 @@ func (s *consoleSession) runUnitTimeout(unit, database string, allowed model.Str
 		row.ResultStatus = model.ResultStatusBlocked
 		row.ResultReason = model.ReasonMatcherUnavailable
 		row.TxStateAfter = s.txStateOrUnknown()
-		if insErr := s.recorder.Insert(row); insErr != nil {
+		if insErr := s.insertUnsent(row); insErr != nil {
 			s.reportAuditFailure(insErr)
 			s.sendError(eventID, apierror.CodeDBConsoleAuditUnavailable, nil, nil)
 			return false
@@ -191,7 +199,7 @@ func (s *consoleSession) runUnitTimeout(unit, database string, allowed model.Str
 		row.ResultStatus = model.ResultStatusBlocked
 		row.ResultReason = model.ReasonMatcherHit
 		row.TxStateAfter = s.txStateOrUnknown()
-		if insErr := s.recorder.Insert(row); insErr != nil {
+		if insErr := s.insertUnsent(row); insErr != nil {
 			// 阻斷證據沒落地就先回應，等於宣稱了一件沒有紀錄的事
 			s.reportAuditFailure(insErr)
 			s.sendError(eventID, apierror.CodeDBConsoleAuditUnavailable, nil, nil)

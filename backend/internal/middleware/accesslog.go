@@ -79,10 +79,13 @@ var sensitiveQueryFragments = []string{
 //
 //   - code、state：OIDC 授權碼與 CSRF nonce（internal/api/oidc_handler.go）
 //   - binding：OIDC 裝置綁定雜湊（同上）
+//   - ticket：檔案下載的一次性票證（internal/api/session_files_handler.go）。正常放在請求本文，
+//     放在網址上一律不認，但手動組出的請求仍可能把它帶進來
 var sensitiveQueryExactKeys = map[string]struct{}{
 	"code":    {},
 	"state":   {},
 	"binding": {},
+	"ticket":  {},
 }
 
 // piiQueryExactKeys 是承載自由文字、實務上常含個資的搜尋參數。

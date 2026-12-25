@@ -192,6 +192,13 @@ GET	/api/v1/dashboard/cards/:key	closed	unclassified	unclassified
 GET	/api/v1/dashboard/retention-adjustments	open	read	none
 GET	/api/v1/db-console	closed	unclassified	unclassified
 GET	/api/v1/db-console/sessions/:id/results/:event_id/export	closed	unclassified	unclassified
+GET	/api/v1/executor-host-jobs	closed	unclassified	unclassified
+POST	/api/v1/executor-host-jobs	closed	unclassified	unclassified
+GET	/api/v1/executor-host-jobs/:id	closed	unclassified	unclassified
+POST	/api/v1/executor-host-jobs/:id/cancel	closed	unclassified	unclassified
+GET	/api/v1/executor-host-jobs/:id/items	closed	unclassified	unclassified
+POST	/api/v1/executor-host-jobs/:id/retry	closed	unclassified	unclassified
+POST	/api/v1/executor-host-jobs/precheck	closed	unclassified	unclassified
 GET	/api/v1/identity-sources	open	read	none
 GET	/api/v1/identity-sources/:type/:sourceId/external-groups	open	read	none
 PUT	/api/v1/identity-sources/:type/:sourceId/external-groups/:externalGroupId	open	write	none
@@ -305,6 +312,11 @@ GET	/api/v1/sessions/:id	closed	unclassified	unclassified
 GET	/api/v1/sessions/:id/clipboard-events	closed	unclassified	unclassified
 GET	/api/v1/sessions/:id/clipboard-events/:eventID/content	closed	unclassified	unclassified
 GET	/api/v1/sessions/:id/commands	closed	unclassified	unclassified
+GET	/api/v1/sessions/:id/downloads	closed	unclassified	unclassified
+POST	/api/v1/sessions/:id/downloads	closed	unclassified	unclassified
+DELETE	/api/v1/sessions/:id/downloads/:transfer	closed	unclassified	unclassified
+POST	/api/v1/sessions/:id/downloads/:transfer	closed	unclassified	unclassified
+GET	/api/v1/sessions/:id/files	closed	unclassified	unclassified
 GET	/api/v1/sessions/:id/keystrokes	closed	unclassified	unclassified
 POST	/api/v1/sessions/:id/keystrokes/view	closed	unclassified	unclassified
 GET	/api/v1/sessions/:id/monitor	closed	unclassified	unclassified

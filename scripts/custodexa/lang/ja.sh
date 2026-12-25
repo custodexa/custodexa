@@ -2545,6 +2545,12 @@ MSG_rs_ext_client_unreadable='%s を読み取れません。'
 # 1 argument: path
 MSG_rs_ext_client_conflict='%s に内容の異なるファイルがあります。先に移動するか、
 同じファイルを指定してください。'
+# 3 arguments: client major, release, recovery command
+MSG_rs_ext_finish_load='PostgreSQL %s のクライアントイメージが見つからないか、
+正しいイメージかどうかを確認できません。
+%s のオフラインイメージバンドルを読み込んでから、
+次のコマンドをもう一度実行してください。
+    %s'
 # 2 arguments: client major, release
 MSG_rs_ext_no_image='このホストに PostgreSQL %s クライアントイメージ（%s 同梱）が
 ありません。復元に必要です。先にこのリリースのオフラインイメージ

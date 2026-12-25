@@ -35,7 +35,9 @@ export function updateSystemAlertSeverity(key, severity, options = {}) {
  * @param {Object} [options] - { skipErrorToast }
  * @returns {Promise} { alert_id, alert_type, group, severity, triggered_at, actor, target_kind,
  *   target_id, params, correlation_id, audit_log_id, deliveries: [{ dest_type, dest_name, state,
- *   attempts, delivered_at?, next_attempt_at }] }
+ *   attempts, delivered_at?, next_attempt_at }],
+ *   skipped_channels: [{ channel_id, name, min_severity }] | null }
+ *   skipped_channels 為產生當下因通道的推送設定而沒有推送的通道；null＝產生這則告警的版本沒有記錄這項資料
  */
 export function getSystemAlertDetail(alertId, options = {}) {
   return request({

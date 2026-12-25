@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount, DOMWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import DailyReviewAlertsSection from '@/components/daily-review/DailyReviewAlertsSection.vue'
+import SystemAlertDetailDrawer from '../SystemAlertDetailDrawer.vue'
 
 // 系統告警明細的逐筆處置：從每日簽核抽屜的列「查看」打開，組內上一筆、下一筆，
 // 處置走單筆端點（不帶批次關聯碼），處置後換到下一筆。替身端點，不打任何真實服務
@@ -126,5 +127,120 @@ describe('系統告警明細的逐筆處置', () => {
     expect(drawer().find('[data-test="sa-position"]').text()).toBe('這一組第 1／2 筆')
     expect(drawer().find('[data-test="sa-review"]').exists()).toBe(false)
     expect(drawer().find('[data-test="sa-review-submit"]').exists()).toBe(false)
+  })
+})
+
+// 較慢的舊回應不得蓋掉目前這一筆：畫面上的告警與處置的編號必須是同一筆
+describe('載入中切換告警', () => {
+  let replies
+  const settle = async (id, how = 'resolve') => {
+    replies[id].shift()[how](how === 'resolve' ? detailOf(id) : new Error('late'))
+    await flushPromises()
+  }
+  const shows = (id) => drawer().text().includes(`user-${id}`)
+  const failed = () => drawer().find('.el-alert--error').exists()
+  const submit = () => drawer().find('[data-test="sa-review-submit"]')
+  beforeEach(() => {
+    replies = {}
+    getDetailMock.mockImplementation((id) => new Promise((resolve, reject) => {
+      (replies[id] ||= []).push({ resolve, reject })
+    }))
+    reviewAlertMock.mockResolvedValue({})
+  })
+
+  const mountDrawer = async (alertId) => {
+    const w = mount(SystemAlertDetailDrawer, {
+      props: { modelValue: true, alertId, reviewable: true },
+      attachTo: document.body,
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub, 'router-link': RouterLinkStub } },
+    })
+    await flushPromises()
+    return { w, go: (id) => w.setProps({ alertId: id }).then(flushPromises) }
+  }
+  // 每日審閱的明細：從列「查看」打開，再按「下一筆」
+  const mountDaily = async (alertId) => {
+    const w = await mountSection([alertRow(1), alertRow(2)])
+    await view(w, alertId)
+    return {
+      w,
+      go: async (id) => {
+        await drawer().find(`[data-test="${id > alertId ? 'sa-next' : 'sa-prev'}"]`).trigger('click')
+        await flushPromises()
+      },
+    }
+  }
+
+  describe.each([['明細抽屜', mountDrawer], ['每日審閱', mountDaily]])('%s', (_, open) => {
+    it('新的先到、舊的成功後到：維持新的一筆，處置送的也是它', async () => {
+      const { go } = await open(1)
+      await go(2)
+      await settle(2)
+      expect(shows(2)).toBe(true)
+      await settle(1)
+      expect(shows(2)).toBe(true)
+      expect(shows(1)).toBe(false)
+      await submit().trigger('click')
+      await flushPromises()
+      expect(reviewAlertMock.mock.calls.map((c) => c[0])).toEqual([2])
+    })
+
+    it('新的先到、舊的失敗後到：不顯示載入失敗', async () => {
+      const { go } = await open(1)
+      await go(2)
+      await settle(2)
+      await settle(1, 'reject')
+      expect(shows(2)).toBe(true)
+      expect(failed()).toBe(false)
+    })
+
+    it.each(['resolve', 'reject'])('舊的先到（%s）、新的還沒回：維持載入中，沒有處置區塊', async (how) => {
+      const { w, go } = await open(1)
+      // 遮罩有退場動畫，結束載入後還會留在畫面一下，所以直接看載入狀態
+      const loading = () => w.vm.loading ?? w.findComponent(SystemAlertDetailDrawer).vm.loading
+      await go(2)
+      await settle(1, how)
+      expect(shows(1)).toBe(false)
+      expect(failed()).toBe(false)
+      expect(submit().exists()).toBe(false)
+      expect(loading()).toBe(true)
+      await settle(2)
+      expect(loading()).toBe(false)
+      expect(shows(2)).toBe(true)
+      expect(submit().exists()).toBe(true)
+    })
+  })
+
+  it('關掉再開另一筆：關掉之前的回應不採用', async () => {
+    const { w } = await mountDrawer(1)
+    await w.setProps({ modelValue: false })
+    await w.setProps({ modelValue: true, alertId: 2 })
+    await flushPromises()
+    await settle(2)
+    await settle(1)
+    expect(shows(2)).toBe(true)
+    expect(shows(1)).toBe(false)
+  })
+
+  it('畫面資料的編號與要處置的編號不同：不送出', async () => {
+    getDetailMock.mockImplementation(async () => detailOf(1))
+    const { w } = await mountDrawer(2)
+    expect(shows(1)).toBe(true)
+    await submit().trigger('click')
+    await flushPromises()
+    expect(reviewAlertMock).not.toHaveBeenCalled()
+    expect(w.emitted('reviewed')).toBeUndefined()
+  })
+
+  it('送出途中換到下一筆：回報的是送出的那一筆', async () => {
+    getDetailMock.mockImplementation(async (id) => detailOf(id))
+    let done
+    reviewAlertMock.mockImplementation(() => new Promise((resolve) => { done = resolve }))
+    const { w, go } = await mountDrawer(1)
+    await submit().trigger('click')
+    await go(2)
+    done({})
+    await flushPromises()
+    expect(reviewAlertMock.mock.calls.map((c) => c[0])).toEqual([1])
+    expect(w.emitted('reviewed')).toEqual([[1]])
   })
 })

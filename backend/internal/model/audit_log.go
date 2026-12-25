@@ -331,6 +331,12 @@ const (
 	// `resource_id` 恆 nil。值長 8
 	ResourceSchedule AuditResource = "schedule"
 
+	// ResourceExecutorHostJob 專用帳號的主機動作工作（建立、重新佈署、在主機上移除、只做測試登入與盤點）。
+	//
+	// 記的是工作本身的動作（送出）；逐台登入主機的開始與結束是資產帳號的事件，掛在各台資產上，
+	// 以工作編號互相對照。`resource_id` 為工作編號。值長 17
+	ResourceExecutorHostJob AuditResource = "executor_host_job"
+
 	// ResourceUnclassified 分類器的**兜底哨兵**。
 	//
 	// **兜底 SHALL NOT 落在任何有真實查詢面的類別上。** 舊兜底是 `asset`，
@@ -401,6 +407,9 @@ const (
 	StatusSuccess AuditStatus = "success"
 	StatusFailure AuditStatus = "failure"
 	StatusDenied  AuditStatus = "denied"
+	// StatusUnknown 內容已送出而沒有收到確定的結果（逾時、斷線、輸出無法判讀、執行中服務重啟）。
+	// 遠端可能有改動也可能沒有：不得當成成功，也不等於失敗。只用在這種結束稽核。
+	StatusUnknown AuditStatus = "unknown"
 )
 
 // AuditLog 審計日誌模型

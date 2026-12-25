@@ -30,6 +30,7 @@ In a `docker compose` deployment, all persistent data lives under a **single dat
 | `${DATA_PATH}/recordings` | `/var/lib/custodexa/recordings` | Session recording files | backend, guacd (shared mount) |
 | `${DATA_PATH}/audit` | `/var/log/custodexa/audit` | Audit fallback files, the seal-period journal, keystroke records (`keystrokes/`, encrypted files; they cannot be left out of a backup) | backend |
 | `${DATA_PATH}/exports` | `/var/lib/custodexa/exports` | Artifacts of asynchronous exports (evidence packages, rotation evidence reports, compliance reports). **Kept across container rebuilds, but not covered by the backup commands** (see below) | backend |
+| `${DATA_PATH}/rdp-shared` | `/var/lib/custodexa/rdp-shared` | Shared files of running RDP sessions, in plain text. The platform tries to delete them when the session ends; files can stay after an abnormal end or a failed deletion, and it tries again later. **Not covered by the backup commands** (see below) | backend, guacd (shared mount) |
 | **Object storage** (optional) | Not in a container filesystem | **Offsite evidence copies**: uploaded copies of recordings and evidence packages | Uploaded by the offsite storage feature; **lives outside the data root** |
 
 > **The last row is not part of the data root, and the backup procedure does not cover it.** Once offsite storage is enabled, copies of recordings and evidence packages are uploaded to the deployment's own object storage bucket, and the backup, retention, and recovery of that copy **belong entirely to the deployment's storage governance**; neither `tar` nor `pg_dump` can reach it. The converse is worth remembering too: **offsite is not the same as backed up.** It is a second copy that shortens the exposure window, not a replacement for the backup procedure (see §3.3).
@@ -37,14 +38,16 @@ In a `docker compose` deployment, all persistent data lives under a **single dat
 
 > **Where the bundled database keeps its data depends on the release.** Releases up to 1.22.x use `${DATA_PATH}/postgres`, mounted at `/var/lib/postgresql/data`, as the table shows. From 1.23.0 the database is PostgreSQL 18 and the folder is `${DATA_PATH}/postgresql`, mounted at `/var/lib/postgresql`, with the data in `18/docker` under it. When an upgrade moves a deployment to 1.23.0, it leaves the old `postgres` folder in place. The by-hand restore commands in section 5 and §5.1 that name the `postgres` folder are written for the first layout; for a deployment of 1.23.0 or later use `restore` and `rollback`, which know which folder a release uses.
 
-**The first four rows above are all bind mounts; there are no named volumes.** Two direct consequences:
+**By default, every row above except the last is a bind mount, and there are no named volumes.** The one exception is `RDP_SHARED_PATH=rdp-shared-memory`, which keeps the Shared files in a named volume in host memory; it holds no persistent platform data, but it can still hold files that users have not saved elsewhere. Two direct consequences:
 
-- `docker compose down -v` **does not** clear the data (`-v` only clears named volumes).
+- `docker compose down -v` **does not** clear the data (`-v` only clears named volumes, so at most the Shared files kept in memory).
 - Conversely, deleting or overwriting the `DATA_PATH` directory itself deletes all the data, with no second copy.
 
 An asset's credential change channel settings (including the CA certificate uploaded for a WinRM channel) live in the asset table in the database and are backed up with the first row above; there is no separate location for them.
 
 **Data added in 1.21.0** is all in the database, so the backup of §3.2 and the backup file of §3.8 both take it along, with no change to the backup commands. The bastion service account of an asset is a row of `asset_accounts` marked by its purpose, and its secret (a password or a private key, including a key the platform generated) is stored as a credential version like the secret of any other asset account, under envelope encryption. Host account inventory results (`host_account_scans`, `host_account_findings`) and the latest sign-in test result of each bastion service account (`executor_login_checks`) are new tables, and credential change records gain columns that record how each change was carried out. The prerequisites of a restore are the same as before: the backup's version, and the KEK of section 4. Without the KEK the secret of a bastion service account cannot be decrypted, on the same terms as the other asset credentials. The inventory and sign-in test tables hold no secrets.
+
+**The Shared folder is not a backup target**: `${DATA_PATH}/rdp-shared` holds files that users are transferring in RDP sessions. `custodexa.sh backup` and the commands of §3 leave it out. A backup that copies the whole `DATA_PATH`, such as a filesystem snapshot, picks it up, so exclude `rdp-shared` as well as `exports`. A snapshot of the whole host can contain these plain-text files too. If `RDP_SHARED_PATH` points to another folder, exclude that one. That folder must be used only for Shared and must not be inside a backup source: under `audit` or `recordings`, it is copied when that folder is backed up. After a restore the folder needs no preparation, and files from earlier sessions do not come back.
 
 **A directory that is kept but is not a backup target**: the artifacts of asynchronous exports land in `/var/lib/custodexa/exports`
 (`EXPORT_ARTIFACT_PATH`, the path inside the container), which evidence packages, rotation evidence reports and compliance reports share.
@@ -246,9 +249,11 @@ A backup file written by the management script (§3.8) holds all of this in one 
 
 ### 3.6 File permissions on `DATA_PATH` (the deployment's responsibility)
 
-**Under a bind mount, directory permissions set inside the image do not apply**; the actual permissions come from the host-side directory. The deployment has to ensure that `DATA_PATH` and its four subdirectories are **not world-readable**.
+**Under a bind mount, directory permissions set inside the image do not apply**; the actual permissions come from the host-side directory. The deployment has to ensure that `DATA_PATH` and its subdirectories are **not world-readable**.
 
 Recording files contain everything the user typed on the target host, including passwords they entered on the target side. Text (SSH) recordings are `0600` files owned by root, inside per-day directories that the backend creates and keeps at `0700`. Graphical (RDP and VNC) recordings are `0640` files owned by `1000:0` in the top level of the recordings directory, written by guacd running as uid 1000. The recordings directory itself is `1000:0` with mode `2770` ([Deployment and Upgrade SOP §1.3](./upgrade-sop.md#13-check-the-file-permissions-on-data_path)): guacd writes into it as its owner, and the backend, which runs as root without the capabilities that bypass file permissions, reads, renames and expires graphical recordings through group 0. Do not change that owner, group or mode. It follows that a host account with uid 1000 can read graphical recordings, and rename or move anything in the top level of the recordings directory, without going through the product; keep that uid for the people who administer this system. File permissions are only one layer, and directory permissions are the necessary second one.
+
+The Shared folder (`${DATA_PATH}/rdp-shared`) needs no preparation. If you set `RDP_SHARED_PATH`, it must be a new folder used only for Shared. The backend sets the folder to `1000:1000`, mode `0700`, each time it starts. The files in it are plain text, and a host account with uid 1000 can read them.
 
 The export directory needs no preparation: the backend sets `${DATA_PATH}/exports` to `0700` each time it starts and writes every artifact as a `0600` file, both owned by root as the container sees them. Evidence package artifacts in it hold decrypted plaintext (§4).
 

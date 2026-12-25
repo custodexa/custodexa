@@ -145,7 +145,37 @@ func AuditLogRuneLimit(field string) int {
 	return auditLogRuneLimits()[f.Index[0]]
 }
 
-// BoundAuditLogFields 把所有有長度上界的字串欄收進上界內。
+// StorableText 把資料庫文字欄存不下的內容換成替代字元（U+FFFD）：空字元，以及不合法的 UTF-8。
+//
+// 留著原值會讓整筆紀錄寫不進去，同一批的其他紀錄也要逐筆重試。已經是 JSON 跳脫寫法的
+// `\u0000` 只是一般字元，存得下，不動。
+func StorableText(s string) string {
+	const mark = string(utf8.RuneError)
+	return strings.ReplaceAll(strings.ToValidUTF8(s, mark), "\x00", mark)
+}
+
+// cleanAuditText 對全部字串欄套用 StorableText，含沒有長度上界的 text 欄。
+func cleanAuditText(a *AuditLog) {
+	v := reflect.ValueOf(a).Elem()
+	for i := 0; i < v.NumField(); i++ {
+		if !isBoundableStringField(v.Type().Field(i).Type) {
+			continue
+		}
+		f := v.Field(i)
+		if f.Kind() == reflect.Ptr {
+			if f.IsNil() {
+				continue
+			}
+			f = f.Elem()
+		}
+		if clean := StorableText(f.String()); clean != f.String() {
+			f.SetString(clean)
+			log.Printf("警告: 稽核欄位 %s 含無法儲存的字元，已換成替代字元", v.Type().Field(i).Name)
+		}
+	}
+}
+
+// BoundAuditLogFields 換掉全部字串欄裡存不下的字元，再把有長度上界的收進上界內。
 //
 // 匯出是為了讓不經 GORM 的落地路徑（若日後出現）也能顯式套用同一套收口；
 // 生產路徑由 `BeforeCreate` 自動呼叫，呼叫端不需要記得
@@ -153,6 +183,7 @@ func BoundAuditLogFields(a *AuditLog) {
 	if a == nil {
 		return
 	}
+	cleanAuditText(a)
 	v := reflect.ValueOf(a).Elem()
 	for idx, limit := range auditLogRuneLimits() {
 		f := v.Field(idx)

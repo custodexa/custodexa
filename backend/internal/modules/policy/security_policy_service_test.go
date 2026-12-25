@@ -257,6 +257,7 @@ func TestPolicyComplianceComparator(t *testing.T) {
 		PolicyRetentionKeystrokeDays:           true,
 		PolicyAlertOnSensitiveReveal:           true,
 		PolicyHostPrivilegedGroupsPOSIX:        true,
+		PolicyExecutorSourceAddresses:          true,
 		PolicyAgentSelfCreateEnabled:           true,
 		PolicyAgentSelfCreateMaxPerOwner:       true,
 		PolicyAgentProbeTripCount:              true,

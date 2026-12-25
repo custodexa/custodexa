@@ -119,12 +119,14 @@ export function deleteAlertRule(id) {
 
 /**
  * 通知通道列表（admin 權限）
+ * @param {Object} [options] - { skipErrorToast }：呼叫端自行呈現讀取失敗時使用
  * @returns {Promise}
  */
-export function getChannels() {
+export function getChannels(options = {}) {
   return request({
     url: '/notification-channels',
     method: 'get',
+    ...(options.skipErrorToast === true ? { skipErrorToast: true } : {}),
   })
 }
 

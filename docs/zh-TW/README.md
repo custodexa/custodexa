@@ -305,7 +305,7 @@ AGPL 的網路服務條款（第 13 條）要求：若你修改本軟體並透�
 
 ### 第三方元件
 
-散布物另含 219 個第三方元件，各自保留其原授權，清單見
+散布物另含 297 個第三方元件，各自保留其原授權，清單見
 [THIRD-PARTY-LICENSES.md](../../THIRD-PARTY-LICENSES.md)；
 Apache License 2.0 元件的歸屬聲明見 [NOTICE](../../NOTICE)；授權正文副本在 [`licenses/`](../../licenses/)。
 

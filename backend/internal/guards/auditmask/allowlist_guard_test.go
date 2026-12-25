@@ -107,6 +107,7 @@ var knownAccountabilityVoids = map[string]string{
 	"POST /api/v1/role-assignment-previews | api.(*RoleAssignmentPreviewHandler).Preview":                                                  "唯讀預覽，不寫資料、不推進版本；本文只是預覽參數。實際的指派、成員異動與角色定義變更由各寫入端點的同交易專屬審計列課責（角色定義寫入、群組角色指派、授權變更分級）",
 	"POST /api/v1/sessions/:id/keystrokes/view | api.(*KeystrokeViewHandler).View":                                                         "本文只有查看理由與分頁參數；理由為自由文字，請求層列只記 session_id；查看嘗試列（AP-275）於交易內同步寫入，含理由、範圍與紀錄狀態，是課責所在，HTTP 本文維持遮罩",
 	"POST /api/v1/assets/:id/host-key/adopt | api.(*HostKeyHandler).Adopt":                                                                 "本文只有要採用的指紋；採用前後的指紋、演算法與該觀察的出現時間與次數由 AP-221 同交易專屬列課責（details），HTTP 本文維持 default-deny 遮罩",
+	"POST /api/v1/sessions/:id/downloads | api.(*SessionFilesHandler).Request":                                                             "path 為主機上的檔案路徑，HTTP 本文維持遮罩；被拒、開始與結果的專屬列（file_download）帶路徑與連線編號，是課責所在。連線不是本人的或已結束時只有通用列，以 resource_id 課責",
 	// ── 本文全為機密 ──────────────────────────────────────────────
 	"POST /api/v1/auth/change-password | api.(*AuthHandler).ChangePassword": "old_password／new_password 皆為密碼本體",
 	// Logout／Refresh 不再綁定任何 request body

@@ -45,6 +45,11 @@
     "notification_enqueue_failed": "通知内容を書き込めませんでした（操作自体は完了しています。この通知は失われました）",
     "notification_dispatch_failed": "通知の振り分けが上限まで失敗したため停止しました"
   },
+  "severity_setting": {
+    "high": "高",
+    "medium": "中",
+    "low": "低"
+  },
   "severity": {
     "high": "高",
     "medium": "中",
@@ -62,7 +67,9 @@
     "credential_change": "パスワード変更",
     "credential_rotation": "認証情報のローテーション",
     "account_inventory": "ホストアカウント棚卸",
-    "executor_login_check": "踏み台専用アカウントのテストログイン"
+    "executor_host_provision": "踏み台専用アカウントのデプロイ",
+    "executor_login_check": "踏み台専用アカウントのテストログイン",
+    "graphics_file_download": "グラフィカル接続のファイルダウンロード"
   },
   "alert_state": {
     "blocked": "ブロック済み",

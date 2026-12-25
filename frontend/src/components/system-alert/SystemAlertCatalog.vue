@@ -59,6 +59,13 @@
                   <div class="catalog-type__desc">
                     {{ typeDescription(row.key) }}
                   </div>
+                  <div
+                    v-if="PUSH_NOTES[row.key]"
+                    class="catalog-type__desc"
+                    :data-test="`catalog-push-${row.key}`"
+                  >
+                    {{ $t(`systemAlerts.catalog.${PUSH_NOTES[row.key]}`) }}
+                  </div>
                 </td>
                 <td>
                   <el-tag
@@ -147,16 +154,30 @@
                 :data-test="`catalog-level-${level}`"
               >
                 <strong>{{ levelLabel(level) }}</strong>
-                <span class="catalog-level__hint">{{ $t(`systemAlerts.catalog.option${level[0].toUpperCase()}${level.slice(1)}`) }}</span>
+                <span class="catalog-level__hint">{{ optionHint(level) }}</span>
               </el-radio>
             </el-radio-group>
           </el-form-item>
         </el-form>
+        <SeverityImpactPreview
+          v-if="canPreviewImpact"
+          v-show="selected !== editing.effective_severity"
+          :key="openCount"
+          :type="editing.key"
+          :from="editing.effective_severity"
+          :to="selected"
+        />
         <p
           class="catalog-dialog__note"
           data-test="catalog-dialog-note"
         >
-          {{ $t('systemAlerts.catalog.dialogNote') }}
+          {{ $t(`systemAlerts.catalog.${DIALOG_NOTES[editing.key] || 'dialogNote'}`) }}
+        </p>
+        <p
+          class="catalog-dialog__note"
+          data-test="catalog-dialog-note-recorded"
+        >
+          {{ $t('systemAlerts.catalog.dialogNoteRecorded') }}
         </p>
       </template>
       <template #footer>
@@ -167,6 +188,7 @@
           v-preview-write
           type="primary"
           :loading="saving"
+          :disabled="unchanged"
           data-test="catalog-save"
           @click="save"
         >
@@ -181,8 +203,11 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import EmptyState from '@/components/EmptyState.vue'
+import SeverityImpactPreview from '@/components/system-alert/SeverityImpactPreview.vue'
 import { getSystemAlertTypes, updateSystemAlertSeverity } from '@/api/systemAlerts'
 import { can } from '@/composables/useCapabilities'
+import { canEnter, ENTRY_RULES } from '@/router/entryRules'
+import { CHANNEL_CHANGED_TYPE, SEVERITY_CHANGED_TYPE } from '@/constants/systemAlertPush'
 import { resolveApiError } from '@/api/error'
 import { t } from '@/i18n'
 import { previewWrite as vPreviewWrite } from '@/directives/previewWrite'
@@ -197,6 +222,15 @@ const GROUP_I18N = {
   security_settings: 'securitySettings',
   notification: 'notification',
 }
+// 推送不完全依通道設定的兩類：目錄多一行推送說明，對話框的第一句也換成專句
+const PUSH_NOTES = {
+  [CHANNEL_CHANGED_TYPE]: 'pushChannelChanged',
+  [SEVERITY_CHANGED_TYPE]: 'pushAlways',
+}
+const DIALOG_NOTES = {
+  [CHANNEL_CHANGED_TYPE]: 'dialogNoteChannelChanged',
+  [SEVERITY_CHANGED_TYPE]: 'dialogNoteAlwaysPushed',
+}
 
 const types = ref([])
 const loading = ref(false)
@@ -204,6 +238,10 @@ const dialogVisible = ref(false)
 const editing = ref(null)
 const selected = ref('high')
 const saving = ref(false)
+// 選的就是目前的分級：沒有可儲存的變更
+const unchanged = computed(() => selected.value === editing.value?.effective_severity)
+// 每次開啟對話框遞增：影響預覽據此重新掛載、重讀通道清單
+const openCount = ref(0)
 
 // 由 can() 決定唯讀或可調（後端才是強制點）
 const canAdjust = computed(() => can('systemalert:manage'))
@@ -228,6 +266,15 @@ const typeName = (key) => t(`systemAlerts.types.${key}.name`)
 const typeDescription = (key) => t(`systemAlerts.types.${key}.description`)
 const levelLabel = (level) => (LEVELS.includes(level) ? t(`enum.alertLevel.${level}`) : level)
 const tagType = (level) => TAG_TYPES[level] || 'info'
+// 選項說明；「（預設）」接在該類型預設分級的那一項
+const optionHint = (level) => {
+  const hint = t(`systemAlerts.catalog.option${level[0].toUpperCase()}${level.slice(1)}`)
+  return editing.value?.default_severity === level ? `${hint}${t('systemAlerts.catalog.optionDefault')}` : hint
+}
+// 影響預覽要讀通道清單，只給能管理通知通道的人；告警分級調整不受推送設定限制，沒有影響可列
+const canPreviewImpact = computed(
+  () => canEnter(ENTRY_RULES['/notification-channels']) && editing.value?.key !== SEVERITY_CHANGED_TYPE,
+)
 
 const load = async () => {
   loading.value = true
@@ -246,20 +293,23 @@ const load = async () => {
 const openAdjust = (row) => {
   editing.value = row
   selected.value = row.effective_severity
+  openCount.value += 1
   dialogVisible.value = true
 }
 
 const save = async () => {
-  if (!editing.value) return
+  if (!editing.value || unchanged.value) return
+  // 儲存途中可能按「取消」或改開別的類型：只關閉這一次開啟的對話框
+  const opened = openCount.value
   saving.value = true
   try {
     await updateSystemAlertSeverity(editing.value.key, selected.value, { skipErrorToast: true })
     ElMessage.success(t('systemAlerts.catalog.saved'))
-    dialogVisible.value = false
+    if (opened === openCount.value) dialogVisible.value = false
     await load()
   } catch (err) {
     const resp = err?.response
-    ElMessage.error(resolveApiError(resp?.data, resp?.status, t('systemAlerts.catalog.loadFailed')))
+    ElMessage.error(resolveApiError(resp?.data, resp?.status, t('systemAlerts.catalog.saveFailed')))
   } finally {
     saving.value = false
   }
@@ -340,6 +390,7 @@ onMounted(load)
 }
 
 .catalog-dialog__note {
+  margin: var(--ot-space-sm) 0 0;
   color: var(--ot-text-secondary);
   font-size: 13px;
 }

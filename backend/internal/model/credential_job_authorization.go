@@ -7,6 +7,8 @@ const (
 	JobAuthSourcePlan     = "plan"
 	JobAuthSourceBatch    = "batch"
 	JobAuthSourceRotation = "rotation"
+	// JobAuthSourceExecutorHost 專用帳號的主機動作工作（executor_host_jobs）
+	JobAuthSourceExecutorHost = "executor_host"
 )
 
 // 工作授權的取得方式（不是授權依據本身：執行時一律以發起者當下的能力重驗）。

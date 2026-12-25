@@ -56,10 +56,10 @@ cx_rs_ext_with() {
 # accepted as install accepts an image already here (cx_img_try_local), without a word on screen:
 # pulled by the release's index digest; or its tag, carrying the content the release names (the
 # config digest), or on the containerd image store the ID recorded when it was checked and loaded
-# (load) or installed (this host's own release). A tag alone proves nothing: an image loaded from
+# (load) or installed (current or previous release). A tag alone proves nothing: an image loaded from
 # an offline bundle on containerd answers to its tag only, under an ID of its own.
 cx_rs_ext_client_id() {
-  local n=pgclient$1 ref idx tag cfg id kv
+  local n=pgclient$1 ref idx tag cfg id recorded
   ref=$(cx_mf "images.$n.ref") idx=$(cx_mf "images.$n.index_digest") tag=$(cx_mf "images.$n.tag")
   cfg=$(cx_mf "images.$n.platforms.$CX_IMG_ARCH.config_digest")
   [[ -n $ref && $idx =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
@@ -76,13 +76,8 @@ cx_rs_ext_client_id() {
     return 0
   fi
   [ "$(cx_img_store)" = containerd ] || return 1
-  if [ "$id" = "$(cx_img_loaded_id "$n")" ]; then
-    printf '%s' "$id"
-    return 0
-  fi
-  [ "$(cx_state_get current.version)" = "$(cx_mf version)" ] || return 1
-  for kv in $(cx_state_get current.tool_image_ids); do
-    if [ "$kv" = "$n=$id" ]; then
+  for recorded in "$(cx_img_loaded_id "$n")" $(cx_img_installed_ids "$n"); do
+    if [ "$recorded" = "$id" ]; then
       printf '%s' "$id"
       return 0
     fi
@@ -431,7 +426,15 @@ cx_rs_ext_server() {
   fi
 }
 
-# cx_rs_ext_reasons: the reasons found, each "  - <text>", later lines of one under its text.
+# A fresh process has no client, even if an earlier stage verified one.
+cx_rs_require_client() {
+  if cx_rs_ext && [ -z "${CX_DB_EXT_ID:-}" ] && ! cx_rs_ext_with cx_rs_ext_ready; then
+    cx_rs_ext_reasons retry
+    return 1
+  fi
+}
+
+# cx_rs_ext_reasons <preflight|retry>: show the recovery command for a pending restore.
 cx_rs_ext_reasons() {
   local item key text
   local -a args=()
@@ -439,6 +442,10 @@ cx_rs_ext_reasons() {
     key=${item%% *}
     args=()
     [ "$key" = "$item" ] || IFS=$'\t' read -r -a args <<<"${item#* }"
+    if [ "$1" = retry ] && [ "$key" = rs_ext_no_image ]; then
+      cx_line FAIL "$(cx_msg rs_ext_finish_load "${args[@]}" "$(cx_rs_control_command "${CX_RS_ACTION:-resume}")")"
+      continue
+    fi
     text=$(cx_msg "$key" "${args[@]+"${args[@]}"}")
     printf '  - %s\n' "${text//$'\n'/$'\n'    }"
   done
@@ -616,7 +623,7 @@ cx_rs_ext_checks() {
   if [ "${#CX_RS_EXT_ITEMS[@]}" -gt 0 ]; then
     for key in "${CX_RS_EXT_ITEMS[@]}"; do cx_log FAIL "external database: ${key%% *}"; done
     cx_line FAIL "$(cx_msg rs_ext_refused)"
-    cx_rs_ext_reasons
+    cx_rs_ext_reasons preflight
     cx_rs_unchanged
     return 1
   fi
@@ -658,10 +665,14 @@ cx_rs_ext_quiet() {
   return 1
 }
 cx_rs_ext_quiet_ask() {
+  # On a retry the target can have a newer major than the backup.
+  if [ -z "$CX_RS_EXT_MAJOR" ]; then
+    cx_rs_ext_ready && cx_rs_ext_activity
+    return "$?"
+  fi
   CX_RS_EXT_ITEMS=()
   cx_rs_ext_tls >/dev/null </dev/null || return 1
   cx_rs_ext_clients || return 1
-  [ -n "$CX_RS_EXT_MAJOR" ] || CX_RS_EXT_MAJOR=$(cx_rs_get db.server_major)
   cx_dbx_present "$CX_RS_EXT_MAJOR" || return 1
   cx_dbx_use "$CX_RS_EXT_MAJOR"
   cx_rs_ext_activity

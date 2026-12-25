@@ -255,12 +255,18 @@
           />
         </template>
       </el-table>
-      <!-- 「推送」只篩選一般告警；系統告警一律推送到每一個啟用中的通道 -->
+      <!-- 「推送」同時篩選一般告警與系統告警；第二行列出不受此設定限制的例外 -->
       <p
         class="field-hint"
         data-test="channel-push-hint"
       >
         {{ $t('alerts.channelPushSystemHint') }}
+      </p>
+      <p
+        class="field-hint retry-hint"
+        data-test="channel-push-exception-hint"
+      >
+        {{ $t('alerts.channelPushExceptionHint') }}
       </p>
       <p
         class="field-hint retry-hint"
@@ -333,7 +339,14 @@
           data-test="channel-type-change-notice"
           :title="typeChangeTitle"
         >
-          {{ typeChangeBody }}
+          <div>{{ typeChangeBody }}</div>
+          <!-- 改類型時不顯示改網址的提示，變更告警的去向在這裡說明 -->
+          <div
+            class="notice-para"
+            data-test="channel-type-change-alert"
+          >
+            {{ $t('alerts.typeChangedAlertNotice') }}
+          </div>
         </el-alert>
 
         <!-- Slack 應用程式：token、目標頻道、需要準備什麼、進階的 Slack 位址 -->
@@ -389,7 +402,7 @@
               {{ $t('alerts.targetChannelHint') }}
             </div>
           </el-form-item>
-          <!-- 改了目標頻道：新舊頻道都會收到變更通知，token 不用重填 -->
+          <!-- 改了目標頻道：變更告警的去向；只有同時改 Slack 位址才要重填 token -->
           <el-alert
             v-if="targetChanged"
             type="info"
@@ -514,7 +527,7 @@
                   : 'https://hooks.example.com/...')"
             />
           </el-form-item>
-          <!-- 改網址：舊與新兩個目的地都會收到「通道已變更」通知 -->
+          <!-- 改網址：變更告警排入舊的與新的目的地 -->
           <el-alert
             v-if="editingChannelId && !typeChanged && channelForm.url"
             type="warning"
@@ -665,8 +678,12 @@
               >{{ $t('alerts.channelMinSeverityLowHint') }}</span>
             </el-radio>
           </el-radio-group>
-          <div class="field-hint">
-            {{ $t('alerts.channelMinSeverityScopeHint') }}
+          <div
+            class="field-hint"
+            data-test="channel-min-severity-hint"
+          >
+            <div>{{ $t('alerts.channelMinSeverityScopeHint') }}</div>
+            <div>{{ $t('alerts.channelMinSeverityExceptionHint') }}</div>
           </div>
         </el-form-item>
         <!-- 對個人派送審核類通知：只有能以個人為對象的型別才有這一列 -->
@@ -766,8 +783,25 @@
           </div>
         </el-alert>
         <el-form-item :label="$t('common.enabled')">
-          <el-switch v-model="channelForm.enabled" />
+          <el-switch
+            v-model="channelForm.enabled"
+            data-test="channel-enabled-switch"
+          />
         </el-form-item>
+        <!-- 表單的「啟用」隨儲存生效、不另跳確認框，所以由啟用改為停用時先說明後果 -->
+        <el-alert
+          v-if="disablingInForm"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="form-notice"
+          data-test="channel-disable-notice"
+          :title="$t('alerts.disableInFormTitle')"
+        >
+          <div class="notice-lines">
+            {{ $t('alerts.disableInFormBody') }}
+          </div>
+        </el-alert>
       </el-form>
       <template #footer>
         <el-button @click="channelDialogVisible = false">
@@ -875,7 +909,7 @@ const channelFormRef = ref(null)
 const slackAddressOpen = ref(false)
 const emptyForm = () => ({
   name: '', type: 'webhook', origType: '', url: '', maskedUrl: '', secret: '', clearSecret: false, hasSecret: false,
-  target: '', origTarget: '', enabled: true, language: CHANNEL_LANGUAGE_DEFAULT, minSeverity: CHANNEL_MIN_SEVERITY_DEFAULT,
+  target: '', origTarget: '', enabled: true, origEnabled: false, language: CHANNEL_LANGUAGE_DEFAULT, minSeverity: CHANNEL_MIN_SEVERITY_DEFAULT,
   // 對個人派送：dm 為表單值；origDm、urlAllowed 是編輯時讀到的現值（urlAllowed 依已保存的網址由伺服端計算）
   dm: false, origDm: false, urlAllowed: true,
 })
@@ -889,6 +923,9 @@ const urlEdited = computed(() => !!editingChannelId.value && !!channelForm.value
 const targetChanged = computed(() =>
   !!editingChannelId.value && !typeChanged.value && isSlackApp.value
   && !!channelForm.value.target && channelForm.value.target !== channelForm.value.origTarget)
+// 編輯時把原本啟用的通道關掉（新增、原本就停用、改回啟用都不算）
+const disablingInForm = computed(() =>
+  !!editingChannelId.value && channelForm.value.origEnabled && !channelForm.value.enabled)
 // Slack 應用程式的 token：新增、改型別、改網址時必填；其他編輯留空＝沿用
 const tokenRequired = computed(() => isSlackApp.value && (!editingChannelId.value || typeChanged.value || urlEdited.value))
 
@@ -916,6 +953,9 @@ const dmAutoOffReason = computed(() => {
   if (!typeChanged.value && urlEdited.value && !newUrlKnownAllowed.value) return 'host'
   return ''
 })
+// 原本開啟的私訊，儲存後會關閉（手動關）或可能關閉（自動關）
+const dmMayTurnOff = computed(() =>
+  channelForm.value.origDm && (!channelForm.value.dm || !!dmAutoOffReason.value))
 
 const slackAddressToggleLabel = computed(() => {
   if (!editingChannelId.value || typeChanged.value) return t('alerts.slackAddressAdvanced')
@@ -963,17 +1003,21 @@ const onTypeChange = (type) => {
 // 改網址時未送達的通知筆數：投遞紀錄回應頂層的 pending_counts（等待中＋重送中，依類別分兩類）
 const pendingCounts = ref(null)
 let pendingCountsFor = null
+// 每次開啟表單遞增：先前開啟時送出的讀取，不論成功或失敗，晚到都不採用
+let pendingCountsSeq = 0
 const loadPendingCounts = async (id) => {
   if (pendingCountsFor === id) return
   pendingCountsFor = id
+  const seq = pendingCountsSeq
   try {
     const res = await getChannelDeliveries(id, { page: 1, page_size: 1 })
+    if (seq !== pendingCountsSeq) return
     const c = res?.pending_counts
     pendingCounts.value = c
       ? { general: Number(c.general) || 0, snapshot: Number(c.system_security_alert) || 0 }
       : null
   } catch {
-    pendingCounts.value = null
+    if (seq === pendingCountsSeq) pendingCounts.value = null
   }
 }
 watch(urlEdited, (edited) => {
@@ -982,18 +1026,22 @@ watch(urlEdited, (edited) => {
 const pendingNotice = computed(() => {
   if (!urlEdited.value || typeChanged.value) return null
   const c = pendingCounts.value
-  if (!c || (c.general === 0 && c.snapshot === 0)) return null
-  if (c.general === 0) {
+  if (!c) return null
+  // 儲存後是停用的，一般通知會取消。一般筆數含私訊、分不出各有幾則，私訊會關閉或可能關閉時
+  // 也不能說「會用新網址」。這兩種情形只說明已排入的系統安全告警
+  const general = channelForm.value.enabled && !dmMayTurnOff.value ? c.general : 0
+  if (general === 0 && c.snapshot === 0) return null
+  if (general === 0) {
     return {
       title: t('alerts.pendingSnapshotOnly', { n_snapshot: c.snapshot }),
       body: t('alerts.pendingStillOldDestBody', { n_snapshot: c.snapshot }),
     }
   }
   if (c.snapshot === 0) {
-    return { title: t('alerts.pendingNewUrlOnly', { n_general: c.general }), body: t('alerts.pendingRecalcHint') }
+    return { title: t('alerts.pendingNewUrlOnly', { n_general: general }), body: t('alerts.pendingRecalcHint') }
   }
   return {
-    title: t('alerts.pendingStillOldDest', { n_general: c.general, n_snapshot: c.snapshot }),
+    title: t('alerts.pendingStillOldDest', { n_general: general, n_snapshot: c.snapshot }),
     body: t('alerts.pendingStillOldDestBody', { n_snapshot: c.snapshot }),
   }
 })
@@ -1057,11 +1105,16 @@ const fetchChannels = async () => {
   }
 }
 
+// 每次開啟對話框加一：儲存途中按「取消」或改開別的通道後，用來認出回應屬於先前那一次
+let dialogSeq = 0
+
 const openChannelDialog = (row = null) => {
+  dialogSeq += 1
   editingChannelId.value = row ? row.id : null
   slackAddressOpen.value = false
   pendingCounts.value = null
   pendingCountsFor = null
+  pendingCountsSeq += 1
   // 編輯時 secret 與 url 皆留空＝沿用既有（後端回應的 url 已遮罩，
   // 回填會把遮罩字串存成真 URL）；maskedUrl 僅供顯示。token 一律不回填，只顯示是否已設定
   channelForm.value = row
@@ -1075,6 +1128,7 @@ const openChannelDialog = (row = null) => {
       target: row.target || '',
       origTarget: row.target || '',
       enabled: row.enabled,
+      origEnabled: !!row.enabled,
       language: row.language || CHANNEL_LANGUAGE_DEFAULT,
       minSeverity: row.min_severity || CHANNEL_MIN_SEVERITY_DEFAULT,
       dm: !!row.direct_message_enabled,
@@ -1089,26 +1143,33 @@ const openChannelDialog = (row = null) => {
 
 // 傳輸政策 warn 檔存 http 通道：
 // 後端回 400＋code=VALIDATION_TRANSMISSION_ACK_REQUIRED＋risks，前端確認後帶 risk_acknowledged 重送
-const saveChannelOnce = (payload, ack) => {
+const saveChannelOnce = (id, payload, ack) => {
   const body = { ...payload, risk_acknowledged: ack }
   const opts = { skipErrorToast: true }
-  return editingChannelId.value
-    ? updateChannel(editingChannelId.value, body, opts)
+  return id
+    ? updateChannel(id, body, opts)
     : createChannel(body, opts)
 }
 
 const handleSaveChannel = async () => {
+  // 按下「儲存」時固定對象與內容，整個流程（含確認風險後的第二次送出）都用這一份：
+  // 途中對話框可能已取消，或改開了別的通道
+  const id = editingChannelId.value
+  const f = { ...channelForm.value }
+  const seq = dialogSeq
+  const isCurrent = () => seq === dialogSeq && channelDialogVisible.value
   try {
     await channelFormRef.value.validate()
   } catch {
     return // 驗證未過，紅字就近提示，不送出請求
   }
+  if (!isCurrent()) return
   // 手動關閉對個人派送：按「儲存」時先確認（尚未送出的私訊會取消）。
   // 改型別或網址造成的自動關閉不再跳確認框，表單上已有提示
-  if (editingChannelId.value && channelForm.value.origDm && !channelForm.value.dm && canTargetUser.value) {
+  if (id && f.origDm && !f.dm && CHANNEL_TYPES_TARGET_USER.includes(f.type)) {
     try {
       await ElMessageBox.confirm(
-        t('alerts.dm.offBody', { name: channelForm.value.name }),
+        t('alerts.dm.offBody', { name: f.name }),
         t('alerts.dm.offTitle'),
         {
           confirmButtonText: t('alerts.dm.offConfirm'),
@@ -1120,14 +1181,13 @@ const handleSaveChannel = async () => {
     } catch {
       return // 取消：回到表單，什麼都沒存
     }
+    if (!isCurrent()) return
   }
   channelSaving.value = true
   dmError.value = ''
-  const creatingSlackApp = !editingChannelId.value && isSlackApp.value
   try {
     // clearSecret（表單）→ clear_secret（API）；secret/url 留空＝後端沿用既有值。
-    // 僅送後端欄位：hasSecret/maskedUrl/clearSecret/origType/origTarget 為表單顯示狀態不外送
-    const f = channelForm.value
+    // 僅送後端欄位：hasSecret/maskedUrl/clearSecret/origType/origTarget/origEnabled 為表單顯示狀態不外送
     const payload = {
       name: f.name,
       type: f.type,
@@ -1146,17 +1206,19 @@ const handleSaveChannel = async () => {
     if (f.type === 'slack_app') payload.target = f.target
     // 對個人派送：新增時照表單送；編輯時只在值改變才送（不帶＝不變，讓改網址、改型別的
     // 自動關閉由伺服端判斷）。型別不能以個人為對象時一律不送
-    if (CHANNEL_TYPES_TARGET_USER.includes(f.type) && (!editingChannelId.value || f.dm !== f.origDm)) {
+    if (CHANNEL_TYPES_TARGET_USER.includes(f.type) && (!id || f.dm !== f.origDm)) {
       payload.direct_message_enabled = f.dm
     }
     let acknowledged = false
     for (;;) {
       try {
-        await saveChannelOnce(payload, acknowledged)
+        await saveChannelOnce(id, payload, acknowledged)
         break
       } catch (error) {
         const resp = error?.response
         if (resp?.status === 400 && resp.data?.code === 'VALIDATION_TRANSMISSION_ACK_REQUIRED' && !acknowledged) {
+          // 已經離開這一次的對話框：沒有要繼續儲存，不跳確認也不再送
+          if (!isCurrent()) return
           const risks = Array.isArray(resp.data.risks) ? resp.data.risks : []
           // 使用者取消＝reject → 中止儲存（對話框保持開啟）
           await ElMessageBox.confirm(
@@ -1166,17 +1228,22 @@ const handleSaveChannel = async () => {
             t('connect.risksTitle'),
             { confirmButtonText: t('connect.risksConfirm'), cancelButtonText: t('common.cancel'), type: 'warning' }
           )
+          if (!isCurrent()) return
           acknowledged = true
           continue
         }
-        // 對個人派送的兩種拒絕就近顯示在開關下方（衝突時帶那個通道的名稱）
+        // 對個人派送的兩種拒絕就近顯示在開關下方（衝突時帶那個通道的名稱）；
+        // 已經離開這一次的對話框時改用提示訊息，不寫進後來開的表單
         const code = resp?.data?.code
+        let dmMessage = ''
         if (resp?.status === 400 && code === 'VALIDATION_CHANNEL_DM_CONFLICT') {
-          dmError.value = t('alerts.dm.conflict', { name: resp.data?.params?.name || '' })
-          throw error
+          dmMessage = t('alerts.dm.conflict', { name: resp.data?.params?.name || '' })
+        } else if (resp?.status === 400 && code === 'VALIDATION_CHANNEL_DM_URL_NOT_ALLOWED') {
+          dmMessage = t('alerts.dm.notAllowed')
         }
-        if (resp?.status === 400 && code === 'VALIDATION_CHANNEL_DM_URL_NOT_ALLOWED') {
-          dmError.value = t('alerts.dm.notAllowed')
+        if (dmMessage) {
+          if (isCurrent()) dmError.value = dmMessage
+          else ElMessage.error(dmMessage)
           throw error
         }
         // 其他錯誤：skipErrorToast 已關掉全域 toast，此處補回呈現
@@ -1185,9 +1252,9 @@ const handleSaveChannel = async () => {
       }
     }
     let message = t('alerts.channelUpdated')
-    if (!editingChannelId.value) message = creatingSlackApp ? t('alerts.channelCreatedTestHint') : t('alerts.channelCreated')
+    if (!id) message = f.type === 'slack_app' ? t('alerts.channelCreatedTestHint') : t('alerts.channelCreated')
     ElMessage.success(message)
-    channelDialogVisible.value = false
+    if (isCurrent()) channelDialogVisible.value = false
     void fetchChannels()
   } catch (error) {
     // 使用者取消同意（cancel）或錯誤已呈現；對話框保持開啟供修正
@@ -1204,7 +1271,12 @@ const handleChannelToggle = async (row, val) => {
       await ElMessageBox.confirm(
         t('alerts.disableChannelConfirm', { name: row.name }),
         t('alerts.disableChannelTitle'),
-        { confirmButtonText: t('alerts.disableChannelButton'), cancelButtonText: t('common.cancel'), type: 'warning' }
+        {
+          confirmButtonText: t('alerts.disableChannelButton'),
+          cancelButtonText: t('common.cancel'),
+          type: 'warning',
+          customClass: 'channel-disable-confirm',
+        }
       )
     } catch {
       return // 取消：開關維持開啟
@@ -1360,6 +1432,15 @@ defineExpose({ refresh: fetchChannels })
   margin-bottom: var(--ot-space-md);
 }
 
+.notice-para {
+  margin-top: 4px;
+}
+
+/* 文案裡的換行：一句一行 */
+.notice-lines {
+  white-space: pre-line;
+}
+
 .dest-unreadable {
   color: var(--ot-danger);
   font-size: var(--ot-font-size-xs);
@@ -1484,8 +1565,9 @@ defineExpose({ refresh: fetchChannels })
   height: auto;
 }
 
-/* 刪除確認框：一句一行 */
-.channel-delete-confirm .el-message-box__message p {
+/* 刪除與停用確認框：一句一行 */
+.channel-delete-confirm .el-message-box__message p,
+.channel-disable-confirm .el-message-box__message p {
   white-space: pre-line;
 }
 </style>

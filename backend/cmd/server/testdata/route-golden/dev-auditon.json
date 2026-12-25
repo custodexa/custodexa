@@ -138,6 +138,11 @@
     },
     {
       "method": "DELETE",
+      "path": "/api/v1/sessions/:id/downloads/:transfer",
+      "handler": "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).Cancel-fm"
+    },
+    {
+      "method": "DELETE",
       "path": "/api/v1/sessions/:id/recording",
       "handler": "github.com/custodexa/backend/internal/api.(*RecordingHandler).DeleteRecording-fm"
     },
@@ -643,6 +648,21 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/executor-host-jobs",
+      "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).List-fm"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/executor-host-jobs/:id",
+      "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Get-fm"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/executor-host-jobs/:id/items",
+      "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Items-fm"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/identity-sources",
       "handler": "github.com/custodexa/backend/internal/api.(*IdentitySourceHandler).List-fm"
     },
@@ -880,6 +900,16 @@
       "method": "GET",
       "path": "/api/v1/sessions/:id/commands",
       "handler": "github.com/custodexa/backend/internal/api.(*SessionCommandHandler).ListBySession-fm"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/:id/downloads",
+      "handler": "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).Progress-fm"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/:id/files",
+      "handler": "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).List-fm"
     },
     {
       "method": "GET",
@@ -1418,6 +1448,26 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/executor-host-jobs",
+      "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Submit-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/executor-host-jobs/:id/cancel",
+      "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Cancel-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/executor-host-jobs/:id/retry",
+      "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Retry-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/executor-host-jobs/precheck",
+      "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Precheck-fm"
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/identity-sources/:type/:sourceId/mappings",
       "handler": "github.com/custodexa/backend/internal/api.(*IdentitySourceHandler).CreateMapping-fm"
     },
@@ -1595,6 +1645,16 @@
       "method": "POST",
       "path": "/api/v1/security-policies/compliance/preview",
       "handler": "github.com/custodexa/backend/internal/api.(*SecurityPolicyHandler).CompliancePreview-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions/:id/downloads",
+      "handler": "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).Request-fm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions/:id/downloads/:transfer",
+      "handler": "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).Redeem-fm"
     },
     {
       "method": "POST",
@@ -2467,6 +2527,24 @@
         "github.com/custodexa/backend/internal/api.(*RotationReportHandler).RegisterRoutes.AuthMiddleware.func5",
         "github.com/custodexa/backend/internal/api.(*RotationReportHandler).RegisterRoutes.EnforceRegistry.func6",
         "github.com/custodexa/backend/internal/api.(*RotationReportHandler).DeleteSchedule-fm"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/sessions/:id/downloads/:transfer",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.noStore",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).Cancel-fm"
       ]
     },
     {
@@ -4635,6 +4713,57 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/executor-host-jobs",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).List-fm"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/executor-host-jobs/:id",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Get-fm"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/executor-host-jobs/:id/items",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Items-fm"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/identity-sources",
       "chain_stable": [
         "github.com/gin-gonic/gin.LoggerWithConfig.func1",
@@ -5554,6 +5683,42 @@
         "github.com/custodexa/backend/internal/api.(*SessionCommandHandler).RegisterRoutes.AuthMiddleware.func1",
         "github.com/custodexa/backend/internal/api.(*SessionCommandHandler).RegisterRoutes.EnforceRegistry.func3",
         "github.com/custodexa/backend/internal/api.(*SessionCommandHandler).ListBySession-fm"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/:id/downloads",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.noStore",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).Progress-fm"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/:id/files",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.noStore",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).List-fm"
       ]
     },
     {
@@ -7866,6 +8031,74 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/executor-host-jobs",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Submit-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/executor-host-jobs/:id/cancel",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Cancel-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/executor-host-jobs/:id/retry",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Retry-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/executor-host-jobs/precheck",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Precheck-fm"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/identity-sources/:type/:sourceId/mappings",
       "chain_stable": [
         "github.com/gin-gonic/gin.LoggerWithConfig.func1",
@@ -8515,6 +8748,40 @@
         "github.com/custodexa/backend/internal/api.(*SecurityPolicyHandler).RegisterRoutes.AuthMiddleware.func1",
         "github.com/custodexa/backend/internal/api.(*SecurityPolicyHandler).RegisterRoutes.EnforceRegistry.func2",
         "github.com/custodexa/backend/internal/api.(*SecurityPolicyHandler).CompliancePreview-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions/:id/downloads",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.noStore",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).RegisterRoutes.AuthMiddleware.func2",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).RegisterRoutes.EnforceRegistry.func3",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).Request-fm"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions/:id/downloads/:transfer",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "github.com/custodexa/backend/internal/middleware.AuditLogMiddleware.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.noStore",
+        "github.com/custodexa/backend/internal/api.(*SessionFilesHandler).Redeem-fm"
       ]
     },
     {

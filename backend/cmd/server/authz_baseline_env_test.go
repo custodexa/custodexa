@@ -163,6 +163,10 @@ func buildBaselineEnv(t testing.TB, recv *egressReceivers) *baselineEnv {
 		subjects: map[string]*baselineSubject{},
 		objects:  map[string]any{},
 	}
+	// Unsealing starts the replay of the sealed period's events into the audit trail. It writes to the
+	// same sqlite file, and a transaction that reads before it writes gets SQLITE_BUSY at once when
+	// another writer is active, busy_timeout or not. Seed only after that work is done.
+	awaitSeedingWork(tt)
 	env.disableOffsiteHotStart()
 	env.seedSubjects()
 	env.seedObjects()

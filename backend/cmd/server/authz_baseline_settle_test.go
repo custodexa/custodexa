@@ -27,11 +27,20 @@ var baselineBackgroundMarkers = []string{
 	"startSealJournalReplay",
 }
 
+// seedingBackgroundMarkers adds the work the seeding steps themselves start. It is kept apart from
+// baselineBackgroundMarkers because scenarios are captured with their own settle rules.
+var seedingBackgroundMarkers = append([]string{
+	// the credential rotation advanced after the request that starts it has returned
+	"(*CredentialHandler).runRotationAsync",
+}, baselineBackgroundMarkers...)
+
 // baselineSettleTimeout upper bound for background work to finish.
 const baselineSettleTimeout = 60 * time.Second
 
 // inflightBackground returns the stacks of goroutines matching a marker.
-func inflightBackground() []string {
+func inflightBackground() []string { return inflightGoroutines(baselineBackgroundMarkers) }
+
+func inflightGoroutines(markers []string) []string {
 	buf := make([]byte, 1<<20)
 	for {
 		n := runtime.Stack(buf, true)
@@ -43,7 +52,7 @@ func inflightBackground() []string {
 	}
 	var hits []string
 	for _, g := range strings.Split(string(buf), "\n\n") {
-		for _, m := range baselineBackgroundMarkers {
+		for _, m := range markers {
 			if strings.Contains(g, m) {
 				hits = append(hits, g)
 				break
@@ -70,14 +79,26 @@ func awaitBackground(t testing.TB) {
 	awaitBackgroundWith(t, baselineSettleTimeout, pendingNotifications)
 }
 
+// awaitSeedingWork blocks until the background work of a seeding step is done, or fails the test
+// after baselineSettleTimeout.
+func awaitSeedingWork(t testing.TB) {
+	t.Helper()
+	awaitGoroutines(t, baselineSettleTimeout, pendingNotifications, seedingBackgroundMarkers)
+}
+
 // awaitBackgroundWith is awaitBackground with an injectable queue counter
 // and deadline: work is in flight while the counter is positive or a marked
 // goroutine exists.
 func awaitBackgroundWith(t testing.TB, timeout time.Duration, pending func() int64) {
 	t.Helper()
+	awaitGoroutines(t, timeout, pending, baselineBackgroundMarkers)
+}
+
+func awaitGoroutines(t testing.TB, timeout time.Duration, pending func() int64, markers []string) {
+	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for {
-		hits := inflightBackground()
+		hits := inflightGoroutines(markers)
 		p := pending()
 		if len(hits) == 0 && p == 0 {
 			return

@@ -45,6 +45,11 @@
     "notification_enqueue_failed": "The notification could not be written (the operation itself completed; this notification was lost)",
     "notification_dispatch_failed": "Notification dispatch failed repeatedly and was stopped"
   },
+  "severity_setting": {
+    "high": "high",
+    "medium": "medium",
+    "low": "low"
+  },
   "severity": {
     "high": "High",
     "medium": "Medium",
@@ -62,7 +67,9 @@
     "credential_change": "credential change",
     "credential_rotation": "credential rotation",
     "account_inventory": "host account inventory",
-    "executor_login_check": "dedicated bastion account test sign-in"
+    "executor_host_provision": "dedicated bastion account deployment",
+    "executor_login_check": "dedicated bastion account test sign-in",
+    "graphics_file_download": "file download in graphical sessions"
   },
   "alert_state": {
     "blocked": "Blocked",

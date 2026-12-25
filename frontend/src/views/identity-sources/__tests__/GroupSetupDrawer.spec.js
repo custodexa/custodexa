@@ -208,14 +208,14 @@ describe('建立群組抽屜：第 2 步', () => {
 })
 
 describe('建立群組抽屜：第 3 步', () => {
-  it('外部群組空白時建立並儲存停用；管理類角色出現通知與外部目錄提示，一般角色兩句都不出現', async () => {
+  it('外部群組空白時建立並儲存停用；管理類角色出現系統告警與外部目錄提示，一般角色兩句都不出現', async () => {
     const w = await mountDrawer()
     w.vm.open({ entry: 'groupRuleMenu' })
     await settle()
     await toStep3(w, { match: null })
     expect(w.get('[data-test="setup-submit"]').attributes('disabled')).toBeDefined()
-    expect(w.get('[data-test="setup-management-hint"]').text()).toBe(t('identityGroupMappings.managementTarget', { role: roleLabel('asset_admin') }))
-    expect(w.get('[data-test="setup-directory-hint"]').text()).toBe(t('identityGroupMappings.externalDirectoryDecides', { role: roleLabel('asset_admin') }))
+    expect(w.get('[data-test="setup-management-hint"]').text()).toBe(`這個群組帶有管理角色「${roleLabel('asset_admin')}」。把它設為啟用中規則的目標時會產生系統告警，是否推送依各通知通道的設定。`)
+    expect(w.get('[data-test="setup-directory-hint"]').text()).toBe(`這個外部群組的成員由外部目錄的管理者決定，加入成員不需要經過這裡。規則啟用時，登入時屬於這個群組的人會取得「${roleLabel('asset_admin')}」。`)
 
     const w2 = await mountDrawer()
     w2.vm.open({ entry: 'groupRuleMenu' })

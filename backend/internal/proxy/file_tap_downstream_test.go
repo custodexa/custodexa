@@ -84,7 +84,7 @@ func TestFileTapIncompleteStreamBlobsReachDownstream(t *testing.T) {
 			require.True(t, ok, "應有 incomplete 列: %+v", rows)
 			require.Equal(t, model.StatusFailure, last.Status)
 			require.Contains(t, last.Details, `"size":10`)
-			require.Equal(t, "big.iso", last.Path)
+			require.Equal(t, openedPath(kind, "big.iso"), last.Path)
 		})
 	}
 }

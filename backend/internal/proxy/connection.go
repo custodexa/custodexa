@@ -187,18 +187,28 @@ func (c *Connection) handshake() error {
 
 // ReadInstruction 從 guacd 讀取指令
 func (c *Connection) ReadInstruction() (*guacamole.Instruction, error) {
-	if c.GuacClient == nil {
+	client := c.client()
+	if client == nil {
 		return nil, fmt.Errorf("連線未建立")
 	}
-	return c.GuacClient.ReadInstruction()
+	return client.ReadInstruction()
 }
 
 // WriteInstruction 向 guacd 寫入指令
 func (c *Connection) WriteInstruction(inst *guacamole.Instruction) error {
-	if c.GuacClient == nil {
+	client := c.client()
+	if client == nil {
 		return fmt.Errorf("連線未建立")
 	}
-	return c.GuacClient.WriteInstruction(inst)
+	return client.WriteInstruction(inst)
+}
+
+// client 目前的 guacd 連線；已關閉時為 nil。Close 會在別的 goroutine 清掉欄位，
+// 所以取一次、之後用同一個值，不分兩次讀。
+func (c *Connection) client() *guacamole.Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.GuacClient
 }
 
 // Close 關閉連線

@@ -79,6 +79,7 @@
         />
         <el-input
           v-else
+          :class="{ 'is-rejected': sourceRejected }"
           :model-value="value"
           :aria-label="label"
           @update:model-value="$emit('update:value', policy.key, $event)"
@@ -130,6 +131,11 @@
           data-test="group-preview-rejected"
         >{{ $t('hostInventory.policyPreview.rejected') }}</span>
       </div>
+      <SourceAddressPreview
+        v-if="policy.key === SOURCE_ADDRESSES_POLICY_KEY && policy.type === 'text'"
+        :value="value"
+        @info="$emit('info')"
+      />
       <span
         v-if="unit"
         class="policy-unit"
@@ -188,6 +194,8 @@ import {
 } from '@/utils/policyFormat'
 import DailyReviewTimezoneField from './daily-review/DailyReviewTimezoneField.vue'
 import { visibleName } from '@/utils/visibleName'
+import SourceAddressPreview from './executor-host/SourceAddressPreview.vue'
+import { SOURCE_ADDRESSES_POLICY_KEY, parseSourceAddresses } from '@/utils/sourceAddressPreview'
 import { HOST_GROUPS_POLICY_KEY, parseGroupList } from '@/utils/hostGroupPreview'
 
 const props = defineProps({
@@ -207,6 +215,7 @@ const unit = computed(() => policyUnit(props.policy))
 const groupPreview = computed(() =>
   props.policy.key === HOST_GROUPS_POLICY_KEY && props.policy.type === 'text' ? parseGroupList(props.value) : null
 )
+const sourceRejected = computed(() => props.policy.key === SOURCE_ADDRESSES_POLICY_KEY && parseSourceAddresses(props.value).rejected)
 const hasFloor = computed(() => hasRetentionFloor(props.policy))
 const floorViolated = computed(() => retentionFloorViolated(props.policy, props.value))
 
@@ -256,6 +265,10 @@ const textLength = (value) => Array.from(value || '').length
   flex-direction: column;
   gap: var(--ot-space-xs);
   width: 100%;
+}
+
+.policy-text .is-rejected :deep(.el-input__wrapper) {
+  box-shadow: 0 0 0 1px var(--ot-danger) inset;
 }
 
 .policy-counter {

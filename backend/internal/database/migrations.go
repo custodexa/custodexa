@@ -508,7 +508,61 @@ var migrations = []Migration{
 		Up:      applyPasskeyAdminAlertMark,
 		Down:    rollbackPasskeyAdminAlertMark,
 	},
+	{
+		Version: "20261221_system_alert_skipped_channels",
+		Name:    "system_alert_skipped_channels",
+		Up:      func(db *gorm.DB) error { return db.Exec(systemAlertSkippedChannelsDDL).Error },
+		// 刪欄會失去歷史快照，僅供開發環境回滾。
+		Down: func(db *gorm.DB) error {
+			return db.Exec("ALTER TABLE system_alert_details DROP COLUMN skipped_channels").Error
+		},
+	},
+	{
+		// 專用帳號主機動作：新表 executor_host_provisions（佈署紀錄，掛載刪除時連帶刪除）、
+		// executor_host_jobs（工作）、executor_host_job_items（逐台項目，同一資產至多一列未結束）；
+		// 背景授權脈絡的來源種類值域加入 executor_host。純新增加約束重建，無資料步驟。
+		// **不提供 Down**：回退只走還原升級前備份。
+		Version: "20261222_executor_host_jobs",
+		Name:    "executor_host_jobs",
+		Up:      applyExecutorHostJobs,
+		Down:    rollbackExecutorHostJobs,
+	},
+	{
+		// 主機動作的來源限定改為三選一：工作的 restrict_source 換成 source_mode 與
+		// source_unknown_mode，項目加這一台要寫的清單，佈署紀錄加不確定旗標；含既有工作的轉換。
+		// **不提供 Down**：回退只走還原升級前備份。
+		Version: "20261224_executor_host_source_mode",
+		Name:    "executor_host_source_mode",
+		Up:      applyExecutorHostSourceMode,
+		Down:    rollbackExecutorHostSourceMode,
+	},
+	{
+		// 主機動作的項目記登入帳號取自預設或操作者指定；既有列補為操作者指定，補完不留欄位預設值。
+		// **不提供 Down**：回退只走還原升級前備份。
+		Version: "20261224_executor_host_item_account_origin",
+		Name:    "executor_host_item_account_origin",
+		Up:      applyExecutorHostItemAccountOrigin,
+		Down:    rollbackExecutorHostItemAccountOrigin,
+	},
+	{
+		// 主機動作的項目記送出移除時佈署紀錄的來源，執行前比對；既有列留空字串。
+		// **不提供 Down**：回退只走還原升級前備份。
+		Version: "20261224_executor_host_item_provision_origin",
+		Name:    "executor_host_item_provision_origin",
+		Up:      applyExecutorHostItemProvisionOrigin,
+		Down:    rollbackExecutorHostItemProvisionOrigin,
+	},
+	{
+		// 主機動作的項目再記送出移除時那一份佈署紀錄的摘要，執行前比對；既有列留空字串。
+		// **不提供 Down**：回退只走還原升級前備份。
+		Version: "20261224_executor_host_item_provision_ref",
+		Name:    "executor_host_item_provision_ref",
+		Up:      applyExecutorHostItemProvisionRef,
+		Down:    rollbackExecutorHostItemProvisionRef,
+	},
 }
+
+const systemAlertSkippedChannelsDDL = "ALTER TABLE system_alert_details ADD COLUMN skipped_channels text"
 
 // schemaDDLStatements 全部 schema DDL：baseline ＋ baseline 之後的增量建表／加欄／刪欄。
 //
@@ -587,7 +641,13 @@ func schemaDDLStatements() []string {
 	out = append(out, notificationDeliveryEndedAtDDL()...)
 	out = append(out, targetedNotificationDDL()...)
 	out = append(out, webauthnDDL()...)
-	return append(out, passkeyAdminAlertMarkDDL()...)
+	out = append(out, passkeyAdminAlertMarkDDL()...)
+	out = append(out, systemAlertSkippedChannelsDDL)
+	out = append(out, executorHostJobsDDL()...)
+	out = append(out, executorHostSourceModeDDL()...)
+	out = append(out, executorHostItemAccountOriginDDL()...)
+	out = append(out, executorHostItemProvisionOriginDDL()...)
+	return append(out, executorHostItemProvisionRefDDL)
 }
 
 // applyMigrationsAfterBaseline 依序執行 baseline 之後的全部增量（pg parity

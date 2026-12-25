@@ -1,6 +1,9 @@
 # Custodexa - 資料庫規格文件
 
-> **最後更新**：2026-12-01（`20261201_passkey_admin_alert_mark`：`users` 加 `passkey_admin_alerted_at`（可空），「只有 passkey 的管理者」系統告警的去重標記：發出告警時寫入、週期性檢查看到帳號已離開該狀態時清空。純加法，無資料步驟；Down 刪欄（有損，只供 parity 守衛與開發環境）。migration 共六十六條（baseline 加六十五條增量）、應用資料表 96 張、全庫 99 張表）
+> **最後更新**：2026-12-24（告警分級調整的交易與投遞規則；專用帳號主機動作四條增量：`20261224_executor_host_source_mode` 把工作的 `restrict_source` 換成 `source_mode` 與 `source_unknown_mode`，項目加 `source_restriction`，佈署紀錄加 `source_uncertain`；`20261224_executor_host_item_account_origin` 在項目加 `source_account_origin`；`20261224_executor_host_item_provision_origin` 與 `20261224_executor_host_item_provision_ref` 在項目加 `provision_origin`、`provision_ref`，記移除時確認過的對象（見第 85 到 87 節）。皆不提供 Down。migration 共七十二條（baseline 加七十一條增量），表數不變）
+> 前次更新：2026-12-22（`20261222_executor_host_jobs`：專用帳號主機動作三張新表 `executor_host_provisions`（佈署紀錄，見第 85 節）、`executor_host_jobs`（工作，見第 86 節）、`executor_host_job_items`（逐台項目，見第 87 節）；`credential_job_authorizations.source_kind` 值域加入 `executor_host`（約束重建）。純新增加約束重建，無資料步驟；不提供 Down。安全政策新增鍵 `executor_source_addresses`（無 schema 變更）。migration 共六十八條（baseline 加六十七條增量）、應用資料表 99 張、全庫 102 張表）
+> 前次更新：2026-12-21（系統安全告警明細加 `skipped_channels`，migration 共六十七條，表數不變）
+> 前次更新：2026-12-01（`20261201_passkey_admin_alert_mark`：`users` 加 `passkey_admin_alerted_at`（可空），「只有 passkey 的管理者」系統告警的去重標記：發出告警時寫入、週期性檢查看到帳號已離開該狀態時清空。純加法，無資料步驟；Down 刪欄（有損，只供 parity 守衛與開發環境）。migration 共六十六條（baseline 加六十五條增量）、應用資料表 96 張、全庫 99 張表）
 > 前次更新：2026-12-01（`20261201_webauthn`：新表 `webauthn_credentials`（帳號登錄的 passkey，一個帳號多列，見第 83 節）與 `webauthn_challenges`（passkey 儀式的短效挑戰值，見第 84 節），兩表外鍵指向 `users` 且隨帳號刪除；挑戰值用途一條 CHECK。純新增，不動 `users`，無資料步驟；不提供 Down，發行清單不宣告可直接降回前一版。migration 共六十五條（baseline 加六十四條增量）、應用資料表 96 張、全庫 99 張表）
 > 前次更新：2026-11-21（`20261121_targeted_notification`：`notification_channels` 加 `direct_message_enabled`（對個人派送，至多一列為真、只限 `slack_app`）與 `dm_issue_notified_at`；`system_alert_outbox` 加 `audience`（`channel`／`user`）與 `recipient_user_id`（不設外鍵）兩條約束、`end_reason` 值域加 `request_resolved`、`recipient_ineligible`、`direct_message_disabled`、`no_email`、`email_ambiguous`、`recipient_not_found`，新增同一內容對同一人至多一筆的部分唯一索引，到期索引含 `audience`（見第 11、69 節）。無資料步驟、不提供 Down。migration 共六十四條（baseline 加六十三條增量），表數不變）
 > 前次更新：2026-11-21（通知投遞層三條增量：`20261120_notification_delivery_layer` 新表 `notification_messages`（指令告警與系統事件的通知內容，見第 82 節）；`system_alert_outbox` 成為所有通知類別共用的待投遞紀錄，加 `category`、`message_id`、`severity`（以告警列回填）、`dest_target`、`end_reason`、`throttled_since`、`dest_version`，`alert_id` 改為可空，新增帶快照與不帶快照兩條約束，`state` 值域加 `canceled`，`dest_type` 加 `slack_app` 與空字串、`dest_language` 加空字串，到期索引改為依目的地排序（見第 69 節）；`notification_channels` 型別加 `slack_app`，加 `target`、`destination_changed_at`、`destination_version`、`abandon_notified_at`（見第 11 節）。不提供 Down。`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at` 各為 `system_alert_outbox` 加一個可空欄，無資料步驟，Down 刪欄（有損，只供 parity 守衛與開發環境）。migration 共六十三條（baseline 加六十二條增量）、應用資料表 94 張、全庫 97 張表）
@@ -101,6 +104,9 @@
 | APITokenRole | `api_token_roles` | 增量 `20261113_api_tokens`，複合主鍵，token 刪除時 cascade | 建立時授權的角色集合（見第 81 節） |
 | WebAuthnCredential | `webauthn_credentials` | 增量 `20261201_webauthn`；`credential_id` 唯一索引、`user_id` 索引，外鍵指向 `users`（隨帳號刪除） | 帳號登錄的 passkey（見第 83 節） |
 | WebAuthnChallenge | `webauthn_challenges` | 增量 `20261201_webauthn`；`challenge_hash` 唯一索引、`(user_id, flow_binding, purpose)` 唯一索引、`expires_at` 索引，用途 CHECK | passkey 儀式的短效挑戰值（見第 84 節） |
+| ExecutorHostProvision | `executor_host_provisions` | 增量 `20261222_executor_host_jobs`；主鍵為掛載識別、外鍵隨掛載刪除，來源、狀態、標記形狀三條 CHECK | 專用帳號在主機上的佈署紀錄（見第 85 節） |
+| ExecutorHostJob | `executor_host_jobs` | 同上；`initiated_by` 索引，動作、鑰匙取得方式、狀態、台數與來源限定的兩個選擇共六條 CHECK | 專用帳號主機動作的工作（見第 86 節） |
+| ExecutorHostJobItem | `executor_host_job_items` | 同上；同一資產未結束項目的部分唯一索引、`(job_id, status)` 與 `(status, id)` 索引，狀態、登入帳號來源與移除對象來源三條 CHECK，外鍵隨工作刪除 | 工作中的逐台項目（見第 87 節） |
 | AgentToolCall | `agent_tool_calls` | 增量 `20260921_agent_audit_ledger`，UNIQUE user_id/seq 與五項 CHECK | 兩階段呼叫帳本、列級 HMAC 與 v3 聚合 |
 | AgentTaskReport | `agent_task_reports` | 同上，UNIQUE request/version | 不可變報告版本 |
 | AgentProbeEvent | `agent_probe_events` | 同上，class CHECK | 三分類範圍外引用 |
@@ -202,12 +208,12 @@ agent 稽核四表 `agent_tool_calls`／`agent_task_reports`／`agent_probe_even
 權限模型三表 `user_group_roles`／`role_binding_nodes`／`authz_state`，
 `permission_state_events`、`role_permissions`，`security_policy_history`、`security_policy_floor_raises`，
 系統安全告警三表 `system_alert_outbox`／`system_alert_details`／`system_alert_severity_overrides`，
-`user_channel_observations`，`asset_host_key_mismatches`，`credential_host_identity_confirmations`，`user_release_guidance`，主機帳號盤點兩表 `host_account_scans`／`host_account_findings`，堡壘機專用帳號測試登入結果 `executor_login_checks`，鍵盤紀錄中繼資料 `keystroke_records`，個人 API 憑證兩表 `api_tokens`／`api_token_roles`，通知內容 `notification_messages`，與 passkey 兩表 `webauthn_credentials`／`webauthn_challenges`）；
-連同兩張關聯表與 `schema_migrations`，全新安裝的資料庫共 **99 張**表
+`user_channel_observations`，`asset_host_key_mismatches`，`credential_host_identity_confirmations`，`user_release_guidance`，主機帳號盤點兩表 `host_account_scans`／`host_account_findings`，堡壘機專用帳號測試登入結果 `executor_login_checks`，鍵盤紀錄中繼資料 `keystroke_records`，個人 API 憑證兩表 `api_tokens`／`api_token_roles`，通知內容 `notification_messages`，passkey 兩表 `webauthn_credentials`／`webauthn_challenges`，與專用帳號主機動作三表 `executor_host_provisions`／`executor_host_jobs`／`executor_host_job_items`）；
+連同兩張關聯表與 `schema_migrations`，全新安裝的資料庫共 **102 張**表
 （守衛基準見 `baseline_pg_test.go` 的 `TestBaselineOnEmptySchemaPostgres`）。
 baseline 的 DDL 總數為 **188 條**（46 建表 ＋ 26 外鍵 ＋ 116 索引），
 另有 **162 條索引**（116 條顯式 `CREATE INDEX` ＋ 46 條主鍵）與 **13 條 CHECK**——**上述三個數字皆只計 baseline，
-不含六十五條增量 migration**。各條增量各自新增的表、索引、欄位與 CHECK 逐條見「Migration 版本一覽」，
+不含七十一條增量 migration**。各條增量各自新增的表、索引、欄位與 CHECK 逐條見「Migration 版本一覽」，
 全新安裝的最終形狀以守衛基準為準。
 
 **`schema_migrations` 是唯一不由 baseline 建立的表**，也是產品程式碼中唯一的 `IF NOT EXISTS`：
@@ -218,7 +224,7 @@ DDL 見 `backend/internal/database/migrations.go` 的 `schemaMigrationsBootstrap
 **開機不跑 `AutoMigrate`**。啟動順序
 （`backend/cmd/server/stage1.go`）：`InitDatabase()` → `RunMigrations()` → `SeedDatabase()`。
 `RunMigrations` 只做四件事：建 `schema_migrations` → 讀已套用集合 → **fail-close 判定**（見下）
-→ 套用未執行的 migration（現況共六十六條：baseline 加六十五條增量，清單見「Migration 版本一覽」）。
+→ 套用未執行的 migration（現況共七十二條：baseline 加七十一條增量，清單見「Migration 版本一覽」）。
 
 守衛：
 - `backend/cmd/server/schema_source_guard_test.go` 的 `TestNoAutoMigrateInProductionCode`
@@ -1699,7 +1705,7 @@ Schema 等價比對不涵蓋種子資料，16 條終態另由資料層測試核�
 **設計說明**:
 - secret 存明文：通道整組 admin only 且需原文計算 HMAC 簽名無法雜湊；與資產憑證不同（憑證有 AES 加密），首版信任 DB 邊界（其後 改為 `url`/`secret` 信封加密落庫）
 - `language` 語義：Create 未給＝預設 `zh-TW`；Update **省略＝保留舊值**，顯式空字串或白名單外值一律拒（API 層 `VALIDATION_CHANNEL_LANGUAGE`＋DB CHECK 雙層，同 `type` 欄慣例）。只影響 Slack 通道的伺服端組字語言（`internal/notifycat` 渲染，Slack 兩型），webhook 本文不隨語系改變
-- `min_severity` 語義：Create 未給＝預設 `low`；Update **省略＝保留舊值**（列表的啟用開關只送 name、type、enabled），顯式空字串或白名單外值一律拒（`VALIDATION_CHANNEL_MIN_SEVERITY`＋DB CHECK）。只作用於指令告警，在分派到各通道時判斷：等級不低於門檻才分派，等級為空或不在三值內照送；系統安全告警、系統事件與測試發送不受影響，告警的入庫與 syslog 轉發與門檻無關。門檻實際改變時 service 另寫一筆稽核列，details 帶 `changes[]{field,old,new}`。沒有「全部不推送」的值——要完全不收請停用通道
+- `min_severity` 語義：Create 未給＝預設 `low`；Update **省略＝保留舊值**（列表的啟用開關只送 name、type、enabled），顯式空字串或白名單外值一律拒（`VALIDATION_CHANNEL_MIN_SEVERITY`＋DB CHECK）。指令告警在分派時、系統安全告警在產生交易內判斷：等級不低於門檻才分派，等級為空或不在三值內照送；告警分級調整、通道變更時本通道可讀的前後快照、系統事件與測試發送不受影響，告警的入庫與 syslog 轉發與門檻無關。門檻實際改變時併入通道變更稽核列，details 帶 `changes[]{field,old,new}`。沒有「全部不推送」的值——要完全不收請停用通道
 
 ---
 
@@ -2716,7 +2722,7 @@ CHECK 釘在同檔的 `baselineCheckConstraints`
 
 ## Migration 版本一覽
 
-**現行 migration 共六十六條**：baseline 一條，其後的增量六十五條
+**現行 migration 共七十二條**：baseline 一條，其後的增量七十一條
 （`backend/internal/database/migrations.go` 的 `migrations` 陣列，依序執行）：
 
 | 版本 | 內容 | Down |
@@ -2787,32 +2793,38 @@ CHECK 釘在同檔的 `baselineCheckConstraints`
 | `20261121_targeted_notification` | 定向通知：`notification_channels` 加 `direct_message_enabled boolean DEFAULT false NOT NULL` 與可空的 `dm_issue_notified_at`，CHECK `notification_channels_direct_message_type_check`（`NOT direct_message_enabled OR type = 'slack_app'`），部分唯一索引 `idx_notification_channels_direct_message`（`((1)) WHERE direct_message_enabled`，至多一個通道開啟）；`system_alert_outbox` 加 `audience character varying(16) DEFAULT 'channel' NOT NULL` 與可空的 `recipient_user_id`（不設外鍵），CHECK `system_alert_outbox_audience_check`（`channel`／`user`）與 `system_alert_outbox_recipient_ref`，重建 `end_reason` CHECK 加六個值，部分唯一索引 `idx_system_alert_outbox_message_recipient`（`(message_id, recipient_user_id) WHERE audience = 'user'`），到期部分索引改為 `(source_channel_id, dest_version, audience, next_attempt_at)`（第 11、69 節）。共 **13 條 DDL**，無資料步驟；既有通道為 false、既有紀錄 `audience = 'channel'` 且收件人為空 | `rollbackTargetedNotification`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
 | `20261201_webauthn` | passkey：建 `webauthn_credentials`（第 83 節，主鍵、`fk_webauthn_credentials_user`（ON DELETE CASCADE）、唯一索引 `idx_webauthn_credentials_credential_id`、一般索引 `idx_webauthn_credentials_user_id`）與 `webauthn_challenges`（第 84 節，主鍵、CHECK `webauthn_challenges_purpose_check`、`fk_webauthn_challenges_user`（ON DELETE CASCADE）、`fk_webauthn_challenges_target`（指向 `webauthn_credentials`，ON DELETE CASCADE）、唯一索引 `idx_webauthn_challenges_challenge_hash` 與 `idx_webauthn_challenges_flow`、一般索引 `idx_webauthn_challenges_expires_at`），共 **7 條 DDL**（2 建表＋5 索引）。純新增、不動 `users`、無資料步驟：沒有 passkey 的帳號，是否需要登入第二步的判定與升級前相同 | `rollbackWebAuthn`：**一律回拒絕錯誤**；回退只走還原升級前備份。舊版不認得 passkey，直接降版會讓只綁 passkey 的帳號失去第二因子，發行清單不宣告可直接降回前一版 |
 | `20261201_passkey_admin_alert_mark` | `users` 加 `passkey_admin_alerted_at timestamp with time zone`（可空；「只有 passkey 的管理者」系統告警的去重標記），共 **1 條 DDL**，無資料步驟，升級前的列為空：升級後第一次檢查對處於該狀態的帳號各發一則 | `rollbackPasskeyAdminAlertMark`：刪欄。有損（失去「已發過」的標記，之後的檢查會對仍處於該狀態的帳號再發一則），只供 parity 守衛與開發環境 |
+| `20261221_system_alert_skipped_channels` | `system_alert_details` 加可空的 `skipped_channels text`，無回填 | 刪欄，會失去歷史略過清單，僅供開發環境 |
+| `20261222_executor_host_jobs` | 專用帳號主機動作：建 `executor_host_provisions`（第 85 節）、`executor_host_jobs`（第 86 節）、`executor_host_job_items`（第 87 節），共 **9 條 DDL**（3 建表＋4 索引＋重建 `credential_job_authorizations_source_kind_check` 的刪除與新增各 1）；8 條新 CHECK、2 條外鍵（佈署紀錄 → `asset_accounts`、項目 → 工作，皆 `ON DELETE CASCADE`）、1 條部分唯一索引；不回填 | `rollbackExecutorHostJobs`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
+| `20261224_executor_host_source_mode` | 主機動作的來源限定改為三選一：`executor_host_jobs` 加 `source_mode`、`source_unknown_mode` 與各自的 CHECK，卸 `restrict_source`；`executor_host_job_items` 加 `source_restriction`；`executor_host_provisions` 加 `source_uncertain`，共 **7 條 DDL**。資料步驟：建立與重新佈署的既有工作依原布林值換成 `apply` 或 `none`，選 `apply` 的工作其項目補上工作的清單 | `rollbackExecutorHostSourceMode`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
+| `20261224_executor_host_item_account_origin` | `executor_host_job_items` 加 `source_account_origin` 與其 CHECK（`default`／`specified`），共 **3 條 DDL**（加欄、移除欄位預設值、加 CHECK）。既有列補為 `specified`，補完不留預設值，漏填會被拒 | `rollbackExecutorHostItemAccountOrigin`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
+| `20261224_executor_host_item_provision_origin` | `executor_host_job_items` 加 `provision_origin` 與其 CHECK（空、`created`／`adopted`），共 **2 條 DDL**；不回填，既有列為空字串。升級時還在排隊的移除會停下，重試時重新確認 | `rollbackExecutorHostItemProvisionOrigin`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
+| `20261224_executor_host_item_provision_ref` | `executor_host_job_items` 加 `provision_ref`，共 **1 條 DDL**；不回填，既有列為空字串，對排隊中移除的影響同上一條 | `rollbackExecutorHostItemProvisionRef`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
 
 執行序仍由 `migrations` 陣列的順序決定；日後新增增量 migration 時照舊。
 
-> **升級注意**：baseline 之後的六十五條增量於既有部署升級時自動套用（段 1，無 codec 依賴），
+> **升級注意**：baseline 之後的七十一條增量於既有部署升級時自動套用（段 1，無 codec 依賴），
 > 依 `migrations` 陣列的順序在同一次啟動內跑完。依各條 Up 對既有資料列做了什麼，分三類：
 >
-> - **讀寫存量資料列，耗時隨對應表的列數成長（13 條）**：`20261120_notification_delivery_layer`（以 `UPDATE … FROM command_alerts` 回填 `system_alert_outbox` 既有列的分級，另在該表加欄、加約束、建索引並建一張新表；系統安全告警的投遞隨告警記錄保存，耗時隨該表的列數成長）、
+> - **讀寫存量資料列，耗時隨對應表的列數成長（14 條）**：`20261120_notification_delivery_layer`（以 `UPDATE … FROM command_alerts` 回填 `system_alert_outbox` 既有列的分級，另在該表加欄、加約束、建索引並建一張新表；系統安全告警的投遞隨告警記錄保存，耗時隨該表的列數成長）、
 >   `20260826_source_ip_forensics`（冷啟動回填，以 `INSERT … SELECT` 彙整 `sessions` 與 `audit_logs` 的登入成功列）、
 >   `20260906_credential_library`（逐筆把存活的 `asset_accounts` 列轉為專用憑證，帳號數通常遠小於會話與稽核的存量）、
 >   `20260921_access_request_items`（以 `INSERT … SELECT` 為每張未軟刪的 `access_requests` 回填一項）、
 >   `20260921_access_request_item_decisions`（三段 `UPDATE`，連結 `access_request_items`、`access_requests`、
->   `asset_authorizations` 與 `access_request_approvals`）、`20260930_identity_group_mappings`（既有角色規則與映射事實建立字典及逐規則支持，既有群組成員標為手動）、`20261012_daily_review_signoff`（回填既有 `daily_review_logs` 列，並逐列讀取政策變更的 `audit_logs` 列重建每日審閱的啟用歷史）、`20261019_asset_host_key_address`（逐列回填 `asset_host_keys` 的撥號位址，讀 `assets`；另在該表建 `(host, port)` 索引）、`20261020_mapping_observation_times`（以 `INSERT … SELECT` 自 `users` 的群組快照與兩張映射支持表回填 `user_channel_observations`）、`20261022_credential_job_authorization`（對每個已啟用且有排程的計畫查詢 `audit_logs` 指認發起者，寫入授權列或標記暫停；耗時隨這類計畫的數量與 `audit_logs` 的存量成長）、`20261024_system_alert_delivery_key`（對 `system_alert_outbox` 的既有列各回填一個隨機投遞識別，再建唯一索引；升級時該表通常為空）、`20261027_credential_host_identity`（對 `credential_rotation_members` 的 legacy 成員做兩段條件式 `UPDATE`，相關子查詢讀 `change_secret_candidates`、`change_secret_records`、`credential_rotations`；耗時隨成員與改密紀錄的列數成長，另有 21 條 DDL 在三張既有表加欄、建一張新表）、`20261029_credential_ownership`（對 `owner_kind` 為 NULL 的 `credentials` 列做兩段條件式 `UPDATE` 回填歸屬，回填前後各算一次報告，其中一欄以相關子查詢讀 `asset_accounts`；耗時隨憑證與帳號的列數成長，另有 5 條 DDL 在 `credentials` 加兩欄與一個複合索引、建一張新表與其唯一索引）。
+>   `asset_authorizations` 與 `access_request_approvals`）、`20260930_identity_group_mappings`（既有角色規則與映射事實建立字典及逐規則支持，既有群組成員標為手動）、`20261012_daily_review_signoff`（回填既有 `daily_review_logs` 列，並逐列讀取政策變更的 `audit_logs` 列重建每日審閱的啟用歷史）、`20261019_asset_host_key_address`（逐列回填 `asset_host_keys` 的撥號位址，讀 `assets`；另在該表建 `(host, port)` 索引）、`20261020_mapping_observation_times`（以 `INSERT … SELECT` 自 `users` 的群組快照與兩張映射支持表回填 `user_channel_observations`）、`20261022_credential_job_authorization`（對每個已啟用且有排程的計畫查詢 `audit_logs` 指認發起者，寫入授權列或標記暫停；耗時隨這類計畫的數量與 `audit_logs` 的存量成長）、`20261024_system_alert_delivery_key`（對 `system_alert_outbox` 的既有列各回填一個隨機投遞識別，再建唯一索引；升級時該表通常為空）、`20261027_credential_host_identity`（對 `credential_rotation_members` 的 legacy 成員做兩段條件式 `UPDATE`，相關子查詢讀 `change_secret_candidates`、`change_secret_records`、`credential_rotations`；耗時隨成員與改密紀錄的列數成長，另有 21 條 DDL 在三張既有表加欄、建一張新表）、`20261029_credential_ownership`（對 `owner_kind` 為 NULL 的 `credentials` 列做兩段條件式 `UPDATE` 回填歸屬，回填前後各算一次報告，其中一欄以相關子查詢讀 `asset_accounts`；耗時隨憑證與帳號的列數成長，另有 5 條 DDL 在 `credentials` 加兩欄與一個複合索引、建一張新表與其唯一索引）、`20261224_executor_host_source_mode`（以兩段 `UPDATE` 轉換 `executor_host_jobs` 與 `executor_host_job_items` 的既有列；升級時這兩張表通常為空）。
 > - **只寫固定少量的列，不隨存量成長（5 條）**：`20260921_alert_rule_direction`（種入 2 條輸出規則）、
 >   `20260921_agent_subject_rules`（種入 2 條 agent 規則）、`20260923_agent_lateral_rule_pattern`（以唯一的規則名稱改寫至多 1 列）、`20261016_authz_permission_model`（標記至多 4 個內建角色列、補建缺列的內建角色、寫 `authz_state` 一列；遷移報告需計數 `user_roles`、`roles` 與 `users`，該段耗時隨這三表的列數成長，其餘為 DDL）、`20261017_role_definitions`（補建 2 個鎖定範本；前後摘要需讀 `roles`、`user_roles`、`user_group_roles`，該段耗時隨這三表的列數成長）。
-> - **只有 DDL，Up 不含讀寫資料列的 DML 語句（35 條）**。`20261025_host_key_mismatch`（新表＋唯一索引）、`20261026_security_policy_floor_raises`（新表）與 `20261028_user_release_guidance`（新表，含指向 `users` 的外鍵）與 `20261201_webauthn`（兩張新表，含指向 `users` 的外鍵）屬此類。其中 13 條在既有表上建索引或加 CHECK／外鍵：
+> - **只有 DDL，Up 不含讀寫資料列的 DML 語句（52 條）**。`20261025_host_key_mismatch`（新表＋唯一索引）、`20261026_security_policy_floor_raises`（新表）與 `20261028_user_release_guidance`（新表，含指向 `users` 的外鍵）與 `20261201_webauthn`（兩張新表，含指向 `users` 的外鍵）屬此類。其中 20 條在既有表上建索引或加 CHECK／外鍵：
 >   `20260825_evidence_offsite`（`sessions`）、`20260826_db_query_console`（`session_commands`）、
 >   `20260903_rotation_evidence_report`（`asset_accounts`、`audit_export_jobs`）、`20260905_account_batch_rotation`（`change_secret_records`）、
 >   `20260921_identity_agent_principal`（`users`、`sessions`）、`20260921_principal_integrity`（`audit_failure_events`）、
 >   `20260921_agent_audit_ledger`（`sessions`、`alert_rules`）、`20260921_agent_breaker_alert` 與 `20260924_sensitive_reveal_alert`
->   （`command_alerts`）、`20260929_notification_channel_min_severity`（`notification_channels`，另加一個帶常數預設的欄）、`20261018_system_security_alerts`（重建 `command_alerts` 兩條 CHECK，另建三張新表）、`20261018_checkpoint_v4_attestation`（`audit_checkpoints` 建一條部分索引，另加欄、卸欄，`audit_checkpoint_trims` 加三欄）、`20261121_targeted_notification`（`notification_channels`、`system_alert_outbox` 加 CHECK 與部分索引，另加帶常數預設或可空的欄）。依 PostgreSQL 的一般行為，這類語句需掃描該表的既有列，耗時可能隨其列數增加，但不改寫資料列。
->   另外 18 條只建新表、加帶常數預設或可空的欄、放寬欄位型別，或卸欄與卸索引：
+>   （`command_alerts`）、`20260929_notification_channel_min_severity`（`notification_channels`，另加一個帶常數預設的欄）、`20261018_system_security_alerts`（重建 `command_alerts` 兩條 CHECK，另建三張新表）、`20261018_checkpoint_v4_attestation`（`audit_checkpoints` 建一條部分索引，另加欄、卸欄，`audit_checkpoint_trims` 加三欄）、`20261101_scoped_template_builtin_keys`（重建 `roles` 的內建識別 CHECK）、`20261102_asset_account_purpose`（`asset_accounts` 建一條部分唯一索引，另加一個帶常數預設的欄）、`20261113_api_tokens`（`audit_logs` 建索引，另加兩個可空的欄；另建兩張新表，含指向 `users` 與 `roles` 的外鍵）、`20261115_user_group_name_live_unique`（`user_groups` 的名稱唯一索引重建為部分索引）、`20261121_targeted_notification`（`notification_channels`、`system_alert_outbox` 加 CHECK 與部分索引，另加帶常數預設或可空的欄）、`20261222_executor_host_jobs`（`credential_job_authorizations` 重建來源種類 CHECK，另建三張新表，其一含指向 `asset_accounts` 的外鍵）、`20261224_executor_host_item_account_origin`（`executor_host_job_items` 加欄與 CHECK）、`20261224_executor_host_item_provision_origin`（同表加欄與 CHECK）。依 PostgreSQL 的一般行為，這類語句需掃描該表的既有列，耗時可能隨其列數增加，但不改寫資料列。
+>   另外 28 條只建新表、加帶常數預設或可空的欄、放寬欄位型別，或卸欄與卸索引：
 >   `20260824_audit_export_jobs`、`20260903_security_policies_value_text`、`20260904_windows_local_account_rotation`、
 >   `20260906_credential_library_contract`、`20260908_role_state_checkpoint`、`20260908_group_role_mapping`、
 >   `20260909_policy_groups`、`20260913_kek_topology`、`20260921_agent_audit_actions`、`20260921_agent_visibility_exposures`、
 >   `20260922_agent_session_token_name`、`20260924_agent_tool_call_args_retained`、`20261017_permission_state_attestation`、
->   `20261017_permission_state_event_integrity`、`20261023_credential_recovery_alert`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at`、`20261201_passkey_admin_alert_mark`。依 PostgreSQL 的一般行為，
+>   `20261017_permission_state_event_integrity`、`20261023_credential_recovery_alert`、`20261031_change_secret_scope_columns`、`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method`、`20261103_executor_login_checks`、`20261105_keystroke_records`、`20261118_api_token_role_level`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at`、`20261201_passkey_admin_alert_mark`、`20261221_system_alert_skipped_channels`、`20261224_executor_host_item_provision_ref`。依 PostgreSQL 的一般行為，
 >   這些語句通常不需掃描或重寫既有列，耗時通常與存量無關。
 >
 > 升級程序見 `docs/ops/upgrade-sop.md`。
@@ -4140,10 +4152,12 @@ pending → uploading → uploaded → local_purged
 | `target_id` | varchar(128) NOT NULL DEFAULT `''` | 告警對象的識別 |
 | `params` | text NOT NULL DEFAULT `'{}'` | 參數（JSON）：只能使用該類型在目錄中宣告的鍵，不含秘密，網址只存遮罩後的值；不塞進告警列的 `command` 欄 |
 | `correlation_id` | varchar(64) NOT NULL DEFAULT `''` | 關聯識別：與產生端同交易稽核列 `details` 內的同名欄同值，供從告警回查操作日誌 |
+| `skipped_channels` | text NULL | 產生時因門檻未推送的啟用通道 JSON 陣列，每項含 `channel_id`、`name`、`min_severity`。NULL 表示舊版未記錄，`[]` 表示無略過。由 `20261221_system_alert_skipped_channels` 新增 |
 | `published_at` | timestamptz NULL，部分索引 `idx_system_alert_details_unpublished`（`published_at IS NULL`） | 離機轉發（syslog）完成時刻；NULL＝尚未轉發，投遞程序每輪先補轉發 |
 | `created_at` | timestamptz NOT NULL | 事件發生時間 |
 
-由 `20261018_system_security_alerts` 建立，升級後為空。告警列、明細與各目的地的投遞列在同一交易內寫入。
+由 `20261018_system_security_alerts` 建立，升級後為空。告警列、明細與各目的地的投遞列在同一交易內寫入。系統安全告警先以有效分級篩選啟用通道，再解開目的地，合併通道變更前後可讀的快照並去重。已由快照排入的本通道不列為略過。
+分級實際改變時，覆寫、稽核與一則 `system_alert_severity_changed` 告警同交易寫入，任一步失敗即回滾。此類型免篩，所有啟用中的通道均納入，停用的通道不納入。相同目的地仍去重，告警與投遞列保存當時的有效分級，`skipped_channels` 為空陣列。門檻或分級變動不回溯，重送不再判斷。
 
 ### 69. system_alert_outbox（通知的待投遞紀錄）
 
@@ -4185,7 +4199,7 @@ pending → uploading → uploaded → local_purged
 | `created_at` | timestamptz NOT NULL | 建立時間 |
 | `delivery_key` | varchar(32) NOT NULL DEFAULT `''`，唯一索引 `idx_system_alert_outbox_delivery_key` | 送給收端的投遞識別（payload 的 `delivery_id`）：建立當下隨機產生的 32 個十六進位字元，同一列重送不變；還原備份後新建的列必為新值，不會與還原前發出的識別重複。增量 `20261024_system_alert_delivery_key` |
 
-投遞語義為至少一次：每列最多嘗試 48 次，重啟後依本表狀態接續；到達上限、限流延後超過 72 小時、型別不在登錄中、快照解不開或內容無法渲染時標為 `abandoned`。啟用中但網址或密鑰密文解不開的通道，在產生系統安全告警時也會得到一列：建立時即為 `abandoned`、`attempts` 為 0、`end_reason` 為 `snapshot_unreadable`、`last_error` 記原因、`url_enc` 與 `secret_enc` 留空，讓明細看得到該目的地沒送，而產生告警的業務操作不受影響。系統安全告警的列隨告警記錄保存；不帶快照的列與其通知內容一起由保留清理刪除（第 82 節）。
+投遞語義為至少一次：每列最多嘗試 48 次，重啟後依本表狀態接續；到達上限、限流延後超過 72 小時、型別不在登錄中、快照解不開或內容無法渲染時標為 `abandoned`。啟用且符合門檻或免篩，但網址或密鑰密文解不開的通道，在產生系統安全告警時也會得到一列：建立時即為 `abandoned`、`attempts` 為 0、`end_reason` 為 `snapshot_unreadable`、`last_error` 記原因、`url_enc` 與 `secret_enc` 留空，讓明細看得到該目的地沒送，而產生告警的業務操作不受影響。系統安全告警的列隨告警記錄保存；不帶快照的列與其通知內容一起由保留清理刪除（第 82 節）。
 
 ### 70. system_alert_severity_overrides（系統安全告警分級覆寫）
 
@@ -4198,7 +4212,7 @@ pending → uploading → uploaded → local_purged
 | `updated_by` | bigint NOT NULL | 最後修改者 |
 | `updated_at` | timestamptz NOT NULL | 最後修改時間 |
 
-由 `20261018_system_security_alerts` 建立，升級後為空；沒有列的類型使用目錄登錄的預設分級。
+由 `20261018_system_security_alerts` 建立，升級後為空；沒有列的類型使用目錄登錄的預設分級。實際變更時同交易寫入稽核與分級調整告警，前後有效分級相同時不產生告警。
 
 ### 71. user_channel_observations（逐通道最近已知群組觀測）
 
@@ -4495,6 +4509,86 @@ passkey 登錄、驗證與確認的伺服器端挑戰值。存活 5 分鐘，只
 
 清除：服務每次啟動時清空整張表；每 10 分鐘的定期工作刪除已過期的列（與外部單一登入的流程狀態、交棒憑證同一個工作）；管理端停用多因素驗證時同一筆交易刪除該帳號全部列。
 
+### 85. executor_host_provisions（專用帳號的佈署紀錄）
+
+**表名**: `executor_host_provisions`；**檔案**: `backend/internal/model/executor_host_job.go`（`model.ExecutorHostProvision`）。**建表方式**: 增量 migration `20261222_executor_host_jobs`。
+
+平台在主機上建立或接管的專用帳號，每個專用帳號掛載至多一列。沒有列的專用帳號是由管理者自行在主機上準備的，行為與本表加入前相同。
+
+| 欄位 | 型別／約束 | 說明 |
+|---|---|---|
+| `asset_account_id` | bigint NOT NULL，主鍵 `executor_host_provisions_pkey` | 專用帳號掛載列；外鍵 `fk_executor_host_provisions_account` → `asset_accounts(id)`，`ON DELETE CASCADE` |
+| `origin` | varchar(16) NOT NULL，CHECK `executor_host_provisions_origin_check`（`created`／`adopted`） | 主機上的帳號由平台建立，或接管既有帳號；登錄時照操作者的選擇，主機回報後以主機的為準 |
+| `marker` | varchar(32) NOT NULL，CHECK `executor_host_provisions_marker_check`（32 個小寫十六進位字元） | 掛載建立時產生的隨機識別，平台建立帳號時寫進主機帳號的註解欄；不是秘密 |
+| `state` | varchar(16) NOT NULL，CHECK `executor_host_provisions_state_check`（`pending`／`deployed`） | 已登錄意圖、主機尚未確認完成，或主機已完成 |
+| `host_uid` | bigint NULL | 主機回報的 uid，保存前驗過形狀；`deployed` 時必有值，`pending` 時主機回報過也會有值 |
+| `host_home` | varchar(255) NULL | 主機回報的家目錄，保存前驗過形狀；有值的時機同 `host_uid` |
+| `source_restriction` | text NOT NULL DEFAULT '' | 最近一次確認寫進公鑰行的來源位址清單（逗號分隔）；空字串＝沒有限定。`state` 為 `deployed` 且 `source_uncertain` 為否時才可信 |
+| `source_uncertain` | boolean NOT NULL DEFAULT false | 上一次要寫的清單與 `source_restriction` 不同，而主機端沒有得到確定的結果：主機上是舊清單還是新清單不確定。增量 `20261224_executor_host_source_mode` |
+| `deployed_public_key` | text NOT NULL DEFAULT '' | 最近一次寫到主機上的公鑰（型別與本體，不含註解）；公鑰不是秘密，重新佈署與移除時據此辨認主機上平台寫的那一行 |
+| `source_account_id` | bigint NULL | 最近一次佈署所用的登入帳號（`asset_accounts.id`），不設外鍵 |
+| `deployed_at` | timestamptz NULL | 最近一次佈署完成時刻 |
+
+資產帳號的清除是軟刪除（只填 `deleted_at`），不會觸發外鍵的連帶刪除；清除路徑須自行刪除本列。
+
+### 86. executor_host_jobs（專用帳號主機動作的工作）
+
+**表名**: `executor_host_jobs`；**檔案**: `backend/internal/model/executor_host_job.go`（`model.ExecutorHostJob`）。**建表方式**: 增量 migration `20261222_executor_host_jobs`。
+
+一次送出的動作與選項；選項送出時決定，執行期間不變。
+
+| 欄位 | 型別／約束 | 說明 |
+|---|---|---|
+| `id` | bigserial PRIMARY KEY | 主鍵 |
+| `action` | varchar(16) NOT NULL，CHECK `executor_host_jobs_action_check`（`provision`／`redeploy`／`remove`／`verify`） | 建立、重新佈署、在主機上移除、只做測試登入與盤點 |
+| `key_source` | varchar(16) NOT NULL DEFAULT ''，CHECK `executor_host_jobs_key_source_check`（空、`generate`／`generate_shared`／`shared`） | 鑰匙取得方式：每台各自產生、產生一把供這批共用、選用既有共用鑰；其餘動作為空 |
+| `shared_credential_id` | bigint NULL | 共用鑰匙的憑證（選用者，或送出時新建者），不設外鍵 |
+| `account_name` | varchar(32) NOT NULL DEFAULT '' | 專用帳號名；選用既有共用鑰時為空，名稱取自憑證 |
+| `adopt` | boolean NOT NULL DEFAULT false | 是否明確選擇接管既有帳號 |
+| `source_mode` | varchar(16) NOT NULL DEFAULT ''，CHECK `executor_host_jobs_source_mode_check`（空、`keep`／`apply`／`none`） | 來源限定的選擇：維持各台目前的設定、套用安全政策現在的清單、不限定；不寫公鑰行的 `remove` 與 `verify` 為空。增量 `20261224_executor_host_source_mode`，取代 `restrict_source` |
+| `source_unknown_mode` | varchar(16) NOT NULL DEFAULT ''，CHECK `executor_host_jobs_source_unknown_mode_check`（空、`skip`／`apply`／`none`） | 選了 `keep` 而不知道某一台目前的設定時的處理：先不做、套用現在的清單、不限定；不適用時為空。增量同上 |
+| `source_restriction` | text NOT NULL DEFAULT '' | `source_mode` 或 `source_unknown_mode` 為 `apply` 時，送出當下安全政策 `executor_source_addresses` 的快照；每一台實際要寫的清單在項目上 |
+| `run_inventory` | boolean NOT NULL DEFAULT true | 完成後是否發起盤點 |
+| `confirmed_total` | bigint NULL | 選用共用鑰匙時送出確認的總台數 |
+| `item_count` | bigint NOT NULL，CHECK `executor_host_jobs_item_count_check`（1 到 500） | 項目數 |
+| `initiated_by` | bigint NOT NULL，索引 `idx_executor_host_jobs_initiated_by` | 發起者 |
+| `initiated_by_name` | varchar(100) NOT NULL DEFAULT '' | 發起者名稱快照 |
+| `authorization_id` | bigint NULL | 背景授權脈絡（`credential_job_authorizations`，來源種類 `executor_host`），不設外鍵 |
+| `status` | varchar(16) NOT NULL，CHECK `executor_host_jobs_status_check`（`running`／`completed`／`cancelled`） | 由項目彙總 |
+| `retry_of_job_id` | bigint NULL | 以重試開出時所沿用的原工作 |
+| `cancelled_by` | bigint NULL | 取消者 |
+| `cancelled_at` | timestamptz NULL | 取消時刻；取消時仍有執行中的項目者，待其結束才轉為 `cancelled` |
+| `created_at` | timestamptz | 送出時刻 |
+| `ended_at` | timestamptz NULL | 全部項目結束的時刻 |
+
+### 87. executor_host_job_items（專用帳號主機動作的逐台項目）
+
+**表名**: `executor_host_job_items`；**檔案**: `backend/internal/model/executor_host_job.go`（`model.ExecutorHostJobItem`）。**建表方式**: 增量 migration `20261222_executor_host_jobs`。
+
+| 欄位 | 型別／約束 | 說明 |
+|---|---|---|
+| `id` | bigserial PRIMARY KEY | 主鍵 |
+| `job_id` | bigint NOT NULL | 所屬工作；外鍵 `fk_executor_host_job_items_job` → `executor_host_jobs(id)`，`ON DELETE CASCADE`；與 `status` 組成索引 `idx_executor_host_job_items_job_status` |
+| `asset_id` | bigint NOT NULL | 資產；部分唯一索引 `uniq_executor_host_job_items_active`（`status IN ('queued','running')`）使同一資產同時至多一個未結束的項目 |
+| `source_account_id` | bigint NULL | 送出時決定的登入帳號；只做測試登入與盤點，或找不到登入帳號而略過時為空 |
+| `source_account_origin` | varchar(16) NOT NULL，**無預設值**，CHECK `executor_host_job_items_source_account_origin_check`（`default`／`specified`） | 登入帳號取自資產當下的預設，或由操作者指定。只做測試登入與盤點時不需要登入帳號，填 `specified`；沒有指定而資產沒有預設帳號時仍為 `default`，所以不能由空的 `source_account_id` 推斷來源。寫入時必須明確填入，漏填會被拒。增量 `20261224_executor_host_item_account_origin`，當時的既有列補為 `specified` |
+| `executor_account_id` | bigint NULL | 本項目登錄或操作的專用帳號掛載。送出時就略過的項目不記，即使這台已有專用帳號也為空。排入執行的項目，送出時已有專用帳號的在送出時記下，建立時新登錄的在登錄時記下；重試重新部署、測試登入與盤點，以及原項目送出時已有或已登錄過專用帳號的建立，沿用原項目的值；重試移除，以及還沒登錄過或已撤回登錄的建立，記現在的。執行前比對，不同就不連線 |
+| `provision_origin` | varchar(16) NOT NULL DEFAULT ''，CHECK `executor_host_job_items_provision_origin_check`（空、`created`／`adopted`） | 送出移除時確認過的帳號來源；其他動作，以及主機上已移除、只剩清除平台設定的項目為空。執行前與當下的紀錄比對，不同就不連線。增量 `20261224_executor_host_item_provision_origin` |
+| `provision_ref` | varchar(64) NOT NULL DEFAULT '' | 排入執行的項目所處理對象的 SHA-256 摘要，執行前一併比對；送出時就略過的項目為空。移除為部署紀錄的摘要，只剩清除平台設定的項目也有值（此時 `provision_origin` 為空）；其他動作為專用帳號的摘要（掛載與帳號名），送出時沒有專用帳號的先為空，登錄成功時寫入，撤回登錄時清空。重試重新部署、測試登入與盤點，以及原項目有摘要的建立，沿用原項目的摘要，不一定是這次重試送出時的現況。改密與金鑰輪替不影響它。增量 `20261224_executor_host_item_provision_ref` |
+| `source_restriction` | text NOT NULL DEFAULT '' | 這一台要寫進公鑰行的來源位址清單，送出時算好；空字串＝不限定。增量 `20261224_executor_host_source_mode` |
+| `status` | varchar(16) NOT NULL，CHECK `executor_host_job_items_status_check`（`queued`／`running`／`succeeded`／`failed`／`skipped`／`cancelled`／`interrupted`） | 項目狀態；與 `id` 組成索引 `idx_executor_host_job_items_status`，供工作者依序認領 |
+| `current_step` | varchar(16) NOT NULL DEFAULT '' | 目前或最後的步驟（`register`、`connect`、`host`、`record`、`login_check`、`inventory`、`clear`） |
+| `failed_step` | varchar(16) NOT NULL DEFAULT '' | 失敗時停在哪一步 |
+| `reason_code` | varchar(64) NOT NULL DEFAULT '' | 略過、失敗、取消或中斷的原因碼 |
+| `diagnostic` | text NOT NULL DEFAULT '' | 主機端腳本回報的錯誤訊息，合計最多 4,000 字元；超過時截斷，最後一列為 `[truncated]`，計入上限。內容是主機上工具的原文，可能出現公鑰與家目錄路徑。只給對該資產有專用帳號管理權限者，不進稽核，結束 30 天後清空 |
+| `step_results` | text NOT NULL DEFAULT '[]' | 各步驟結果（JSON 陣列：步驟、結果、原因碼、提示旗標、時刻、主機回報的帳號來源、登入時送出的是金鑰或密碼、是否曾有主機訊息、測試登入結果）；重試時據此判斷哪些步驟已完成 |
+| `inventory_scan_id` | bigint NULL | 發起的盤點（`host_account_scans.id`） |
+| `retry_of_item_id` | bigint NULL | 重試時所接續的原項目 |
+| `correlation_id` | varchar(64) NOT NULL DEFAULT '' | 配對主機動作的開始與結束稽核 |
+| `claimed_at` | timestamptz NULL | 工作者認領的時刻，每項期限自此起算 |
+| `started_at`、`ended_at` | timestamptz NULL | 嘗試開始與結束時刻 |
+| `created_at`、`updated_at` | timestamptz | 建立與更新時刻 |
+
 ---
 
 ## 已知 model 與 baseline 差異（維護注意）
@@ -4553,7 +4647,7 @@ passkey 登錄、驗證與確認的伺服器端挑戰值。存活 5 分鐘，只
 
 ### 憑證背景工作授權增量（2026-10-17）
 
-`credential_job_authorizations`（歸 asset）：背景工作（排程計畫、批次、輪替）的發起者授權脈絡，**不可變列**——修改計畫時新增一列、修訂號遞增，舊列保留。欄位：`schema_version`（讀到未知值即拒絕恢復）、`source_kind`（`plan`｜`batch`｜`rotation`，CHECK）、`source_id`、`revision`、`actor_id`／`actor_kind`／`actor_name`、`auth_source`（`request`｜`audit_backfill`｜`reauthorized`｜`manual_candidate`｜`manual_run`；`manual_run` 為手動執行計畫時以點擊者為發起者另存的一列，計畫本身的脈絡引用不變）、`authz_version`（建立當下的權限世代，觀察快照）、`capabilities`（確認的能力鍵，JSON；執行重驗時以它決定要驗哪些能力，空或損毀時退回預設）、`target_bound`（建立當下保存的資產 ID 快照，JSON；空陣列表示依來源設定動態展開。批次的這一欄是選定目標的資產，供範圍化檢視者的批次列表與詳情判定可見性；由批次發起的拆分輪替，這一欄是選定的資產，成員所在資產不在其中即停止派送）、`target_mount_bound`（範圍化發起者儲存憑證目標計畫時，該憑證當下全部掛載的上界：資產帳號列識別的升冪 JSON 陣列；全域發起者與升級前的列為空字串；增量 `20261031_change_secret_scope_columns`）、`restore_generation`（建立當下的持久還原世代，空字串＝建立於還原世代出現之前；執行前與目前世代比對，不符即停止背景派送，見備份與還原營運文件）、`confirmed_at`。**它不是一張票**：執行時一律以發起者當下的能力重驗；`authz_version` 只是觀察快照，`capabilities` 決定重驗的能力集合，`restore_generation` 是背景派送的隔離條件，都會影響行為，不可當成純稽核附註。
+`credential_job_authorizations`（歸 asset）：背景工作（排程計畫、批次、輪替）的發起者授權脈絡，**不可變列**——修改計畫時新增一列、修訂號遞增，舊列保留。欄位：`schema_version`（讀到未知值即拒絕恢復）、`source_kind`（`plan`｜`batch`｜`rotation`｜`executor_host`，CHECK；`executor_host` 為專用帳號主機動作的工作，由增量 `20261222_executor_host_jobs` 重建約束加入）、`source_id`、`revision`、`actor_id`／`actor_kind`／`actor_name`、`auth_source`（`request`｜`audit_backfill`｜`reauthorized`｜`manual_candidate`｜`manual_run`；`manual_run` 為手動執行計畫時以點擊者為發起者另存的一列，計畫本身的脈絡引用不變）、`authz_version`（建立當下的權限世代，觀察快照）、`capabilities`（確認的能力鍵，JSON；執行重驗時以它決定要驗哪些能力，空或損毀時退回預設）、`target_bound`（建立當下保存的資產 ID 快照，JSON；空陣列表示依來源設定動態展開。批次的這一欄是選定目標的資產，供範圍化檢視者的批次列表與詳情判定可見性；由批次發起的拆分輪替，這一欄是選定的資產，成員所在資產不在其中即停止派送）、`target_mount_bound`（範圍化發起者儲存憑證目標計畫時，該憑證當下全部掛載的上界：資產帳號列識別的升冪 JSON 陣列；全域發起者與升級前的列為空字串；增量 `20261031_change_secret_scope_columns`）、`restore_generation`（建立當下的持久還原世代，空字串＝建立於還原世代出現之前；執行前與目前世代比對，不符即停止背景派送，見備份與還原營運文件）、`confirmed_at`。**它不是一張票**：執行時一律以發起者當下的能力重驗；`authz_version` 只是觀察快照，`capabilities` 決定重驗的能力集合，`restore_generation` 是背景派送的隔離條件，都會影響行為，不可當成純稽核附註。
 
 引用欄：`change_secret_plans.authorization_id`、`change_secret_batches.authorization_id`、`credential_rotations.authorization_id`、`change_secret_candidates.authorization_id`；升級前的舊批次、輪替、候選保持 NULL，不補任何主體；具權者可手動補跑輪替成員或重試一般候選來承接（輪替承接新增一列 `auth_source=reauthorized` 的授權脈絡並掛到輪替上）。`credential_rotation_members.dispatch_claimed_at`／`dispatch_authz_version` 記錄最近一次遠端步驟放行的時刻與當時的權限世代。
 

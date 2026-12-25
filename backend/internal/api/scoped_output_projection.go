@@ -270,6 +270,13 @@ func (p *accountRowProjector) credentialRow(c *gin.Context, a *asset.AssetAccoun
 type executorBody struct {
 	*asset.AssetExecutorDTO
 	Credential any `json:"credential,omitempty"`
+	*executorHostStateBody
+}
+
+// executorHostStateBody 主機佈署摘要，只在讀取的回應出現。deployment 在沒有設定專用帳號時省略。
+type executorHostStateBody struct {
+	Deployment     *asset.ExecutorHostDeployment `json:"deployment,omitempty"`
+	LatestHostItem *asset.ExecutorHostLatestItem `json:"latest_host_item"`
 }
 
 // SetAccountRowProjector 以與帳號 handler 相同的憑證投影來源建立帳號列投影器（組裝時）。
@@ -285,8 +292,12 @@ func (h *AssetExecutorHandler) AccountRowProjectorWired() bool {
 }
 
 // projectExecutor 組出執行身分的對外回應：credential 一律由帳號列投影器產生，不經手寫分支。
-func (h *AssetExecutorHandler) projectExecutor(c *gin.Context, dto *asset.AssetExecutorDTO) (scopedOutput, error) {
+// state 為 nil 時沒有主機佈署摘要那兩欄。
+func (h *AssetExecutorHandler) projectExecutor(c *gin.Context, dto *asset.AssetExecutorDTO, state *asset.ExecutorHostAssetState) (scopedOutput, error) {
 	body := executorBody{AssetExecutorDTO: dto}
+	if state != nil {
+		body.executorHostStateBody = &executorHostStateBody{Deployment: state.Deployment, LatestHostItem: state.LatestItem}
+	}
 	if dto.Row != nil {
 		cred, err := h.accountRows.credentialRow(c, dto.Row)
 		if err != nil {

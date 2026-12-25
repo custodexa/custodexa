@@ -2082,6 +2082,10 @@ MSG_rs_ext_client_missing='備份的資料庫連線要用用戶端憑證：請�
 MSG_rs_ext_client_unreadable='讀不到 %s。'
 # 1 argument: path
 MSG_rs_ext_client_conflict='%s 已有內容不同的檔；請先移開它，或指定同一個檔。'
+# 3 arguments: client major, release, recovery command
+MSG_rs_ext_finish_load='找不到 PostgreSQL %s 用戶端映像，或無法確認映像是否正確。
+請載入 %s 的離線映像包，再執行一次以下指令。
+    %s'
 # 2 arguments: client major, release
 MSG_rs_ext_no_image='這台沒有 PostgreSQL %s 客戶端映像（隨 %s 發行），還原需要它；
 請先載入這個版本的離線映像包。'

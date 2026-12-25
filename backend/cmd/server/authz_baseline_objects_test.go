@@ -87,7 +87,7 @@ func (e *baselineEnv) seedRotations() {
 		e.t.Fatalf("change-secret candidate: %v", err)
 	}
 	e.setObject("changeSecretCandidate.1", cand.ID)
-	e.waitQuiet()
+	awaitSeedingWork(e.t)
 
 	pw := "Baseline-Pass-123"
 	rot := e.apiID("S01", http.MethodPost, "/api/v1/credentials", map[string]any{
@@ -95,23 +95,21 @@ func (e *baselineEnv) seedRotations() {
 	e.setObject("credential.rotating", rot)
 	e.mustAPI("S01", http.MethodPost, fmt.Sprintf("/api/v1/credentials/%d/bindings", rot), map[string]any{"asset_id": ssh})
 	e.mustAPI("S01", http.MethodPost, fmt.Sprintf("/api/v1/credentials/%d/rotations", rot), map[string]any{})
+	// The request returns before the rotation is carried out: wait for that work itself, then require
+	// that it reached an end state. A wait that ended too early fails here instead of seeding a
+	// half-finished rotation.
+	awaitSeedingWork(e.t)
 	var r model.CredentialRotation
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		var busy int64
-		found := e.db.Where("credential_id = ?", rot).Order("id DESC").First(&r).Error == nil
-		if found {
-			e.db.Model(&model.CredentialRotationMember{}).Where("rotation_id = ? AND state IN ?", r.ID, []string{"queued", "changing", "pending"}).Count(&busy)
-		}
-		if found && busy == 0 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
+	if err := e.db.Where("credential_id = ?", rot).Order("id DESC").First(&r).Error; err != nil {
+		e.t.Fatalf("baseline: credential rotation not created: %v", err)
 	}
-	if r.ID == 0 {
-		e.t.Fatalf("baseline: credential rotation not created")
+	var busy int64
+	if err := e.db.Model(&model.CredentialRotationMember{}).Where("rotation_id = ? AND state IN ?", r.ID, []string{"queued", "changing", "pending"}).Count(&busy).Error; err != nil {
+		e.t.Fatalf("baseline: rotation members: %v", err)
 	}
-	e.waitQuiet()
+	if busy != 0 {
+		e.t.Fatalf("baseline: %d rotation members still in progress after the background work ended", busy)
+	}
 	e.db.Model(&model.CredentialRotation{}).Where("id = ?", r.ID).Update("status", "running")
 	e.db.Model(&model.Credential{}).Where("id = ?", rot).Update("active_rotation_id", r.ID)
 	var m model.CredentialRotationMember
@@ -122,9 +120,6 @@ func (e *baselineEnv) seedRotations() {
 	e.setObject("credentialRotation.running", r.ID)
 	e.setObject("credentialRotationMember.failed", m.ID)
 }
-
-// waitQuiet lets post-response work started during seeding finish.
-func (e *baselineEnv) waitQuiet() { time.Sleep(500 * time.Millisecond) }
 
 // apiID seeds via API as subject and returns the created id.
 func (e *baselineEnv) apiID(subject, method, path string, body any, what string) uint {

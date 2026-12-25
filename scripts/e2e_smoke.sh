@@ -9,6 +9,9 @@
 #
 # 靶機/組態未就緒的場景一律 **skip 而非 fail**（k3s、dex 皆然）——正式版 compose
 # 不含這些靶機，把「沒裝」判成回歸只會訓練人忽略紅字。
+# 例外是場景 11（多帳號切換）：需要開發版 compose 的 ssh-multi-test 靶機，沒有運行就記為失敗，
+# 因為其他場景都不驗帳號切換，略過會讓整輪看起來通過。跑之前先啟動它（本機沒有映像時會自動建置）：
+#   docker compose up -d ssh-multi-test
 set -u
 
 BASE_URL="${BASE_URL:-http://localhost:8080}"
@@ -437,8 +440,12 @@ docker compose exec -T ssh-test sh -c 'rm -f /config/np-e2e-upload.txt' 2>/dev/n
 rm -f "$UP_FILE"
 
 # --- 11. 多帳號帳號切換（asset-accounts：connect token 綁帳號、會話身分切換）---
-# 靶機 ssh-multi-test（rootful sshd）常設於 dev compose；root 與 testuser 皆可密碼登入。
+# 靶機 ssh-multi-test（rootful sshd）定義於 dev compose；root 與 testuser 皆可密碼登入。
+# 靶機沒有運行時明確失敗，不略過（理由與啟動方式見檔頭）。
 echo "[11] 多帳號帳號切換"
+if ! docker compose ps ssh-multi-test 2>/dev/null | grep -q "Up"; then
+  bad "多帳號切換未驗證：ssh-multi-test 靶機未運行；先執行 docker compose up -d ssh-multi-test 再重跑"
+else
 MA_ASSET_ID=$(curl -s -X POST "$BASE_URL/api/v1/assets" -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name":"e2e-multiacct-'"$$"'","protocol":"ssh","host":"ssh-multi-test","port":22,"username":"testuser","password":"testpass123"}' \
@@ -464,6 +471,7 @@ else
       || { bad "指定帳號建線失敗"; echo "$MA_OUT" | tail -3; }
   fi
   curl -s -X DELETE "$BASE_URL/api/v1/assets/$MA_ASSET_ID" -H "Authorization: Bearer $TOKEN" > /dev/null
+fi
 fi
 
 # --- 12. OIDC SSO 全鏈路（dex 靶機三情境）---
@@ -846,7 +854,7 @@ oidc_rebind_scenarios() {
     bad "Da 重建帳號未恢復 admin"
   fi
   # 首登那筆建立事件不帶 replaces_user_id，故加比對條件取重建那一筆
-  row=$(oidc_wait_audit "$aud0" oidc_user_provisioned "%\"replaces_user_id\":%$old_id%")
+  row=$(oidc_wait_audit "$aud0" oidc_user_provisioned "%\"replaces_user_id\":$old_id,%")
   if [ "$(json_get "$row" replaces_user_id)" = "$old_id" ]; then
     ok "Da 帳號建立審計帶 replaces_user_id=${old_id}"
     echo "    審計節錄: $row"
@@ -901,7 +909,8 @@ oidc_rebind_scenarios() {
   else
     bad "Db 15 秒內未見 oidc_identity_orphan_revoked 審計列"
   fi
-  if row=$(oidc_wait_audit "$aud0" oidc_user_provisioned) \
+  # 稽核分批寫入，先前的建立事件可能較晚才寫進來，所以同樣比對編號
+  if row=$(oidc_wait_audit "$aud0" oidc_user_provisioned "%\"replaces_user_id\":$base_id,%") \
      && [ "$(json_get "$row" replaces_user_id)" = "$base_id" ]; then
     ok "Db 帳號建立審計帶 replaces_user_id=${base_id}"
     echo "    審計節錄: $row"
@@ -1241,14 +1250,17 @@ ldap_purge_shadow() {
   psql_q "DELETE FROM users WHERE username='$LDAP_LOGIN_USER' AND provisioning_origin='ldap'" > /dev/null
 }
 
-# 映射規則的建立與清除。**以 SQL 直寫**：規則的管理端點屬管理面批次，
-# 本場景要驗的是登入路徑，不等它。管理端點就緒後這兩支應改走 API。
+# 映射規則的建立走管理 API，外部群組列與規則列由服務層一併寫入；清除只刪本場景的規則。
 ldap_seed_mapping_rule() {
-  psql_q "INSERT INTO group_role_mappings
-            (created_at, updated_at, ldap_directory_id, match_value, role_id, enabled, created_by)
-          SELECT now(), now(), $1, '$LDAP_MAPPED_GROUP_E2E', r.id, true,
-                 (SELECT id FROM users WHERE username='admin' AND deleted_at IS NULL LIMIT 1)
-          FROM roles r WHERE r.name='$LDAP_MAPPED_ROLE_E2E'" > /dev/null
+  local code
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    "$BASE_URL/api/v1/identity-sources/ldap/$1/role-mappings" \
+    -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -d "{\"match_value\":\"$LDAP_MAPPED_GROUP_E2E\",\"role\":\"$LDAP_MAPPED_ROLE_E2E\",\"enabled\":true,\"risk_acknowledged\":true}")
+  if [ "$code" != "201" ]; then
+    bad "建立映射規則（${LDAP_MAPPED_GROUP_E2E} → ${LDAP_MAPPED_ROLE_E2E}）回 HTTP ${code}"
+    return 1
+  fi
 }
 
 ldap_purge_mapping_rules() {
@@ -1598,11 +1610,12 @@ workbench_scenario() {
     [ "$code" = "200" ] && ok "主體目錄 type=$kind 回 200" \
       || { bad "主體目錄 type=$kind 回 ${code}（資產型曾因 SELECT 不存在的欄位而 500）"; return; }
   done
+  # kind 與 owner_user_id 是規格明定公開的欄位，用來辨識 agent；owner_user_id 只有 agent 帳號有值時才會帶
   body=$(curl -s "$BASE_URL/api/v1/audit/subjects?type=user&limit=5" -H "Authorization: Bearer $TOKEN")
   echo "$body" | python3 -c "
 import json,sys
 rows=json.load(sys.stdin)['data']
-allowed={'id','name','display_name','active','deleted'}
+allowed={'id','name','display_name','active','deleted','kind','owner_user_id'}
 extra=set().union(*[set(r) for r in rows]) - allowed if rows else set()
 sys.exit(1 if extra else 0)" \
     && ok "主體目錄只回最小欄位（不外洩 email／角色／外部身分）" \

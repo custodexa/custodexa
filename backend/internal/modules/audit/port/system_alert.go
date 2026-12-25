@@ -32,7 +32,9 @@ const (
 	SystemAlertHostKeyMismatch              SystemAlertType = "host_key_mismatch"
 	SystemAlertHostKeyRecordChanged         SystemAlertType = "host_key_record_changed"
 	SystemAlertNotificationChannelChanged   SystemAlertType = "notification_channel_changed"
+	SystemAlertSeverityChanged              SystemAlertType = "system_alert_severity_changed"
 	SystemAlertConcurrentInstanceDetected   SystemAlertType = "concurrent_instance_detected"
+	SystemAlertSharedDriveLowSpace          SystemAlertType = "shared_drive_low_space"
 	SystemAlertUnmanagedPrivilegedAccount   SystemAlertType = "unmanaged_privileged_account"
 	SystemAlertPrivilegedAPITokenCreated    SystemAlertType = "privileged_api_token_created"
 	SystemAlertAPITokenCredentialAttached   SystemAlertType = "api_token_credential_attached"
@@ -93,11 +95,13 @@ type SystemAlertReceipt struct {
 	AlertID uint
 	// Severity 產生當下的有效分級（覆寫或預設）；之後調整分級不改既有告警。
 	Severity string
-	// Destinations 排入投遞佇列的目的地數；沒有啟用通道時為 0（告警列仍存在）。
+	// Destinations 排入投遞佇列的目的地數；相同目的地只計一次。
 	Destinations int
-	// Unreadable 啟用中但設定解不開（網址或密鑰密文無法解密）的通道數：不投遞、不擋業務操作，
+	// Unreadable 通過門檻但設定解不開（網址或密鑰密文無法解密）的通道數：不投遞、不擋業務操作，
 	// 各留一筆立即放棄的投遞紀錄讓明細看得到。
 	Unreadable int
+	// SkippedChannels 依推送門檻略過的通道數，按通道計算。
+	SkippedChannels int
 }
 
 // SystemAlertSink 交易內系統告警落地面。**同行程 internal port，不可跨行程。**

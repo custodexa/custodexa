@@ -33,7 +33,26 @@ const (
 	AccountOpExecutorReplace         = "executor_replace"
 	AccountOpExecutorClear           = "executor_clear"
 	AccountOpExecutorPublicKeyExport = "executor_public_key_export"
+	// 專用帳號主機動作（建立、重新佈署、在主機上移除）的開始與結束，以關聯識別配對
+	AccountOpExecutorHostStart = "executor_host_start"
+	AccountOpExecutorHostDone  = "executor_host_done"
 )
+
+// ExecutorHostActionAudit 專用帳號主機動作的稽核內容，開始與結束共用同一個形狀。
+// 只記識別、選項與固定的代碼：不含秘密、公鑰內容、來源位址內容、主機輸出與診斷文字。
+type ExecutorHostActionAudit struct {
+	Action string `json:"action"`
+	// LoginAccountID／LoginUsername 用來連到主機的登入帳號
+	LoginAccountID uint   `json:"login_account_id,omitempty"`
+	LoginUsername  string `json:"login_username,omitempty"`
+	Adopt          bool   `json:"adopt"`
+	// SourceRestricted／SourceCount 這一台寫入的公鑰行有沒有限定來源、限定幾項；移除不寫公鑰行，不帶
+	SourceRestricted *bool `json:"source_restricted,omitempty"`
+	SourceCount      int   `json:"source_count,omitempty"`
+	// Step／ReasonCode 停在哪一步與原因碼，只在沒有成功的結束稽核上有值
+	Step       string `json:"step,omitempty"`
+	ReasonCode string `json:"reason_code,omitempty"`
+}
 
 // AssetAccountAudit 一次帳號操作的可稽核事實
 type AssetAccountAudit struct {
@@ -63,6 +82,13 @@ type AssetAccountAudit struct {
 	HostCount            int
 	PreviousAccountID    uint
 	PreviousCredentialID uint
+	// HostJobID／HostAction 主機動作的所屬工作與內容；由工作登錄或清除專用帳號時只帶前者
+	HostJobID  uint
+	HostAction *ExecutorHostActionAudit
+	// AssetName 主機動作當下的資產名稱，只有主機動作的開始與結束帶
+	AssetName string
+	// Status 稽核狀態，空值即成功
+	Status AuditStatus
 }
 
 // AssetAccountAuditDetails 審計 Details 的 JSON 形狀（與 AssetChangeDetails 平行，
@@ -83,6 +109,10 @@ type AssetAccountAuditDetails struct {
 	HostCount            int    `json:"host_count,omitempty"`
 	PreviousAccountID    uint   `json:"previous_account_id,omitempty"`
 	PreviousCredentialID uint   `json:"previous_credential_id,omitempty"`
+	// 主機動作的所屬工作與內容（見 AssetAccountAudit 的同名欄位）
+	HostJobID  uint                     `json:"executor_host_job_id,omitempty"`
+	HostAction *ExecutorHostActionAudit `json:"host_action,omitempty"`
+	AssetName  string                   `json:"asset_name,omitempty"`
 }
 
 // `RecordAssetAccountChange` 與其私有的 `auditActionForAccountOp`

@@ -53,6 +53,8 @@ type rotationTarget struct {
 	// verifyHostKeyCB 非 nil 時，派送後的立即 Verify 撥號前呼叫它取得只認綁定金鑰的回呼（不還原、不 TOFU）；
 	// 回錯誤＝撥號前查庫不放行，不得撥號。nil 時沿用 hostKeyCB。
 	verifyHostKeyCB func() (ssh.HostKeyCallback, error)
+	// onKeysSettled 非 nil 時，金鑰流程成功結束前以公鑰檔最後的內容呼叫一次（舊公鑰沒刪成時，內容仍含舊的那一行）
+	onKeysSettled func(content string)
 	// directCommand 自改時改用不經殼層的提權指令（堡壘機專用帳號自己的密碼型整組輪替）：
 	// 目標機只開放改密程式一條 sudo 規則時仍輪替得了自己。登入帳號的自改指令不變
 	directCommand bool

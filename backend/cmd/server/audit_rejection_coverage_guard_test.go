@@ -179,6 +179,14 @@ var coverageExemptRoutes = map[[2]string]coverageExemptReason{
 	// `auditRedeemDenied` 寫入點（缺票／偽票／過期票／閘序拒絕四路皆寫列），
 	// 路由刻意不掛認證中介層。豁免的是本守衛的機打判定，不是留痕義務
 	{"GET", "/api/v1/db-console"}: exemptHandlerSelfAuth,
+	// 圖形連線的下載兌換：瀏覽器以表單送出、帶不了登入憑證，由 handler 以一次性票證與
+	// cookie 認證，路由刻意不掛認證中介層。留痕由 handler 自寫，每一種被拒各一筆 `status=denied`：
+	// 票證缺少、無效、過期、綁定或 cookie 不符，以及下載已結束或服務停止中；
+	// 兌換時與放行前的政策、帳號與來源網段。兌換成功之後才由使用者取消或隨連線結束的不是被拒，
+	// 還沒有開始紀錄時沒有內容離開，不留列。行為由 `internal/sessionfiles/ticket_test.go`、
+	// `deliver_test.go` 與 `internal/api/session_files_handler_test.go` 承擔。
+	// 豁免的是本守衛的機打判定，不是留痕義務
+	{"POST", "/api/v1/sessions/:id/downloads/:transfer"}: exemptHandlerSelfAuth,
 
 	{"GET", "/api/v1/seal/status"}:  exemptSealEpoch,
 	{"POST", "/api/v1/seal/unseal"}: exemptSealEpoch,

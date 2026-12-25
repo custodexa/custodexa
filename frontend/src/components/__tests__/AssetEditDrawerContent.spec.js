@@ -236,6 +236,8 @@ async function mountContent(props = {}) {
         ElTableColumn: tableColumnStub,
         'el-dialog': dialogStub,
         'el-tree-select': treeSelectStub,
+        // 建立入口自己也會讀帳號清單；換成替身，讀取次數才只反映帳號表
+        HostSingleEntry: true,
       },
     },
     props: { form: formFixture(), ...props },

@@ -121,6 +121,10 @@ func AuditLogMiddleware(auditService *audit.AuditLogService, opts ...auditLogOpt
 			return
 		}
 
+		if c.GetBool(skipRequestAuditKey) {
+			return
+		}
+
 		log.Printf("[Audit] 記錄操作：%s %s (使用者: %s)",
 			c.Request.Method, c.Request.URL.Path, username)
 
@@ -300,6 +304,14 @@ func AuditLogMiddleware(auditService *audit.AuditLogService, opts ...auditLogOpt
 	}
 }
 
+// skipRequestAuditKey 這個請求不寫通用稽核列的標記。
+const skipRequestAuditKey = "audit_request_skip"
+
+// SkipRequestAudit 標記這個請求不寫通用稽核列。只給兩種端點用：自己寫了更完整的紀錄，
+// 或是規格明定不留紀錄的狀態查詢。SHALL 在身分與對象都判定通過之後才呼叫，
+// 沒有通過的請求仍由通用列留痕。
+func SkipRequestAudit(c *gin.Context) { c.Set(skipRequestAuditKey, true) }
+
 // parseRoute 從路由解析 action, resource, resource_id
 func parseRoute(c *gin.Context) (model.AuditAction, model.AuditResource, *uint) {
 	method := c.Request.Method
@@ -373,8 +385,9 @@ func parseRoute(c *gin.Context) (model.AuditAction, model.AuditResource, *uint) 
 		// 安全政策的套用預覽與草稿回饋同屬唯讀試算（寫入走 PUT 批次更新），
 		// 記成 create 會讓例行的表單試算與真正的政策變更同形，並灌大每日簽核的高危操作數
 		action = model.ActionRead
-	} else if path == "/api/v1/role-assignment-previews" || path == "/api/v1/assets/import/preview" || path == "/api/v1/oidc-providers/discovery-preview" {
-		// 角色指派試算、資產匯入預檢、身分提供者探索預覽都是唯讀試算（不寫任何狀態），
+	} else if path == "/api/v1/role-assignment-previews" || path == "/api/v1/assets/import/preview" || path == "/api/v1/oidc-providers/discovery-preview" ||
+		path == "/api/v1/executor-host-jobs/precheck" {
+		// 角色指派試算、資產匯入預檢、身分提供者探索預覽、主機動作的預檢都是唯讀試算（不寫任何狀態），
 		// 依動詞推導會被記成建立，與真正的新增同形並灌大每日簽核的高危操作數；
 		// 仍留讀取列，所有存取皆留痕的原則不變
 		action = model.ActionRead
@@ -444,6 +457,9 @@ func extractResource(path string) model.AuditResource {
 		switch part {
 		case "assets", "account-inventory":
 			return model.ResourceAsset
+		// 專用帳號主機動作的工作（`/executor-host-jobs*`）：`:id` 是工作識別
+		case "executor-host-jobs":
+			return model.ResourceExecutorHostJob
 		case "sessions":
 			return model.ResourceSession
 		// /my/connections* 自助端點操作的是 session（列表/自助終止），

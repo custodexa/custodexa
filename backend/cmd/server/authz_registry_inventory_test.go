@@ -186,12 +186,16 @@ func TestAuthzRegistryCoversRouteInventory(t *testing.T) {
 				assert.Empty(t, e.Perm, e.Key())
 			}
 			if e.Base == authz.BaseManual {
-				manual[e.Path] = true
+				manual[e.Key()] = true
 			}
 		}
 		assert.Equal(t, map[string]bool{
-			"/api/v1/connect": true, "/api/v1/db-console": true, "/api/v1/ssh": true,
-			"/api/v1/sessions/:id/monitor": true, "/api/v1/sessions/share/:code/ws": true,
+			"GET /api/v1/connect": true, "GET /api/v1/db-console": true, "GET /api/v1/ssh": true,
+			"GET /api/v1/sessions/:id/monitor": true, "GET /api/v1/sessions/share/:code/ws": true,
+			// 下載兌換：以一次性票證認證。票證只發給已登入的連線建立者，綁定該使用者、該連線、
+			// 該次傳輸、檢查過的檔案（路徑、編號、大小、修改時間）與簽發時的瀏覽器 cookie；
+			// 60 秒內有效，兌換一次即失效，取消或連線結束時一併失效。同路徑的 DELETE 仍須登入
+			"POST /api/v1/sessions/:id/downloads/:transfer": true,
 		}, manual, "手動認證入口只登錄標記")
 	})
 

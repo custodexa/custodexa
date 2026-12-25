@@ -34,6 +34,7 @@ import (
 type message struct {
 	Type string `json:"type"`
 	Data string `json:"data,omitempty"`
+	Code string `json:"code,omitempty"`
 }
 
 func main() {
@@ -189,7 +190,7 @@ func issueConnectToken(wsBase, jwt, assetID string, accountID int) string {
 // 注意 gorilla/websocket 的 read deadline 逾時即永久失效，不能用短 deadline
 // 輪詢——一次性設 maxWait 為限，阻塞讀直到通知或連線關閉。
 func waitIdleDisconnect(ws *websocket.Conn, maxWait time.Duration) {
-	const notice = "閒置逾時"
+	const noticeCode = "RULE_SESSION_IDLE_TIMEOUT"
 
 	done := make(chan struct{})
 	defer close(done)
@@ -213,22 +214,19 @@ func waitIdleDisconnect(ws *websocket.Conn, maxWait time.Duration) {
 	for {
 		_, raw, err := ws.ReadMessage()
 		if err != nil {
-			if strings.Contains(sb.String(), notice) {
-				fmt.Println("PASS idle-timeout（已收斷線通知且連線關閉）")
-				return
-			}
 			log.Fatalf("FAIL idle: 連線結束但未見斷線通知 (err=%v): %q", err, sb.String())
 		}
 		var msg message
 		if json.Unmarshal(raw, &msg) != nil {
 			continue
 		}
+		// 斷線通知是帶代碼的 error 幀，文案由前端依代碼顯示
+		if msg.Type == "error" && msg.Code == noticeCode {
+			fmt.Println("PASS idle-timeout（已收斷線通知）")
+			return
+		}
 		if msg.Type == "data" {
 			sb.WriteString(msg.Data)
-			if strings.Contains(sb.String(), notice) {
-				fmt.Println("PASS idle-timeout（已收斷線通知）")
-				return
-			}
 		}
 	}
 }

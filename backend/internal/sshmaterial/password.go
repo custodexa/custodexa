@@ -44,13 +44,17 @@ func (p *Password) Callback() (string, error) {
 }
 
 // Dial applies cancellation to both the TCP connection and the SSH handshake.
-func Dial(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
+// Each wrap replaces the raw connection before the handshake starts.
+func Dial(ctx context.Context, addr string, cfg *ssh.ClientConfig, wrap ...func(net.Conn) net.Conn) (*ssh.Client, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	socket, err := (&net.Dialer{Timeout: cfg.Timeout}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
+	}
+	for _, w := range wrap {
+		socket = w(socket)
 	}
 	stop := context.AfterFunc(ctx, func() { _ = socket.Close() })
 	defer stop()

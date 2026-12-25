@@ -106,7 +106,7 @@ func outboxRows(t *testing.T, db *gorm.DB) []model.NotificationDelivery {
 func TestSystemAlertOutboxDelivery(t *testing.T) {
 	grant := map[string]string{"path": "direct_assign", "recipient": "bob", "role_name": "asset_admin"}
 
-	t.Run("門檻為 high 的啟用通道收到中分級的系統告警", func(t *testing.T) {
+	t.Run("門檻為 high 的啟用通道略過低與中分級的系統告警", func(t *testing.T) {
 		stub := newStubReceiver(t, 0)
 		db, sink := outboxTestSetup(t, model.NotificationChannel{Name: "strict", Type: "webhook", URL: stub.srv.URL,
 			Enabled: true, Language: "zh-TW", MinSeverity: "high"})
@@ -114,13 +114,8 @@ func TestSystemAlertOutboxDelivery(t *testing.T) {
 		raiseEvent(t, db, sink, port.SystemAlertSelfPrivilegeDecreased, map[string]string{
 			"path": "direct_assign", "roles_before": "a", "roles_after": "b"}) // 預設 low
 		w := fastWorker(db)
-		if n := w.RunOnce(); n != 2 || stub.count() != 2 {
-			t.Fatalf("低與中分級都應送出: 送達 %d 收到 %d", n, stub.count())
-		}
-		for _, r := range outboxRows(t, db) {
-			if r.State != model.NotificationDeliveryDelivered || r.DeliveredAt == nil {
-				t.Fatalf("狀態不符: %+v", r)
-			}
+		if n := w.RunOnce(); n != 0 || stub.count() != 0 || len(outboxRows(t, db)) != 0 {
+			t.Fatalf("低與中分級都不應排入或送出: 送達 %d 收到 %d", n, stub.count())
 		}
 	})
 

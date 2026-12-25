@@ -68,6 +68,8 @@ func RouteScopeDeclarations() []RouteScopeDecl {
 	const assetTarget = "資產（登錄閘以路徑資產判定）"
 	const accountWrites = "資產帳號寫入服務（交易內判定，隨所屬資產）"
 	const executorService = "堡壘機專用帳號服務（隨所屬資產判定；讀取不在交易內，寫入在交易內）"
+	const hostJobReads = "主機動作的工作服務（可見的工作與範圍內的項目；預檢只回範圍外的台數）"
+	const hostJobWrites = "主機動作的工作服務（取得拓撲鎖後，在交易內判定全部目標與發起資格）"
 	const assetList = "資產列表（管理可視與連線可視的聯集投影）"
 	const tagDictionary = "標籤字典（以資產列表同一可視聯集彙整）"
 	const assetRead = "逐資產讀取守門（連線可視或管理可視）"
@@ -135,6 +137,13 @@ func RouteScopeDeclarations() []RouteScopeDecl {
 		{Method: "GET", Path: "/api/v1/assets/:id/executor/public-key", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceRead, Owner: executorService},
 		{Method: "GET", Path: "/api/v1/assets/:id/executor/login-check", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclTarget, Target: ScopeTargetAsset, Owner: assetTarget},
 		{Method: "POST", Path: "/api/v1/assets/:id/executor/login-check", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclTarget, Target: ScopeTargetAsset, Owner: assetTarget},
+		{Method: "GET", Path: "/api/v1/executor-host-jobs", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclListProjection, Owner: hostJobReads},
+		{Method: "POST", Path: "/api/v1/executor-host-jobs", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceTx, Owner: hostJobWrites},
+		{Method: "GET", Path: "/api/v1/executor-host-jobs/:id", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceRead, Owner: hostJobReads},
+		{Method: "POST", Path: "/api/v1/executor-host-jobs/:id/cancel", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceTx, Owner: hostJobWrites},
+		{Method: "GET", Path: "/api/v1/executor-host-jobs/:id/items", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceRead, Owner: hostJobReads},
+		{Method: "POST", Path: "/api/v1/executor-host-jobs/:id/retry", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceTx, Owner: hostJobWrites},
+		{Method: "POST", Path: "/api/v1/executor-host-jobs/precheck", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceRead, Owner: hostJobReads},
 		{Method: "POST", Path: "/api/v1/assets/:id/test-connection", Source: ReqSourcePerm, Perm: PermAssetTest, Kind: ScopeDeclTarget, Target: ScopeTargetAsset, Owner: assetTarget},
 		{Method: "GET", Path: "/api/v1/assets/:id/account-inventory", Source: ReqSourcePerm, Perm: PermAssetView, Kind: ScopeDeclRouteGuard, Owner: assetRead},
 		{Method: "POST", Path: "/api/v1/assets/:id/account-inventory/scans", Source: ReqSourcePerm, Perm: PermAccountDiscover, Kind: ScopeDeclTarget, Target: ScopeTargetAsset, Owner: assetTarget},

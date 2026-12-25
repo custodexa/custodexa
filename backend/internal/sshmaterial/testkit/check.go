@@ -18,6 +18,11 @@ import (
 
 type Dial func(context.Context, string, int, string, *material.Secret, *sshmaterial.Password, ssh.HostKeyCallback) (*ssh.Client, func(), error)
 
+// defaultTarget is the dev SSH server with per-source penalties switched off. Two of the four modes
+// are rejected on purpose; a server that keeps penalties refuses later connections from this address
+// and the affected mode fails. A target given in UNSEAL_SSH_TARGET needs the same setting.
+const defaultTarget = "ssh-auth-test:2222"
+
 func Run(t *testing.T, integration bool, dial Dial, checks ...func(*ssh.Client) error) {
 	t.Helper()
 	target := os.Getenv("UNSEAL_SSH_TARGET")
@@ -25,7 +30,7 @@ func Run(t *testing.T, integration bool, dial Dial, checks ...func(*ssh.Client) 
 		target = testgate.Value(t, "UNSEAL_SSH_TARGET")
 	}
 	if target == "" {
-		target = "ssh-test:2222"
+		target = defaultTarget
 	}
 	host, portText, err := net.SplitHostPort(target)
 	if err != nil {
@@ -49,10 +54,6 @@ func Run(t *testing.T, integration bool, dial Dial, checks ...func(*ssh.Client) 
 	}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
-			// Let the dev SSH source-address penalty expire between rejected attempts.
-			if mode == "wrong_password" || mode == "no_callback" {
-				defer time.Sleep(20 * time.Second)
-			}
 			raw := []byte(secret)
 			if mode == "wrong_password" {
 				raw = []byte("deliberately-invalid-authentication")
@@ -80,7 +81,8 @@ func Run(t *testing.T, integration bool, dial Dial, checks ...func(*ssh.Client) 
 				expected = 0
 			}
 			if password.Calls() != expected {
-				t.Fatalf("callback count=%d want=%d handshake_error=%v", password.Calls(), expected, err)
+				t.Fatalf("callback count=%d want=%d handshake_error=%v (target %s must be running with PerSourcePenalties off: docker compose up -d --wait ssh-auth-test)",
+					password.Calls(), expected, err, target)
 			}
 			if mode == "success" {
 				if err != nil {

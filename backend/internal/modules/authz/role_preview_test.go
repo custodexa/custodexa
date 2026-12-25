@@ -30,7 +30,7 @@ func TestEntryPagePathsCoverRouteEntryRules(t *testing.T) {
 
 	t.Run("入口鏡像每條路徑恰好歸一類", func(t *testing.T) {
 		rules := RouteEntryRules()
-		require.Len(t, rules, 37)
+		require.Len(t, rules, 38)
 		unowned := 0
 		for _, r := range rules {
 			n := 0
@@ -91,11 +91,17 @@ func TestEntryPagePathsCoverRouteEntryRules(t *testing.T) {
 		}
 		assert.Equal(t, "change_secret", followed["/change-secret-batches"])
 		assert.Equal(t, "security_policies", followed["/access-control"])
-		assert.Len(t, followed, 6)
+		assert.Equal(t, "asset_executor", followed["/executor-host-jobs"])
+		assert.Len(t, followed, 7)
 		for p, id := range followed {
 			d, ok := descriptor[id]
 			require.True(t, ok, "%s 跟隨不存在的入口 %s", p, id)
-			assert.Equal(t, PlacementPage, d.PlacementKind(), "%s 跟隨的 %s 不是頁面入口", p, id)
+			// 專用帳號的設定卡在資產編輯畫面內，部署工作頁跟隨它；其餘跟隨的對象都是頁面入口。
+			want := PlacementPage
+			if p == "/executor-host-jobs" {
+				want = PlacementEmbedded
+			}
+			assert.Equal(t, want, d.PlacementKind(), "%s 跟隨的 %s 位置不符", p, id)
 		}
 	})
 

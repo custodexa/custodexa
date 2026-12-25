@@ -11,6 +11,7 @@ import ChangeSecretPlans from '../ChangeSecretPlans.vue'
 import BulkAssetTable from '@/components/asset/bulk/BulkAssetTable.vue'
 import { resolveApiError } from '@/api/error'
 import { useBulkErrorReport } from '@/composables/useBulkErrorReport'
+import { resetCapabilities, setCapabilitiesForTests } from '@/composables/useCapabilities'
 import { newRow } from '@/utils/assetBulk'
 
 // 範圍化管理者的批次改密、批次新增與改密計畫畫面。
@@ -215,6 +216,8 @@ describe('批次改密頁：整批無法操作橫幅', () => {
 })
 
 describe('批次改密頁：整批同一組的歸屬欄位', () => {
+  afterEach(() => resetCapabilities())
+
   async function openDialog(wrapper, mode) {
     selectAll(wrapper)
     wrapper.vm.openBatch()
@@ -261,6 +264,31 @@ describe('批次改密頁：整批同一組的歸屬欄位', () => {
     const body = createBatchMock.mock.calls[0][0]
     expect(body.password_mode).toBe('shared')
     expect(body.shared_credential_ownership).toEqual({ kind: 'node', node_id: 5 })
+  })
+
+  it.each([
+    ['全域', 'global', false],
+    ['節點範圍', 'nodes', true],
+  ])('整批同一組，節點讀取失敗，建立權限為%s：全域可以送出，節點範圍要重新讀到才能送', async (_name, bindingScope, blocked) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    setCapabilitiesForTests(['credential:create'], { scope: [{ permission: 'credential:create', binding_scope: bindingScope }] })
+    const wrapper = await mountBatchPage()
+    groupsMock.mockRejectedValueOnce(new Error('network'))
+    await openDialog(wrapper, 'shared')
+    expect(wrapper.find('[data-test="ownership-load-failed"]').exists()).toBe(blocked)
+    expect(wrapper.find('[data-test="submit-batch"]').attributes('disabled') !== undefined).toBe(blocked)
+    if (blocked) {
+      groupsMock.mockResolvedValue({ selectable_all: false, data: [{ id: 5, name: 'in-scope', path: '/in-scope', selectable: true }] })
+      await wrapper.find('[data-test="ownership-reload"]').trigger('click')
+      await flushPromises()
+      wrapper.vm.form.shared_credential_ownership = { kind: 'node', node_id: 5 }
+      await flushPromises()
+      expect(wrapper.find('[data-test="submit-batch"]').attributes('disabled')).toBeUndefined()
+      return
+    }
+    await wrapper.find('[data-test="submit-batch"]').trigger('click')
+    await flushPromises()
+    expect(createBatchMock.mock.calls[0][0].shared_credential_ownership).toEqual({ kind: 'global' })
   })
 
   it('整批同一組（全域）：預設全域，本文帶 kind=global', async () => {

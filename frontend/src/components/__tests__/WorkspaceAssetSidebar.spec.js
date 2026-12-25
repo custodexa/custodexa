@@ -7,6 +7,7 @@ import WorkspaceAssetSidebar from '../workspace/WorkspaceAssetSidebar.vue'
 import { getAssetList } from '@/api/assets'
 import { resetCapabilities } from '@/composables/useCapabilities'
 import { grantFor } from '@/composables/__tests__/capabilityFixtures'
+import { createRemoteKeyboard } from '@/utils/remoteKeyboard'
 
 // 工作區左側資產側欄：寬度、每列版面、分組樹與搜尋、存取狀態標示、全量載入。
 // 與分頁的互動（點擊開分頁、說明框不發簽發、重新整理不重建分頁）在 Workspace.spec.js
@@ -454,5 +455,55 @@ describe('WorkspaceAssetSidebar 提示框標出搜尋命中的主機位址片段
     const source = readFileSync(join(process.cwd(), 'src/components/workspace/WorkspaceAssetRow.vue'), 'utf8')
     expect(source).not.toMatch(/v-html/)
     expect(source).toMatch(/hostLineSegments/)
+  })
+})
+
+describe('WorkspaceAssetSidebar 圖形連線開著時的鍵盤', () => {
+  // 用隨附的真實程式庫：替身測不出它攔截預設動作的行為
+  const source = readFileSync(join(process.cwd(), 'public/guacamole-1.5.5.min.js'), 'utf8')
+  const { Keyboard } = new Function(`${source}; return Guacamole;`)()
+  let sent
+  let screen
+  let remote
+
+  beforeEach(() => {
+    resetSidebarEnv()
+    withAssets([{ id: 1, name: 'rdp-a', protocol: 'rdp', active: true }])
+    sent = []
+    screen = document.createElement('div')
+    screen.tabIndex = 0
+    document.body.appendChild(screen)
+    remote = createRemoteKeyboard(Keyboard, { isActive: () => true, sendKey: (pressed, keysym) => sent.push([pressed, keysym]) })
+  })
+  afterEach(() => {
+    remote.dispose()
+    screen.remove()
+  })
+
+  const press = (key, code, keyCode) => {
+    const init = { key, code, keyCode, bubbles: true, cancelable: true }
+    const down = new KeyboardEvent('keydown', init)
+    document.activeElement.dispatchEvent(down)
+    document.activeElement.dispatchEvent(new KeyboardEvent('keyup', init))
+    return down
+  }
+
+  it('在搜尋框按的鍵不送往遠端，也不取消輸入；點回遠端畫面後照常送出', async () => {
+    const wrapper = mount(WorkspaceAssetSidebar, { attachTo: document.body, global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    const input = wrapper.find('.sidebar-search input').element
+    input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    input.focus()
+    input.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    expect(document.activeElement).toBe(input)
+    for (const args of [['Backspace', 'Backspace', 8], ['Enter', 'Enter', 13], ['Tab', 'Tab', 9]]) {
+      expect(press(...args).defaultPrevented).toBe(false)
+    }
+    expect(sent).toEqual([])
+
+    screen.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    screen.focus()
+    press('Enter', 'Enter', 13)
+    expect(sent).toEqual([[1, 0xff0d], [0, 0xff0d]])
   })
 })

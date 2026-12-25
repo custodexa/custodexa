@@ -1,0 +1,32 @@
+#!/bin/sh
+# 印出靶機可被專用帳號佈署改動的狀態：帳號資料庫、sudo 設定與規則目錄、/home 下的目錄、
+# 各帳號的 .ssh。每列為「路徑 權限 uid gid 型別 雜湊」，目錄的雜湊欄為 -。
+# 基準在建置映像時以同一支產生，還原後與基準逐列比對。
+set -eu
+PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+
+entry() {
+	p=$1
+	if [ -L "$p" ]; then
+		printf '%s %s link %s\n' "$p" "$(stat -c '%a %u %g' "$p")" "$(readlink "$p")"
+	elif [ -d "$p" ]; then
+		printf '%s %s dir -\n' "$p" "$(stat -c '%a %u %g' "$p")"
+	elif [ -f "$p" ]; then
+		printf '%s %s file %s\n' "$p" "$(stat -c '%a %u %g' "$p")" "$(sha256sum "$p" | cut -d' ' -f1)"
+	fi
+}
+
+for f in /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers; do
+	[ -e "$f" ] && entry "$f"
+done
+find /etc/sudoers.d | sort | while read -r p; do entry "$p"; done
+echo "# home"
+ls -1A /home | sort | while read -r d; do entry "/home/$d"; done
+echo "# ssh"
+for d in /root/.ssh /home/*/.ssh; do
+	[ -e "$d" ] || [ -L "$d" ] || continue
+	find "$d" | sort | while read -r p; do entry "$p"; done
+done
+echo "# accounts"
+cut -d: -f1,3,5,6,7 /etc/passwd | sort

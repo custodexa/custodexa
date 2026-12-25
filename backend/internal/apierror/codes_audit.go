@@ -139,6 +139,8 @@ var policyKeyZhLabels = identityLabels(
 	"asset_secret_max_age_days",
 	// 主機帳號盤點的特權群組清單
 	"host_privileged_groups_posix",
+	// 專用帳號公鑰限定來源時寫入的來源位址清單
+	"executor_source_addresses",
 	// 日誌保留與審閱（PCI Req 10）
 	"retention_audit_log_days",
 	"retention_session_command_days",

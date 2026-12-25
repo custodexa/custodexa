@@ -2502,6 +2502,10 @@ MSG_rs_ext_client_unreadable='%s cannot be read.'
 # 1 argument: path
 MSG_rs_ext_client_conflict='%s already holds a file with other content; move it away
 first, or name that same file.'
+# 3 arguments: client major, release, recovery command
+MSG_rs_ext_finish_load='The PostgreSQL %s client image is missing or could not be verified.
+Load the offline image bundle for %s, then run this command again:
+    %s'
 # 2 arguments: client major, release
 MSG_rs_ext_no_image='This host does not have the PostgreSQL %s client image (shipped
 with %s), which the restore needs; load the offline image bundle

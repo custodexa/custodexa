@@ -80,6 +80,7 @@ func RouteEntryRules() []RouteEntryRule {
 		entryAll("/key-management", "key:manage"),
 		entryAll("/transmission-inventory", "transmission:manage"),
 		entryAny("/account-inventory", "account:discover", "ui:assets-global"),
+		entryAll("/executor-host-jobs", "asset:executor-manage"),
 		entryAll("/offsite-storage", "offsite:manage"),
 		entryAll("/notification-channels", "notification_channel:manage"),
 	}

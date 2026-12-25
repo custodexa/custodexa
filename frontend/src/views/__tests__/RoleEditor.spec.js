@@ -441,7 +441,7 @@ describe('RoleEditor', () => {
     expect(w.get('[data-test="editor-save"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('修改既有自訂角色：不論人數與引用都先預覽一次，確認框出現會通知安全人員', async () => {
+  it('修改既有自訂角色：不論人數與引用都先預覽一次，確認框寫明會產生系統告警', async () => {
     setup({ preview: previewDisabledMapping })
     const w = await mountEditor()
     await w.get('[data-test="entry-users-hidden"]').trigger('click')
@@ -452,7 +452,7 @@ describe('RoleEditor', () => {
     expect(previews).toHaveLength(1)
     expect(Object.keys(previews[0].data).sort()).toEqual(['kind', 'permissions', 'role_id'])
     expect(previews[0].data.kind).toBe('role_definition')
-    expect(w.get('[data-test="danger-notify"]').text()).toContain(t('dangerConfirm.notify.title'))
+    expect(w.get('[data-test="danger-notify"]').text()).toContain('儲存後會產生系統告警，是否推送依各通知通道的設定')
     expect(calls('PUT', '/role-definitions/10')).toHaveLength(0)
 
     await w.get('[data-test="danger-back"]').trigger('click')

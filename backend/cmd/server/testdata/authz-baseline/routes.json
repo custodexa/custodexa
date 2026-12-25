@@ -4039,6 +4039,150 @@
    "subject_hint": "S01",
    "body_mode": "full",
    "note": "Accepts only API token authentication; session and agent subjects are refused."
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sessions/:id/files",
+   "params": {
+    "id": "{session.active}"
+   },
+   "subject_hint": "S02",
+   "body_mode": "minimal",
+   "reason": "Success requires a live remote desktop session registered in process memory by a real tunnel, which an isolated in-process run cannot establish.",
+   "note": "Authentication and the route registry still run; every caller then gets the same not-found answer because no live desktop session is registered."
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sessions/:id/downloads",
+   "params": {
+    "id": "{session.active}"
+   },
+   "subject_hint": "S02",
+   "body_mode": "minimal",
+   "reason": "Success requires a live remote desktop session registered in process memory by a real tunnel, which an isolated in-process run cannot establish.",
+   "note": "Authentication and the route registry still run; every caller then gets the same not-found answer because no live desktop session is registered."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sessions/:id/downloads",
+   "params": {
+    "id": "{session.active}"
+   },
+   "body": {
+    "path": "report.txt"
+   },
+   "subject_hint": "S02",
+   "body_mode": "minimal",
+   "reason": "Success requires a live remote desktop session registered in process memory by a real tunnel, which an isolated in-process run cannot establish.",
+   "note": "Authentication and the route registry still run; every caller then gets the same not-found answer because no live desktop session is registered."
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/sessions/:id/downloads/:transfer",
+   "params": {
+    "id": "{session.active}",
+    "transfer": "1"
+   },
+   "subject_hint": "S02",
+   "body_mode": "minimal",
+   "reason": "Success requires a live remote desktop session registered in process memory by a real tunnel, which an isolated in-process run cannot establish.",
+   "note": "Authentication and the route registry still run; every caller then gets the same not-found answer because no live desktop session is registered."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sessions/:id/downloads/:transfer",
+   "params": {
+    "id": "{session.active}",
+    "transfer": "1"
+   },
+   "subject_hint": "S02",
+   "body_mode": "minimal",
+   "reason": "Success requires a one-time download ticket bound to a live remote desktop session, which an isolated in-process run cannot establish.",
+   "note": "This route takes no sign-in; the one-time ticket and its cookie are the only credential, so every caller without them gets the same refusal."
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/executor-host-jobs",
+   "subject_hint": "S01",
+   "body_mode": "full",
+   "note": "The fixture has no host action job, so the list is empty."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/executor-host-jobs/precheck",
+   "body": {
+    "action": "provision",
+    "asset_ids": [
+     "{asset.ssh}"
+    ],
+    "key_source": "generate",
+    "account_name": "baseline-exec",
+    "source_mode": "none"
+   },
+   "subject_hint": "S01",
+   "body_mode": "full",
+   "note": "Read-only: decides per asset without contacting a host."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/executor-host-jobs",
+   "body": {
+    "action": "provision",
+    "asset_ids": [
+     "{asset.ssh}"
+    ],
+    "key_source": "generate",
+    "account_name": "baseline-exec",
+    "source_mode": "none"
+   },
+   "subject_hint": "S01",
+   "body_mode": "full",
+   "note": "Creates the job and its item only; no worker runs, so no host is contacted."
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/executor-host-jobs/:id",
+   "params": {
+    "id": "999999"
+   },
+   "subject_hint": "S01",
+   "body_mode": "minimal",
+   "reason": "Success requires an existing host action job, and the fixture has none; success, scope and ownership are covered by the route test.",
+   "note": "Callers that hold the dedicated account management key get the same not-found answer because no job exists."
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/executor-host-jobs/:id/items",
+   "params": {
+    "id": "999999"
+   },
+   "subject_hint": "S01",
+   "body_mode": "minimal",
+   "reason": "Success requires an existing host action job, and the fixture has none; success, scope and ownership are covered by the route test.",
+   "note": "Callers that hold the dedicated account management key get the same not-found answer because no job exists."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/executor-host-jobs/:id/cancel",
+   "params": {
+    "id": "999999"
+   },
+   "subject_hint": "S01",
+   "body_mode": "minimal",
+   "reason": "Success requires an existing host action job, and the fixture has none; success, scope and ownership are covered by the route test.",
+   "note": "Callers that hold the dedicated account management key get the same not-found answer because no job exists."
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/executor-host-jobs/:id/retry",
+   "params": {
+    "id": "999999"
+   },
+   "body": {},
+   "subject_hint": "S01",
+   "body_mode": "minimal",
+   "reason": "Success requires an existing host action job, and the fixture has none; success, scope and ownership are covered by the route test.",
+   "note": "Callers that hold the dedicated account management key get the same not-found answer because no job exists."
   }
  ]
 }

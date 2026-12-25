@@ -40,6 +40,8 @@ export const SECURITY_SECTIONS = [
   section('asset_secret', ['asset_secret_max_age_days']),
   // 主機帳號盤點：同為被納管主機的設定，獨立一區，不與平台使用者的政策混放
   section('host_inventory', ['host_privileged_groups_posix']),
+  // 主機上的專用帳號：部署時選擇限定來源才會用到，同為被納管主機的設定
+  section('executor_host', ['executor_source_addresses']),
   section('mfa', ['mfa_required']),
   section('session_account', [
     'web_idle_minutes',

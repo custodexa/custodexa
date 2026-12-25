@@ -61,6 +61,8 @@ type SystemAlertTypeDef struct {
 	// SystemActor 為真時，此類型的事件可由系統主體（行程自己，非任何使用者）產生。
 	// 預設為假：其餘類型一律要有可指認的使用者操作者。
 	SystemActor bool
+	// BypassThreshold 只略過門檻判斷，仍限啟用中的通道。
+	BypassThreshold bool
 }
 
 func systemAlertCatalogData() []SystemAlertTypeDef {
@@ -245,7 +247,7 @@ func systemAlertCatalogData() []SystemAlertTypeDef {
 			DefaultSeverity: model.AlertSeverityHigh,
 			Targets:         []port.SystemAlertTargetKind{port.SystemAlertTargetAsset},
 			Params: []SystemAlertParamSpec{
-				{Name: "path", Kind: SystemAlertParamEnum, Required: true, Enum: []string{"terminal", "agent_terminal", "file_transfer", "connection_test", "credential_change", "credential_rotation", "account_inventory", "executor_login_check"}},
+				{Name: "path", Kind: SystemAlertParamEnum, Required: true, Enum: []string{"terminal", "agent_terminal", "file_transfer", "connection_test", "credential_change", "credential_rotation", "account_inventory", "executor_login_check", "executor_host_provision", "graphics_file_download"}},
 				{Name: "outcome", Kind: SystemAlertParamEnum, Required: true, Enum: []string{"allowed", "refused"}},
 				{Name: "record_source", Kind: SystemAlertParamEnum, Required: true, Enum: []string{"own", "address"}},
 				{Name: "recorded_fingerprint", Kind: SystemAlertParamOpaque, Required: true},
@@ -266,6 +268,18 @@ func systemAlertCatalogData() []SystemAlertTypeDef {
 				{Name: "previous_fingerprint", Kind: SystemAlertParamOpaque, Required: true},
 				{Name: "adopted_fingerprint", Kind: SystemAlertParamOpaque, Required: true},
 				{Name: "asset_name", Kind: SystemAlertParamOpaque, Required: false},
+			},
+		},
+		{
+			Type:            port.SystemAlertSeverityChanged,
+			Group:           SystemAlertGroupNotification,
+			DefaultSeverity: model.AlertSeverityHigh,
+			BypassThreshold: true,
+			Targets:         []port.SystemAlertTargetKind{port.SystemAlertTargetSystemSetting},
+			Params: []SystemAlertParamSpec{
+				{Name: "alert_type", Kind: SystemAlertParamTokens, Required: true},
+				{Name: "severity_before", Kind: SystemAlertParamEnum, Required: true, Enum: []string{model.AlertSeverityHigh, model.AlertSeverityMedium, model.AlertSeverityLow}},
+				{Name: "severity_after", Kind: SystemAlertParamEnum, Required: true, Enum: []string{model.AlertSeverityHigh, model.AlertSeverityMedium, model.AlertSeverityLow}},
 			},
 		},
 		{
@@ -296,6 +310,19 @@ func systemAlertCatalogData() []SystemAlertTypeDef {
 				{Name: "peers", Kind: SystemAlertParamInt, Required: false},
 				{Name: "confirm_source", Kind: SystemAlertParamEnum, Required: false, Enum: []string{"env", "page"}},
 				{Name: "confirmed_by", Kind: SystemAlertParamOpaque, Required: false},
+			},
+		},
+		{
+			// 檔案傳輸目錄所在磁碟的可用空間低於設定值；由週期檢查以系統主體產生，恢復時不發
+			Type:            port.SystemAlertSharedDriveLowSpace,
+			Group:           SystemAlertGroupSecuritySettings,
+			DefaultSeverity: model.AlertSeverityHigh,
+			Targets:         []port.SystemAlertTargetKind{port.SystemAlertTargetSystemSetting},
+			SystemActor:     true,
+			Params: []SystemAlertParamSpec{
+				{Name: "free_bytes", Kind: SystemAlertParamInt, Required: true},
+				{Name: "min_free_bytes", Kind: SystemAlertParamInt, Required: true},
+				{Name: "resume_bytes", Kind: SystemAlertParamInt, Required: true},
 			},
 		},
 		{

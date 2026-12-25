@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -104,6 +105,123 @@ func TestVaultOutageE2E(t *testing.T)          { vaultTestAssembly(t, "outage") 
 // 只有傳輸層經測試專用的 HTTP 橋（拓撲驗證要求 HTTPS，dev 靶機只有 HTTP）。
 func TestVaultSealCycleE2E(t *testing.T) { vaultTestAssembly(t, "seal-cycle") }
 
+// vaultWizardChild 是帶測試專用 HTTP 橋的子測試執行檔。各情境的來源與橋相同，
+// 每次測試執行只編譯一次；情境之間仍各用一個行程，行程內的全域狀態不互通。
+var vaultWizardChild struct {
+	once   sync.Once
+	dir    string
+	binary string
+	output []byte
+	err    error
+}
+
+func vaultWizardChildBinary() (string, []byte, error) {
+	c := &vaultWizardChild
+	c.once.Do(func() {
+		root, err := filepath.Abs("../..")
+		if err != nil {
+			c.err = err
+			return
+		}
+		if c.dir, c.err = os.MkdirTemp("", "vault-wizard-child-"); c.err != nil {
+			return
+		}
+		injected := filepath.Join(c.dir, "injected_test.go")
+		source := "package main\nimport \"github.com/custodexa/backend/pkg/crypto/vaulttransit\"\nfunc init(){vaultWizardHTTPClient=vaulttransit.WizardHTTPClient}\n"
+		if c.err = os.WriteFile(injected, []byte(source), 0600); c.err != nil {
+			return
+		}
+		raw, err := json.Marshal(map[string]any{"Replace": map[string]string{
+			filepath.Join(root, "cmd/server/vault_wizard_injected_test.go"):      injected,
+			filepath.Join(root, "pkg/crypto/vaulttransit/wizard_http_bridge.go"): filepath.Join(root, "pkg/crypto/vaulttransit/wizard_http_test.go"),
+		}})
+		if err != nil {
+			c.err = err
+			return
+		}
+		overlayPath := filepath.Join(c.dir, "overlay.json")
+		if c.err = os.WriteFile(overlayPath, raw, 0600); c.err != nil {
+			return
+		}
+		binary := filepath.Join(c.dir, "server.test")
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "go", "test", "-c", "-overlay", overlayPath, "-o", binary, "./cmd/server")
+		cmd.Dir = root
+		c.output, c.err = cmd.CombinedOutput()
+		c.binary = binary
+	})
+	return c.binary, c.output, c.err
+}
+
+// removeVaultWizardChild 由 TestMain 在整包跑完後呼叫；執行檔跨測試共用，不能放在 t.TempDir。
+func removeVaultWizardChild() {
+	if vaultWizardChild.dir != "" {
+		_ = os.RemoveAll(vaultWizardChild.dir)
+	}
+}
+
+// 子程式只看退出碼不夠：沒有測試符合名稱、或情境被跳過時，它一樣正常退出。所以每次啟動另給一個
+// 新目錄裡的檔案路徑與一次性的識別碼，子端只在情境跑到最後才寫入，父端核對內容屬於這一次、這個情境。
+const (
+	envVaultWizardDone = "VAULT_WIZARD_DONE"
+	envVaultWizardRun  = "VAULT_WIZARD_RUN"
+)
+
+func vaultWizardDoneMark(scenario, run string) string { return scenario + " " + run + "\n" }
+
+// writeVaultWizardDone 不覆蓋既有檔案：同一個路徑只能完成一次。
+func writeVaultWizardDone(path, scenario, run string) error {
+	if path == "" || run == "" {
+		return fmt.Errorf("completion signal not configured")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(vaultWizardDoneMark(scenario, run)); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func checkVaultWizardDone(path, scenario, run string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("scenario did not run to completion: %w", err)
+	}
+	if string(raw) != vaultWizardDoneMark(scenario, run) {
+		return fmt.Errorf("completion signal belongs to another run or scenario")
+	}
+	return nil
+}
+
+func TestVaultWizardCompletionSignal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "done")
+	if checkVaultWizardDone(path, "outage", "run-1") == nil {
+		t.Fatal("missing signal accepted")
+	}
+	if writeVaultWizardDone("", "outage", "run-1") == nil || writeVaultWizardDone(path, "outage", "") == nil {
+		t.Fatal("unconfigured signal accepted")
+	}
+	if err := writeVaultWizardDone(path, "outage", "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkVaultWizardDone(path, "outage", "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if checkVaultWizardDone(path, "outage", "run-2") == nil {
+		t.Fatal("signal left by an earlier run accepted")
+	}
+	if checkVaultWizardDone(path, "wizard", "run-1") == nil {
+		t.Fatal("signal of another scenario accepted")
+	}
+	if writeVaultWizardDone(path, "outage", "run-2") == nil {
+		t.Fatal("existing signal overwritten")
+	}
+}
+
 func vaultTestAssembly(t *testing.T, scenario string) {
 	path := os.Getenv("VAULT_WIZARD_LOG")
 	if path == "" {
@@ -125,37 +243,26 @@ func vaultTestAssembly(t *testing.T, scenario string) {
 		if os.Getenv("VAULT_WIZARD_CHILD") != "" {
 			t.Fatal("test HTTP bridge not connected")
 		}
-		root, err := filepath.Abs("../..")
+		binary, buildLog, err := vaultWizardChildBinary()
 		if err != nil {
-			t.Fatal("cannot resolve backend directory")
-		}
-		dir := t.TempDir()
-		injected := filepath.Join(dir, "injected_test.go")
-		source := "package main\nimport \"github.com/custodexa/backend/pkg/crypto/vaulttransit\"\nfunc init(){vaultWizardHTTPClient=vaulttransit.WizardHTTPClient}\n"
-		if err := os.WriteFile(injected, []byte(source), 0600); err != nil {
-			t.Fatal("cannot write test bridge")
-		}
-		overlay := map[string]any{"Replace": map[string]string{
-			filepath.Join(root, "cmd/server/vault_wizard_injected_test.go"):      injected,
-			filepath.Join(root, "pkg/crypto/vaulttransit/wizard_http_bridge.go"): filepath.Join(root, "pkg/crypto/vaulttransit/wizard_http_test.go"),
-		}}
-		raw, _ := json.Marshal(overlay)
-		overlayPath := filepath.Join(dir, "overlay.json")
-		if err := os.WriteFile(overlayPath, raw, 0600); err != nil {
-			t.Fatal("cannot write test overlay")
+			_, _ = j.Write(buildLog)
+			t.Fatalf("cannot build Vault wizard child: %v; see %s", err, path)
 		}
 		j.step(t, "assembly=full-service real_vault=true transport=http-test-only log=%s", path)
+		done, run := filepath.Join(t.TempDir(), "done"), rand.Text()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "go", "test", "-overlay", overlayPath, "-count=1", "-v", "./cmd/server", "-run", "^"+t.Name()+"$")
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "VAULT_WIZARD_CHILD=1", "VAULT_WIZARD_LOG="+path)
+		cmd := exec.CommandContext(ctx, binary, "-test.paniconexit0", "-test.count=1", "-test.v=true", "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), "VAULT_WIZARD_CHILD=1", "VAULT_WIZARD_LOG="+path,
+			envVaultWizardDone+"="+done, envVaultWizardRun+"="+run)
 		cmd.Stdout = j
 		cmd.Stderr = j
-		err = cmd.Run()
+		if err = cmd.Run(); err == nil {
+			err = checkVaultWizardDone(done, scenario, run)
+		}
 		j.step(t, "child_finished success=%t evidence_synced_before_overlay_cleanup=true", err == nil)
 		if err != nil {
-			t.Fatalf("Vault wizard failed; see %s", path)
+			t.Fatalf("Vault wizard failed: %v; see %s", err, path)
 		}
 		t.Logf("PASS real Vault %s; evidence=%s", scenario, path)
 		return
@@ -164,6 +271,12 @@ func vaultTestAssembly(t *testing.T, scenario string) {
 	log.SetOutput(j)
 	t.Cleanup(func() { log.SetOutput(previous) })
 	runVaultWizard(t, j, scenario)
+	if t.Failed() {
+		return
+	}
+	if err := writeVaultWizardDone(os.Getenv(envVaultWizardDone), scenario, os.Getenv(envVaultWizardRun)); err != nil {
+		t.Fatalf("cannot record scenario completion: %v", err)
+	}
 }
 
 func runVaultWizard(t *testing.T, j *vaultWizardJournal, scenario string) {

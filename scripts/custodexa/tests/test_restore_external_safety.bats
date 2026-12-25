@@ -132,3 +132,55 @@ sha_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
   ! grep -qx pg_dump "$DB/events" && [ "$(st safety_sha256)" = "$sum" ] || { cat "$DB/events"; return 1; }
   [[ $output != *'Export the current external database'* ]] || { echo "$output"; return 1; }
 }
+
+# Stop after cleanup removed the payload and, on revert, the safety export.
+cut_before_settle() {
+  cat >>"$ROOT/current/lib/cmd_restore.sh" <<'HARNESS'
+if [ "${RS_CUT_SETTLE:-}" = 1 ]; then cx_rs_settle() { return 1; }; fi
+HARNESS
+}
+
+@test "restore external safety: a fresh resume can settle after plaintext cleanup" {
+  cut_before_settle
+  export RS_CUT_SETTLE=1
+  new_run
+  [ "$status" = 1 ] && [ "$(st phase)" = done ] && [ ! -f "$(st staging)/env.merged" ] || { echo "$status $output"; return 1; }
+  unset RS_CUT_SETTLE
+  rs_ext_flow_resume
+  [ "$status" = 0 ] && [ "$(st result)" = succeeded ] || { echo "$status $output"; return 1; }
+  [[ $output == *'section 6 of "Backup and Restore"'* ]] || { echo "$output"; return 1; }
+  rs_ext_clean || return 1
+  [ "$(grep -cx 'psql import' "$DB/events")" = 1 ]
+}
+
+@test "restore external safety: a fresh revert can settle after removing the verified export" {
+  cut_before_settle
+  echo sealed >"$DB/seal"
+  new_run
+  [ "$status" = 4 ] && [ "$(st db_covering)" = 1 ] || { echo "$status $output"; return 1; }
+  echo before >"$DB/import.digest"
+  export RS_CUT_SETTLE=1
+  run bash "$ROOT/custodexa.sh" restore --revert --yes --lang en </dev/null
+  [ "$status" = 1 ] && [ "$(st exit)" = reverting ] && [ ! -e "$(st safety_file)" ] || { echo "$status $output"; return 1; }
+  unset RS_CUT_SETTLE
+  run bash "$ROOT/custodexa.sh" restore --revert --yes --lang en </dev/null
+  [ "$status" = 0 ] && [ "$(st result)" = reverted ] || { echo "$status $output"; return 1; }
+  rs_ext_clean || return 1
+  [ "$(grep -cx 'psql import' "$DB/events")" = 2 ]
+}
+
+@test "restore external safety: a fresh abandon can settle after cleanup without another import" {
+  cut_before_settle
+  rm -f "$DB/objects"
+  echo sealed >"$DB/seal"
+  new_run
+  [ "$status" = 4 ] && [ "$(st safety)" = none ] || { echo "$status $output"; return 1; }
+  export RS_CUT_SETTLE=1
+  run bash "$ROOT/custodexa.sh" restore --abandon --yes --lang en </dev/null
+  [ "$status" = 1 ] && [ "$(st exit)" = abandoning ] && [ ! -f "$(st staging)/env.merged" ] || { echo "$status $output"; return 1; }
+  unset RS_CUT_SETTLE
+  run bash "$ROOT/custodexa.sh" restore --abandon --yes --lang en </dev/null
+  [ "$status" = 0 ] && [ "$(st result)" = abandoned ] || { echo "$status $output"; return 1; }
+  rs_ext_clean || return 1
+  [ "$(grep -cx 'psql import' "$DB/events")" = 1 ]
+}

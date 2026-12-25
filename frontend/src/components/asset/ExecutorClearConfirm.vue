@@ -3,6 +3,7 @@
 
   焦點起點在「取消」，Enter 不會直接清除；取消或 Esc 關閉後焦點回到「清除」鈕，
   Esc 只關確認框、不連外層抽屜一起關。送出結果交給區塊：成功 emit cleared(account)，
+  有平台部署紀錄時多一段說明主機上會留下什麼，並給「改用在主機上移除」（emit use-remove）；清除本身照常可用。
   改密中 emit rotation-blocked，狀態已變（409 或已被清除的 404）emit state-changed；
   其他錯誤就地顯示在確認框內。
 -->
@@ -32,8 +33,19 @@
         {{ t('assetExecutor.clearConfirm.title') }}
       </strong>
       <p data-test="executor-clear-body">
-        {{ body }}
+        {{ hostNote ? body.base : joinSentences([body.base, hostAccess, body.end]) }}
       </p>
+      <template v-if="hostNote">
+        <p
+          class="host-note"
+          data-test="executor-clear-host-note"
+        >
+          {{ hostNote }}
+        </p>
+        <p data-test="executor-clear-end">
+          {{ body.end }}
+        </p>
+      </template>
       <p
         v-if="error"
         class="err"
@@ -49,6 +61,15 @@
           @click="cancel"
         >
           {{ t('assetExecutor.clearConfirm.cancel') }}
+        </el-button>
+        <el-button
+          v-if="hostNote"
+          size="small"
+          :disabled="clearing"
+          data-test="executor-clear-use-remove"
+          @click="emit('use-remove')"
+        >
+          {{ t('executorHost.clear.useRemove') }}
         </el-button>
         <el-button
           v-preview-write
@@ -75,6 +96,7 @@ import { resolveApiError } from '@/api/error'
 import { executorSourceKey } from '@/constants/assetExecutor'
 import { previewWrite as vPreviewWrite } from '@/directives/previewWrite'
 import { useEscapeToClose } from '@/composables/useEscapeToClose'
+import { joinSentences } from '@/utils/executorHostText'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -83,7 +105,7 @@ const props = defineProps({
   executor: { type: Object, default: () => ({}) },
   expectedAccountId: { type: Number, default: 0 },
 })
-const emit = defineEmits(['update:visible', 'cleared', 'rotation-blocked', 'state-changed'])
+const emit = defineEmits(['update:visible', 'cleared', 'rotation-blocked', 'state-changed', 'use-remove'])
 
 const { t } = useI18n()
 const clearing = ref(false)
@@ -100,8 +122,20 @@ const body = computed(() => {
   else if (key === 'shared') end = t('assetExecutor.clearConfirm.endShared', { count: Math.max(count - 1, 0) })
   else if (key === 'generate') end = t('assetExecutor.clearConfirm.endGenerate')
   else end = t('assetExecutor.clearConfirm.endSecret')
-  return `${base}${end}`
+  return { base, end }
 })
+
+// 主機上有平台部署的東西時，清除會把它們留在主機上
+const hostNote = computed(() => {
+  const { status, origin } = props.executor?.deployment || {}
+  if (!['deployed', 'pending'].includes(status)) return ''
+  return t(`executorHost.clear.${origin === 'adopted' ? 'adopted' : 'created'}`, { account: props.executor?.username || '' })
+})
+
+// 沒有主機說明時，才提醒主機上的存取要另外處理；密碼型（含 Windows）沒有公鑰與 sudo 規則可收回
+const hostAccess = computed(() => t(props.executor?.secret_type === 'ssh_key'
+  ? 'assetExecutor.clearConfirm.hostAccessKey'
+  : 'assetExecutor.clearConfirm.hostAccessPassword'))
 
 // 打開時焦點起點在「取消」，Enter 不會直接確認清除
 watch(() => props.visible, async (open) => {
@@ -157,6 +191,13 @@ async function confirm() {
   font-size: var(--ot-font-size-sm);
 }
 
+.clear-confirm p.host-note {
+  padding: var(--ot-space-sm);
+  background-color: color-mix(in srgb, var(--ot-danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ot-danger) 50%, transparent);
+  border-radius: var(--ot-radius-md);
+}
+
 .err {
   color: var(--ot-danger);
 }
@@ -174,7 +215,12 @@ async function confirm() {
 
 .confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--ot-space-xs);
+}
+
+.confirm-actions .el-button + .el-button {
+  margin-left: 0;
 }
 </style>

@@ -3,6 +3,7 @@ package proxy
 import (
 	"fmt"
 	"log"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -67,6 +68,10 @@ type Tunnel struct {
 	recvTap *ClipboardTap
 	// 檔案上傳審計旁路（vnc-file-transfer）：RDP 磁碟＋VNC SFTP 共用；nil 時略過
 	fileTap *FileTap
+	// fileFilter 不讓檔案內容往客戶端送；一律生效，不隨旁路有沒有掛上而變
+	fileFilter fileStreamFilter
+	// sessionID 會話編號；非 0 時隧道開始先告訴客戶端
+	sessionID uint
 	// 鍵盤紀錄旁路：只看 key 指令，且在指令成功轉送給圖形閘道之後才記；nil 時略過
 	keyTap *KeystrokeTap
 	// closeMarker 鍵盤紀錄的會話結束標記碼（第一個觀察到的收線來源；空＝不寫標記）
@@ -78,6 +83,9 @@ type Tunnel struct {
 	maxDuration   time.Duration
 	startTime     time.Time
 	lastInputNano atomic.Int64
+	// onClose 收線的第一步，只呼叫一次；不得等待轉發結束
+	onClose     func()
+	onCloseOnce sync.Once
 	// endReason 斷線原因（timeout 觸發時設定，正常結束為空）
 	endReasonMu sync.Mutex
 	endReason   string
@@ -101,6 +109,37 @@ func NewTunnel(ws *websocket.Conn, conn *Connection, sendTap, recvTap *Clipboard
 
 // SetKeystrokeTap 掛上鍵盤紀錄旁路（須在 Start 前）。
 func (t *Tunnel) SetKeystrokeTap(tap *KeystrokeTap) { t.keyTap = tap }
+
+// SetSessionID 設定會話編號（須在 Start 前）。隧道開始時以用戶端程式庫的識別指令送給客戶端，
+// 客戶端據此知道要向哪個會話的端點查詢與下載。
+func (t *Tunnel) SetSessionID(id uint) { t.sessionID = id }
+
+// announceSession 送出識別指令：操作碼為空字串，唯一的參數是識別值。
+// 只送給客戶端，不經圖形閘道，所以不會進入錄影。
+func (t *Tunnel) announceSession() error {
+	if t.sessionID == 0 {
+		return nil
+	}
+	return t.writeToClient(guacamole.NewInstruction("", strconv.FormatUint(uint64(t.sessionID), 10)))
+}
+
+// SetOnClose 設定收線時最先執行的動作（須在 Start 與登記收線回呼之前）。
+// 不論從哪裡收線（客戶端離線、逾時、管理員強制結束）都會執行一次。
+func (t *Tunnel) SetOnClose(fn func()) { t.onClose = fn }
+
+// notifyClose 執行收線的第一步。強制結束與逾時要先通知客戶端才關閉，客戶端不收時通知會停住，
+// 所以在通知之前就呼叫。
+func (t *Tunnel) notifyClose() {
+	t.onCloseOnce.Do(func() {
+		if t.onClose != nil {
+			t.onClose()
+		}
+	})
+}
+
+// NoteActivity 記一次使用者活動，重置閒置計時；最長會話時間不受影響。
+// 檔案清單與下載走另外的 HTTP 請求，隧道自己看不到。
+func (t *Tunnel) NoteActivity() { t.lastInputNano.Store(time.Now().UnixNano()) }
 
 func (t *Tunnel) noteCloseMarker(code string) {
 	t.closeMarkerMu.Lock()
@@ -148,6 +187,17 @@ func (t *Tunnel) setEndReason(reason string) {
 // Start 啟動隧道的雙向資料轉發
 func (t *Tunnel) Start() error {
 	log.Println("[Tunnel] 啟動資料轉發...")
+
+	// 先於任何圖形指令送出；失敗代表客戶端已離線，由下方的轉發照既有方式收線
+	if err := t.announceSession(); err != nil {
+		log.Printf("[Tunnel] 會話識別未送達: %v", err)
+	}
+
+	// 在開始讀取之前設定：讀取進行中不能更換 pong 的處理函式
+	t.ws.SetReadDeadline(time.Now().Add(wsReadTimeout))
+	t.ws.SetPongHandler(func(string) error {
+		return t.ws.SetReadDeadline(time.Now().Add(wsReadTimeout))
+	})
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -211,13 +261,8 @@ const wsReadTimeout = 90 * time.Second
 // wsPingInterval 保活 ping 週期
 const wsPingInterval = 30 * time.Second
 
-// keepalive 週期送 WS ping；pong 刷新 read deadline（瀏覽器自動回 pong）
+// keepalive 週期送 WS ping；pong 刷新 read deadline（瀏覽器自動回 pong，處理函式在 Start 設定）
 func (t *Tunnel) keepalive(done chan struct{}) {
-	t.ws.SetReadDeadline(time.Now().Add(wsReadTimeout))
-	t.ws.SetPongHandler(func(string) error {
-		return t.ws.SetReadDeadline(time.Now().Add(wsReadTimeout))
-	})
-
 	ticker := time.NewTicker(wsPingInterval)
 	defer ticker.Stop()
 	for {
@@ -255,6 +300,7 @@ func (t *Tunnel) pumpTimeout() {
 			if !fire {
 				continue
 			}
+			t.notifyClose()
 			// 訊息取 apierror registry 的 zh fallback（伺服端不再寫散文，
 			// 前端依 status code 查譯，msg 僅為未查譯時的退路）
 			code, status := apierror.CodeSessionIdleTimeout, guacClientTimeoutCode
@@ -408,7 +454,7 @@ func (t *Tunnel) pumpGuacamoleToWebSocket() error {
 		if err != nil {
 			// GuacClient 在 teardown 競態下可能已為 nil：先守衛再判連線，
 			// 否則對 nil *Client 呼叫 IsConnected() 會 nil deref panic 拖垮整個 backend
-			if t.conn.GuacClient == nil || !t.conn.GuacClient.IsConnected() {
+			if client := t.conn.client(); client == nil || !client.IsConnected() {
 				log.Println("[Tunnel] Guacamole 連線已關閉")
 				t.noteCloseMarker(keystroke.MarkerEndTargetClosed)
 				return nil
@@ -418,6 +464,20 @@ func (t *Tunnel) pumpGuacamoleToWebSocket() error {
 		}
 
 		log.Printf("[Tunnel] [Guac->WS] %s (args: %d)", instruction.Opcode, len(instruction.Args))
+		forward, ack, err := t.fileFilter.check(instruction)
+		if err != nil {
+			t.noteCloseMarker(keystroke.MarkerEndTargetClosed)
+			return err
+		}
+		if ack != nil {
+			if err := t.conn.WriteInstruction(ack); err != nil {
+				t.noteCloseMarker(keystroke.MarkerEndTargetClosed)
+				return fmt.Errorf("寫入 Guacamole 失敗: %w", err)
+			}
+		}
+		if !forward {
+			continue
+		}
 		t.recvTap.Observe(instruction)
 
 		// 編碼並發送到 WebSocket
@@ -442,6 +502,7 @@ func (t *Tunnel) Close() error {
 		t.mu.Unlock()
 
 		close(t.stopChan)
+		t.notifyClose()
 
 		// 仍未收到 end 的上傳串流在收線時結算為未完成紀錄
 		t.fileTap.FinishOpenStreams()
@@ -471,6 +532,7 @@ func (t *Tunnel) IsClosed() bool {
 // 通知失敗不影響收線——Close 本身就會讓前端斷開
 func (t *Tunnel) Disconnect() error {
 	t.noteCloseMarker(keystroke.MarkerEndTerminated)
+	t.notifyClose()
 	t.mu.Lock()
 	if !t.closed {
 		// 格式: 10.disconnect; (10 是 "disconnect" 的字串長度)

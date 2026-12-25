@@ -135,7 +135,8 @@
     "policyGroups": "Policy groups",
     "myAgents": "My agents",
     "agentPrincipals": "AI agent subjects",
-    "hostAccountInventory": "Host account inventory"
+    "hostAccountInventory": "Host account inventory",
+    "executorHostJobs": "Account deployment"
   },
   "login": {
     "bannerRegionLabel": "Login notice",
@@ -402,7 +403,8 @@
       "schedule": "Schedule Preview",
       "unclassified": "Unclassified",
       "credential": "Credential",
-      "api_token": "API token"
+      "api_token": "API token",
+      "executor_host_job": "Account deployment"
     },
     "mechanism": {
       "audit_write": "Audit Write",
@@ -500,7 +502,8 @@
     "auditStatus": {
       "success": "Success",
       "failure": "Failed",
-      "denied": "Denied"
+      "denied": "Denied",
+      "unknown": "Result unknown"
     },
     "alertLevel": {
       "high": "High",
@@ -759,6 +762,10 @@
       "offsite": {
         "title": "Local copies",
         "hint": "Once offsite storage is on, local recording copies can be removed early to save disk; recordings still play back from the offsite copy. This setting has no effect while the feature is off."
+      },
+      "executor_host": {
+        "title": "Bastion accounts on hosts",
+        "hint": "Used when the platform creates bastion service accounts on hosts; does not affect platform users' sign-in"
       }
     },
     "offsite": "Offsite storage"
@@ -2019,7 +2026,83 @@
     "viaTokenDeleted": "Name as recorded at the time; account deleted",
     "viaSession": "Web console (signed-in session)",
     "resourceApiToken": "API token · {user} / {name}",
-    "resourceApiTokenOwn": "API token · {name}"
+    "resourceApiTokenOwn": "API token · {name}",
+    "downloadPhase": {
+      "label": "Download phase",
+      "registeredStatus": "Registered",
+      "tag": {
+        "started": "Preparing download",
+        "completed": "Download completed",
+        "incomplete": "Download incomplete",
+        "unknown": "Download result unknown"
+      },
+      "hint": {
+        "started": "This download was registered. To see whether content was sent, check the result record with the same transfer ID. If there is no result yet, the download may still be in progress.",
+        "completed": "All content was sent to the browser. The size and SHA-256 are calculated from what was sent. The platform does not know whether the user saved the file, or whether the remote had finished writing it.",
+        "incomplete": "The download did not finish. \"Sent\" can be more than what the browser received. If it is not 0, that part has left the remote.",
+        "unknown": "After the service restarted, no result was found for this download, so this record was added. The content may not have been sent, or may have been sent in part or in full.",
+        "denied": "The final check after registration and before sending did not pass. No content was sent.",
+        "grew": "The file grew during the download, and was sent based on its size at the start. The platform cannot tell whether existing content was rewritten while it was being read.",
+        "gap": "A registered download has one result record. A request denied before registration has only a denied record, with no Preparing download record. If the service stops unexpectedly, such a denial may have no record."
+      }
+    },
+    "fileSummary": {
+      "withSize": "{name}, {size}",
+      "incomplete": "{name}, {size} sent, {reason}",
+      "unknown": "{name}, no result found after restart, amount sent unknown",
+      "globalPolicy": "{name}, blocked by security policy",
+      "userInactive": "{name}, account disabled",
+      "sourceNotAllowed": "{name}, source address not allowed",
+      "lowSpace": "{name}, not enough space on the server",
+      "transferLine": "{asset}, transfer {n} of connection #{sid}",
+      "connectionLine": "{asset}, connection #{sid}",
+      "sharedLowSpace": "Shared not available, not enough space on the server",
+      "sharedUnavailable": "Shared not available, the file transfer directory on the server cannot be used",
+      "accountLocked": "{name}, account locked",
+      "driveUnavailable": "{name}, the file transfer directory on the server cannot be used",
+      "denied": "{name}, {reason}"
+    },
+    "fileDetail": {
+      "asset": "Asset",
+      "connection": "Connection",
+      "transfer": "Transfer ID",
+      "size": "Size",
+      "sent": "Sent",
+      "realPath": "Actual path",
+      "transferId": "Transfer {n} of connection #{sid}.",
+      "transferIdPair": "The Preparing download record and the result of the same download have the same ID.",
+      "sentUnknown": "Unknown",
+      "lowSpaceHint": "The file was not uploaded. At the time, the server was limiting uploads to preserve space on the disk that holds Shared. This is not a security policy decision.",
+      "sharedDrive": "Shared",
+      "shared": {
+        "available": "Available",
+        "low_space": "Not available, not enough space on the server",
+        "unavailable": "Not available, the file transfer directory on the server cannot be used"
+      },
+      "note": "Description"
+    },
+    "fileReason": {
+      "cancelled": "canceled by the user",
+      "source_changed": "the file changed or was being written during the download",
+      "read_error": "the file could not be read",
+      "stalled": "no file content for 30 seconds",
+      "client_aborted": "the browser stopped receiving",
+      "connection_closed": "connection lost or ended",
+      "interrupted": "no result found after restart",
+      "shared_low_space": "not enough space on the server",
+      "shared_unavailable": "the file transfer directory on the server cannot be used",
+      "global_policy": "blocked by security policy",
+      "user_inactive": "account disabled",
+      "account_locked": "account locked",
+      "source_not_allowed": "source address not allowed",
+      "server_error": "the server could not process it",
+      "channel_unsupported": "this channel does not support file transfer",
+      "ticket_missing": "no download ticket",
+      "ticket_invalid": "download ticket not found or already used",
+      "ticket_expired": "download ticket expired",
+      "ticket_purpose_mismatch": "download ticket belongs to another download",
+      "ticket_browser_mismatch": "not the browser that requested the download"
+    }
   },
   "commands": {
     "headerDesc": "Search command and statement records across connections. Command-line entries are reconstructed from keystrokes and recordings are authoritative; query console statements are recorded when submitted.",
@@ -2065,7 +2148,7 @@
     "sensitiveRevealKeystrokeDescription": "Someone viewed this connection's keystroke record; see the operation log for who, why and when.",
     "title": "Alerts",
     "headerDesc": "Alert records for dangerous commands and system security events",
-    "channelsHeaderDesc": "Alerts are sent to these channels. Adding, changing, disabling or deleting any channel notifies security staff.",
+    "channelsHeaderDesc": "Alerts are pushed to these channels according to each channel's \"Push\" setting. Adding, changing, enabling, disabling or deleting a channel raises the system alert \"Notification channel changed\", which is recorded on the Alerts page.",
     "tabAlerts": "Alert Records",
     "severity": "Severity",
     "reviewStatus": "Review Status",
@@ -2154,7 +2237,8 @@
       "high": "High only"
     },
     "channelMinSeverityLowHint": "High, medium, and low alerts are all pushed (default)",
-    "channelMinSeverityScopeHint": "Medium and low alerts skipped here are still recorded on the Alerts page. An enabled channel still receives system events (such as request approvals and audit failures), test sends, and alerts whose level cannot be determined, regardless of this setting.",
+    "channelMinSeverityScopeHint": "General alerts and system alerts are both filtered by this setting. Skipped alerts are still recorded on the Alerts page.",
+    "channelMinSeverityExceptionHint": "Not limited by this setting: system events (such as request approvals and audit failures), test sends, alerts whose level cannot be determined, the system alert \"Alert severity changed\", and \"Notification channel changed\" when this channel itself is added, modified, enabled, disabled, or deleted.",
     "channelEnabledToggle": "Enable channel \"{name}\"",
     "blockedTag": "Blocked",
     "languageColumn": "Language",
@@ -2202,11 +2286,12 @@
       "selectedSelf": "{n} selected ({k} types, {s} triggered by you)"
     },
     "kindSystemSecurity": "System alert",
-    "channelChangeNotice": "When the URL changes, both the old and the new destination each receive a \"channel changed\" notification, and security staff are notified.",
+    "channelChangeNotice": "Changing the URL raises the alert \"Notification channel changed\", queued for each of the old and new destinations whose settings can be read. Other channels follow their own \"Alerts to push\" setting.",
     "channelOldUrl": "Old URL",
     "channelNewUrl": "New URL",
-    "channelDeleteNotice": "After deletion, one more notification is still sent to this channel, and security staff are notified.",
-    "channelPushSystemHint": "\"Push\" only filters general alerts (such as rule alerts and command audit degradation); system alerts are always pushed to every enabled channel.",
+    "channelDeleteNotice": "Deleting raises the alert \"Notification channel changed\", which is queued to this channel's original destination (unless its settings cannot be read). Other channels follow their own \"Push\" setting.",
+    "channelPushSystemHint": "\"Push\" sets which alert levels this channel receives. General alerts and system alerts are both filtered by it; alerts that are not pushed are still recorded on the Alerts page.",
+    "channelPushExceptionHint": "Exceptions: \"Alert severity changed\" is queued to every enabled channel, and \"Notification channel changed\" is queued to the changed channel's destinations before and after the change (except those whose settings cannot be read); neither is limited by this setting. System events and test sends are not affected by it either.",
     "tabSystemAlerts": "System Alerts",
     "channelTypeWebhookShort": "Webhook",
     "channelTypeSlackShort": "Slack",
@@ -2268,7 +2353,7 @@
     "botTokenRequired": "Enter the bot token",
     "targetChannelError": "Enter the channel ID (letters and digits, e.g. C0123456789), not a channel name starting with #.",
     "urlChangedNeedToken": "The Slack address changed. Enter the bot token again.",
-    "urlChangedNeedTokenBody": "A saved token is only sent to the address it was saved with, so enter the token together with the new address. Both the old and the new destination receive a \"channel changed\" notification, and security staff are notified.",
+    "urlChangedNeedTokenBody": "A saved token is only sent to the address it was saved with, so enter the token together with the new address. This change raises the alert \"Notification channel changed\", queued for each of the old and new destinations whose settings can be read. Other channels follow their own \"Alerts to push\" setting.",
     "urlChangedTokenThisTime": "The address changed, so the token is required this time.",
     "urlChangedTokenError": "The Slack address changed; enter the token again to save.",
     "typeToSlackApp": "Changing to Slack app: the existing signing secret is cleared and not kept.",
@@ -2280,10 +2365,11 @@
     "typeToSlackFromWebhook": "Changing to Slack (Incoming Webhook): the existing signing secret is cleared and not kept.",
     "typeToSlackFromSlackApp": "Changing to Slack (Incoming Webhook): the existing token is cleared and not kept.",
     "typeToSlackBody": "Changing the type requires entering the address again: the URL field has been cleared, so paste the webhook URL from Slack.",
+    "typeChangedAlertNotice": "Changing the type raises the alert \"Notification channel changed\", queued for each of the old and new destinations whose settings can be read. Other channels follow their own \"Alerts to push\" setting.",
     "typeChangeSlackUrlHint": "The official Slack address has been filled in; you usually do not need to change it.",
     "typeChangeUrlRequired": "The type changed; enter the address to save.",
     "secretOptionalAfterTypeChange": "Leave empty to send unsigned.",
-    "targetChangedNotice": "The target channel changed: both the old and the new channel receive a \"channel changed\" notification, and security staff are notified. The token does not need to be re-entered. Add the bot to the new channel first.",
+    "targetChangedNotice": "The target channel changed: this change raises the alert \"Notification channel changed\", queued for each of the old and new channels whose settings can be read. Other notification channels follow their own \"Alerts to push\" setting. You only need to re-enter the token if you also change the Slack address. Add the bot to the new channel first.",
     "pendingStillOldDest": "{n_general} undelivered notification(s) will use the new URL on the next retry; {n_snapshot} system security alert(s) still follow the settings at the time they were queued and go to the old URL.",
     "pendingNewUrlOnly": "{n_general} undelivered notification(s) will use the new URL on the next retry.",
     "pendingStillOldDestBody": "System security alerts record their destination when they are raised, so changing settings does not change where they go. If the old URL stays broken, these {n_snapshot} will eventually be abandoned and other channels will be notified. The delivery status in the list is recalculated from this change onward.",
@@ -2470,9 +2556,11 @@
       "introExtraDm": " Abandoned and canceled notifications are not sent again. Only statuses are listed; notification content, destination URLs and email addresses are not shown. The three figures above count channel messages only; Individual means Slack direct messages to reviewers."
     },
     "disableChannelTitle": "Disable channel",
-    "disableChannelConfirm": "Disable channel \"{name}\"? General alerts and system events will no longer be sent to it, and those not yet sent will be canceled. System security alerts, including queued ones, are still sent. The channel receives a \"channel disabled\" notification, and security staff are notified.",
+    "disableChannelConfirm": "Disable channel \"{name}\"? Except for alerts about changes to this channel itself, new alerts and system events will no longer be queued for it.\nGeneral alerts and system events not yet sent will be canceled; system security alerts already queued are still sent.\nDisabling raises the alert \"Notification channel changed\", which is still queued for this channel (unless its destination settings cannot be read), as are later changes to or deletion of this channel while it is disabled. Other channels follow their own \"Push\" setting.",
+    "disableInFormTitle": "Saving will disable this channel.",
+    "disableInFormBody": "Except for alerts about changes to this channel itself, new alerts and system events will no longer be queued for it.\nGeneral alerts and system events not yet sent will be canceled; system security alerts already queued are still sent.\nSaving raises the alert \"Notification channel changed\", queued for each of this channel's destinations, before and after the change, whose settings can be read. The same applies if you change or delete this channel while it is disabled. Other channels follow their own \"Alerts to push\" setting.",
     "disableChannelButton": "Disable",
-    "channelDeleteCancelNotice": "Not-yet-sent general alerts and system events are canceled; system security alerts are still sent.",
+    "channelDeleteCancelNotice": "General alerts and system events not yet sent are canceled; system security alerts already queued are still sent.",
     "channelDeleteLogNotice": "After deletion, this channel's delivery log can no longer be viewed (system security alert deliveries remain visible in the alert detail).",
     "pendingSnapshotOnly": "{n_snapshot} system security alert(s) still follow the settings at the time they were queued and go to the old URL.",
     "test": {
@@ -2510,19 +2598,19 @@
       "mapBody": "Custodexa looks up the Slack account with the same email address as the reviewer's account here. The two must match; anyone without an email address or without a match is listed in the delivery log with the reason.",
       "scopeTitle": "Required permissions",
       "scopeBody": "In addition to chat:write for sending messages, users:read and users:read.email are needed to look up Slack accounts by email; Slack requires the two to be requested together. Reinstall the app to the workspace after adding it. Before turning this on, you can use Test send > Send to me to check that your own account is found.",
-      "channelNote": "The channel above still receives every notification; direct messages are sent in addition. Turning this off cancels direct messages not yet sent. Only one channel can have this on at a time.",
+      "channelNote": "Direct messages are extra copies of review notifications and do not change what the channel receives. Turning this off cancels direct messages not yet sent. Only one channel can have this on at a time.",
       "docsLabel": "Slack documentation:",
       "docsLookup": "Look up users by email",
       "docsPost": "Permission to send messages",
       "conflict": "Channel \"{name}\" already sends to individuals. Only one channel can have this on at a time; turn it off in \"{name}\" first to use this channel.",
       "offTitle": "Turn off sending to individuals",
-      "offBody": "Turn off sending to individuals for \"{name}\"? Direct messages not yet sent will be canceled, and later review notifications will go to the channel only. Channel messages are not affected. Canceled messages are not resent if you turn this back on. Security staff will be notified of this change.",
+      "offBody": "Turn off sending to individuals for \"{name}\"? Direct messages not yet sent will be canceled and are not resent if you turn this back on. Turning off direct messages alone does not affect channel notifications. This change raises the alert \"Notification channel changed\", queued for each of the old and new destinations whose settings can be read (once if they are the same). Other channels follow their own \"Alerts to push\" setting.",
       "offConfirm": "Turn off and save",
       "notAllowed": "This address cannot be used for sending to individuals; it must be allowed by whoever deploys Custodexa. Direct messages look up accounts at this address using reviewers' email addresses, so only the official Slack address and addresses allowed in the deployment can be used.",
       "autoOffWarn": "Saving will turn off sending to individuals and cancel direct messages not yet sent.",
       "autoOffWarnHost": "Saving may turn off sending to individuals and cancel direct messages not yet sent.",
-      "autoOffReasonHost": "If the new Slack address is not on the allowlist for sending to individuals, saving turns this setting off and cancels direct messages not yet sent. Channel messages are not affected; security staff will be notified of this change.",
-      "autoOffReasonType": "Webhook channels cannot send direct messages, so sending to individuals on this channel will be turned off. Channel messages are not affected; security staff will be notified of this change.",
+      "autoOffReasonHost": "If the new Slack address is not on the allowlist for sending to individuals, saving turns this setting off and cancels direct messages not yet sent. Turning it off does not itself affect channel notifications; if it is turned off, the alert \"Notification channel changed\" raised by this change says so.",
+      "autoOffReasonType": "Webhook channels cannot send direct messages, so sending to individuals on this channel will be turned off. Turning it off does not itself affect channel notifications; the alert \"Notification channel changed\" raised by this change says so.",
       "tag": "Sends to individuals"
     },
     "bulk": {
@@ -2920,7 +3008,7 @@
     "item3": "Session share viewers inherit the connection parameters of the session and are not evaluated against their own grants: a user allowed to paste who shares the session lets the viewer paste too.",
     "item4": "K8s file endpoints currently check only the asset update permission, bypassing connect authorization and access policy tiers. This section adds only the data transfer check.",
     "item5": "Data taken out from inside a terminal via scp, curl or base64 is out of scope here and belongs to command blocking: disabling file download does not mean data cannot leave.",
-    "item6": "A blocked download on the graphical channel is discarded silently: the client receives no error response and simply sees nothing happen. A blocked upload does get an explicit rejection.",
+    "item6": "Download auditing for graphical sessions is based on what was sent to the browser. The platform does not know whether the user saved the file, or whether the remote had finished writing it. The amount sent can be more than what the browser actually received.",
     "item7": "The result grid of the database query console is rendered in the browser and can be selected, copied or read with developer tools; there is no server-side enforcement point. The only thing these keys govern is the export endpoint, the single controlled exit for results."
   },
   "bannerText": {
@@ -2943,7 +3031,8 @@
     "k8s_list_timeout_seconds": "When picking a container, this is how long to wait for the cluster's list of running items. Time out and you get an error. Higher: busy or distant clusters get more time, but a real outage takes longer to surface. Lower: outages surface faster, but healthy clusters may be misjudged. Floor is 3s — a single query can spend a second or two just setting up the encrypted connection; below that even healthy clusters all become unreachable while still listed among your assets.",
     "login_banner_body": "Shown as plain text: HTML and links are not rendered; line breaks are kept. Leave the text empty and no notice appears; the heading never shows on its own. Anyone can read it before signing in, so keep internal information out of it.",
     "asset_secret_max_age_days": "Global maximum age used by the rotation evidence report; each rotation plan may override it. 0 means unset, and the report lists such accounts as having no policy.",
-    "host_privileged_groups_posix": "Comma-separated group names, up to 32. Accounts in these groups (including as primary group) are treated as privileged during inventory. Leave empty to not use groups."
+    "host_privileged_groups_posix": "Comma-separated group names, up to 32. Accounts in these groups (including as primary group) are treated as privileged during inventory. Leave empty to not use groups.",
+    "executor_source_addresses": "If the address the platform uses to reach hosts changes (new network gear or an extra exit) and this list is not updated and redeployed first, every restricted host rejects the bastion service account at once, and rotation and inventory stop.\nTo recover, update this list, then redeploy to those hosts with the original sign-in accounts and choose \"Apply the current list\". So while restriction is in use, do not remove those sign-in accounts from the hosts or the platform.\nEach asset's bastion service account section shows whether its list differs from the current one."
   },
   "fileManager": {
     "mkdir": "New Directory",
@@ -3607,7 +3696,7 @@
         "alerts": "Alert records come from the same audit data as Audit logs, so choosing Read or Manage also adds the audit view permission.",
         "access_reviews": "Review lists come from audit data, so choosing Manage also adds the audit view permission.",
         "audit_logs": "The same audit view permission also opens Investigation Workbench, Command Audit, Downloads, AI agent tasks and the Rotation Evidence report.",
-        "asset_executor": "The settings card is inside the asset edit screen. Holders can set, replace and clear the account the platform uses for itself, and get its public key. This account cannot be used to connect.",
+        "asset_executor": "The settings card is inside the asset edit screen. Holders can set, replace and clear the account the platform uses for itself, and get its public key. This account cannot be used to connect. This permission also opens the Account deployment page.",
         "keystroke_investigation": "Adds an \"Investigate: keystrokes\" button to the connection detail page header for viewing exactly what the user typed, including passwords. Every view requires a reason and is logged. Takes effect only on system-wide assignments."
       },
       "placementTag": {
@@ -6237,6 +6326,15 @@
     "RULE_EXECUTOR_SHARED_HOST_COUNT": "After this change, this secret will be the bastion service account on {count} hosts. Confirm the host count and submit again.",
     "RULE_EXECUTOR_STATE_CHANGED": "The bastion service account has been changed. Reload and try again.",
     "RULE_EXECUTOR_CONVERT_CANDIDATE_PENDING": "This account still has an unverified candidate secret. Resolve it before converting.",
+    "VALIDATION_EXECUTOR_HOST_JOB_FIELD": "Not submitted: something is missing, has an invalid value, or does not apply to this action. Refresh the page and choose again.",
+    "VALIDATION_EXECUTOR_HOST_JOB_SIZE": "Up to {max} hosts at a time; you selected {count}. Select fewer and submit again.",
+    "RULE_EXECUTOR_HOST_SOURCE_LIST_EMPTY": "The source address list in Security Policies is empty, so it cannot be applied. Set it there, then try again.",
+    "NOTFOUND_EXECUTOR_HOST_JOB": "This job was not found, or you do not have access to it.",
+    "RULE_EXECUTOR_HOST_REMOVE_COUNT": "What will be removed has changed. There are now {created} created by the platform and {adopted} taken over. Confirm again.",
+    "RULE_EXECUTOR_HOST_JOB_NOTHING_QUEUED": "This job has no queued hosts left, so there is nothing to cancel.",
+    "RULE_EXECUTOR_HOST_JOB_NOT_ENDED": "This job is still running. You can retry after it ends.",
+    "RULE_EXECUTOR_HOST_RETRY_EMPTY": "This job has no hosts that can be retried as is. Choose which reasons to retry in \"Retry…\".",
+    "INTERNAL_EXECUTOR_HOST_JOB": "A server error occurred and the request was not completed. Try again later; if it keeps happening, tell your administrator.",
     "NOTFOUND_ASSET_EXECUTOR": "This asset has no bastion service account yet.",
     "NOTFOUND_ASSET_EXECUTOR_PUBLIC_KEY": "This bastion service account has no public key to export.",
     "VALIDATION_EXECUTOR_SOURCE_INVALID": "The bastion service account settings are incomplete or the source is invalid.",
@@ -6275,7 +6373,20 @@
     "VALIDATION_PASSKEY_CONFIRM_PURPOSE": "The confirmation purpose is not valid.",
     "RULE_PASSKEY_ADMIN_REQUIRED": "This account has no usable verification method right now. Ask an administrator to disable multi-factor authentication, then set it up again.",
     "RULE_PASSKEY_TOTP_REQUIRED": "Accounts with account management permission must enable an authenticator app before adding a passkey.",
-    "RULE_PASSKEY_DELETE_FIRST": "Accounts with account management permission must delete their passkeys before disabling or resetting the authenticator app."
+    "RULE_PASSKEY_DELETE_FIRST": "Accounts with account management permission must delete their passkeys before disabling or resetting the authenticator app.",
+    "VALIDATION_SESSION_FILE_PATH": "The file path is not valid. Refresh the list and try again.",
+    "NOTFOUND_SESSION_FILE": "This file or folder was not found. Refresh the list and try again.",
+    "RULE_SESSION_FILE_UNAVAILABLE": "Files are not available in this connection (status: {status}).",
+    "RULE_SESSION_FILE_ASSET_CHANGED": "The connection settings of this asset have changed. Reconnect, then download.",
+    "RULE_SESSION_FILE_TARGET_UNREACHABLE": "The file transfer account cannot connect to the target host. Contact your administrator.",
+    "INTERNAL_SESSION_FILE_READ": "The file could not be read. Try again later. If this keeps happening, contact your administrator.",
+    "INTERNAL_SESSION_FILE_TIMEOUT": "Reading the file took too long. Try again later.",
+    "RULE_SESSION_FILE_BUSY": "This file is still being written, or is still open on the remote. Wait until writing finishes and close the file, then try again.",
+    "RULE_SESSION_FILE_CHANGED": "The file has changed or was moved. Refresh the list, then download it again.",
+    "RULE_SESSION_DOWNLOAD_ACTIVE": "A download is already in progress in this connection. Try again after it ends.",
+    "RULE_SESSION_DOWNLOAD_LIMIT": "Too many downloads are waiting to start. Try again later.",
+    "INTERNAL_SESSION_DOWNLOAD": "The download did not start (internal server error). Try again later.",
+    "AUTH_DOWNLOAD_TICKET_INVALID": "This download link is no longer valid. Return to the connection page and download the file again."
   },
   "warnings": {
     "MAPPING_GROUPS_SCOPE_MISSING": "This provider has a groups claim name set, but the groups scope is not requested. Most providers will not emit group claims, so no mapping rule will match and roles already granted by rules are revoked.",
@@ -6328,6 +6439,7 @@
     "password_max_age_days": "Maximum password age (days)",
     "asset_secret_max_age_days": "Maximum asset account credential age (days)",
     "host_privileged_groups_posix": "Host privileged groups (POSIX)",
+    "executor_source_addresses": "Platform source addresses to hosts",
     "password_min_length": "Minimum password length",
     "password_require_alnum": "Password must contain letters and digits",
     "recording_failclose_enabled": "Block new connections on recording failure",
@@ -6753,10 +6865,10 @@
     "targetNoRoles": "No roles",
     "protectedRow": "Only a super administrator can change this",
     "protectedOption": "Only a super administrator can set this",
-    "managementTarget": "This group carries the management role \"{role}\". The security team will be notified after saving.",
-    "managementRoleTarget": "This role is the management role \"{role}\". The security team will be notified after saving.",
+    "managementTarget": "This group carries the management role \"{role}\". Making it the target of an enabled rule raises a system alert; whether it is pushed depends on each notification channel's settings.",
+    "managementRoleTarget": "This role is the management role \"{role}\". Making it the target of an enabled rule raises a system alert; whether it is pushed depends on each notification channel's settings.",
     "protectedTarget": "This group carries the \"{role}\" role.",
-    "externalDirectoryDecides": "Members of this external group are decided by the directory administrators. Anyone added in the directory receives \"{role}\" at their next sign-in, without going through this page.",
+    "externalDirectoryDecides": "Directory administrators decide who is in this external group, and can add people without going through this page. While the rule is enabled, anyone in the group at sign-in receives \"{role}\".",
     "footerRule": "Only a super administrator can add, change, disable or delete a mapping that grants the Super Administrator or System Security Administrator role.",
     "rolesTabHint": "{roles} and custom roles can limit their management scope, so they are obtained through a user group:",
     "directMapHint": "These roles can limit their management scope and cannot be mapped directly. Give the role with its scope to a user group first, then map that group under \"Groups → User groups\".",
@@ -8556,11 +8668,12 @@
     "access_revoke_disconnect": "Applies from the next time access is revoked; connections left over from earlier revocations are not dropped retroactively.",
     "clipboard_send_enabled": "Decided when a connection is established; connections already open have to be reconnected before the change applies.",
     "clipboard_recv_enabled": "Decided when a connection is established; connections already open have to be reconnected before the change applies.",
-    "file_upload_enabled": "Takes effect immediately for file management and container operations; RDP and VNC sessions have to be reconnected.",
-    "file_download_enabled": "Takes effect immediately for file management and container operations; RDP and VNC sessions have to be reconnected.",
+    "file_upload_enabled": "Takes effect immediately for file management and container operations. For RDP and VNC, turning it off blocks new uploads right away; if it was off when the connection was made, reconnect after it is turned on.",
+    "file_download_enabled": "Takes effect immediately; no reconnection is needed. Downloads already in progress continue.",
     "file_delete_enabled": "Takes effect immediately; no reconnection is needed.",
     "login_banner_title": "The next person to open the sign-in page sees the new text.",
-    "login_banner_body": "The next person to open the sign-in page sees the new text; leaving the body empty hides the whole notice."
+    "login_banner_body": "The next person to open the sign-in page sees the new text; leaving the body empty hides the whole notice.",
+    "executor_source_addresses": "After saving, only later deployments use it. Hosts already deployed keep their list until you redeploy with \"Apply the current list\"."
   },
   "policyPlain": {
     "alert_on_sensitive_reveal": "Off by default. When enabled, every access to original content creates an alert. Intended for highly sensitive environments.",
@@ -8585,7 +8698,8 @@
     "access_policy_default": "Whether connecting needs a reason or someone's approval first.",
     "break_glass_enabled": "When on, urgent cases can connect first and be reviewed after.",
     "break_glass_duration_minutes": "How long emergency access can be used.",
-    "break_glass_review_timeout_hours": "How long an emergency connection can go unreviewed before an alert."
+    "break_glass_review_timeout_hours": "How long an emergency connection can go unreviewed before an alert.",
+    "executor_source_addresses": "This list decides which addresses restricted hosts accept bastion service account sign-ins from. Hosts without a restriction are not affected."
   },
   "policyClause": {
     "pci_dss_4_0_1": {
@@ -9553,6 +9667,10 @@
         "name": "Notification channel changed",
         "description": "A notification channel was added, modified, disabled, or deleted"
       },
+      "system_alert_severity_changed": {
+        "name": "Alert severity changed",
+        "description": "The severity of a system alert type was changed"
+      },
       "concurrent_instance_detected": {
         "name": "Concurrent instance detected",
         "description": "At startup, another instance may be running against the same database (started with a confirmed override, or other guard-enabled connections were found)"
@@ -9568,6 +9686,10 @@
       "api_token_credential_attached": {
         "name": "API token attached a stored credential",
         "description": "An API token attached a credential already stored in the system to an asset"
+      },
+      "shared_drive_low_space": {
+        "name": "Low disk space for Shared",
+        "description": "Free space on the disk that holds Shared fell below the configured minimum"
       }
     },
     "groups": {
@@ -9579,7 +9701,7 @@
     },
     "catalog": {
       "title": "System Alerts",
-      "intro": "These alerts are built in. When one occurs, it is generated and sent to every enabled notification channel, and cannot be deleted or disabled. You can adjust the severity to set their priority in the list and in notifications.",
+      "intro": "These alerts are built in. When one occurs it is always generated and recorded on the Alerts page, and it cannot be deleted or disabled. You can adjust the severity: it sets their priority in the list and in notifications, and also which notification channels they are pushed to (according to each channel's \"Alerts to push\" setting).",
       "columnType": "Alert type",
       "columnDefault": "Default severity",
       "columnEffective": "Severity",
@@ -9593,16 +9715,45 @@
       "empty": "No system alert types",
       "dialogTitle": "Adjust severity of an alert type",
       "dialogLevelLabel": "Severity",
-      "optionHigh": "Listed first; notifications are labelled \"High\" (default)",
+      "optionHigh": "Listed first; notifications are labelled \"High\"",
       "optionMedium": "Notifications are labelled \"Medium\"",
       "optionLow": "Notifications are labelled \"Low\"",
-      "dialogNote": "After the change, this type of alert is still generated and sent to every enabled notification channel, regardless of the channel's \"which alerts to push\" setting. The change is recorded in the operation log.",
-      "saved": "Severity adjusted"
+      "dialogNote": "After the change, this type of alert is still generated and recorded on the Alerts page. Which channels it is pushed to depends on each channel's \"Alerts to push\" setting.",
+      "saved": "Severity adjusted",
+      "dialogNoteChannelChanged": "After the change, this type of alert is still generated and recorded on the Alerts page. The channel that was changed is not affected by the severity: the alert is still queued to its destinations before and after the change (except those whose settings cannot be read). Other channels follow their own \"Alerts to push\" setting.",
+      "dialogNoteAlwaysPushed": "After the change, this type of alert is still generated and recorded on the Alerts page, and is still queued to every enabled channel regardless of the \"Alerts to push\" setting. Its severity only changes its priority in the list and in notifications.",
+      "dialogNoteRecorded": "This change is recorded in the operation log and raises the system alert \"Alert severity changed\", which is queued to every enabled channel.",
+      "optionDefault": " (default)",
+      "pushChannelChanged": "Push: queued to the changed channel's destinations before and after the change, regardless of its setting (except destinations whose settings cannot be read); other channels follow their own setting",
+      "pushAlways": "Push: queued to every enabled channel, regardless of its setting",
+      "saveFailed": "The severity was not changed. Try again later.",
+      "impact": {
+        "head": "With each channel's current setting, after changing to {level}:",
+        "lose": "No longer pushed ({count})",
+        "gain": "Newly pushed ({count})",
+        "never": "Already not pushed ({count})",
+        "keep": "Still pushed ({count})",
+        "keepNone": "No channels. The alert is still recorded on the Alerts page.",
+        "group": "{threshold}: {names}",
+        "same": "With each channel's current setting, changing to {level} does not change which channels it is pushed to.",
+        "noChannel": "There are no enabled notification channels, so nothing is pushed at any severity. The alert is still recorded on the Alerts page.",
+        "loading": "Loading notification channel settings.",
+        "loadFailed": "Notification channels could not be loaded, so the impact cannot be listed. You can still save; which channels it is pushed to still depends on each channel's setting.",
+        "reload": "Reload",
+        "keepNoneLabel": "Still pushed",
+        "channelChanged": {
+          "head": "Except for the channel that was changed, with each channel's current setting, after changing to {level}:",
+          "keepNone": "No other channels. The alert is still recorded on the Alerts page.",
+          "same": "Except for the channel that was changed, changing to {level} does not change which channels it is pushed to, based on each channel's current setting.",
+          "noChannel": "There are no enabled notification channels. Except for the channel that was changed, nothing is pushed at any severity. The alert is still recorded on the Alerts page.",
+          "loadFailed": "Notification channels could not be loaded, so the impact cannot be listed. You can still save: the channel that was changed is not affected by the severity, and other channels still follow their own setting."
+        }
+      }
     },
     "detail": {
       "title": "System alert",
       "happened": "What happened",
-      "notice": "System alerts are built in, always generated, and sent to every enabled notification channel. Confirm that this action was approved.",
+      "notice": "System alerts are built in, and are always generated and recorded here. Confirm that this action was approved.",
       "privilegeTitle": "Privilege changes for {actor}",
       "columnBefore": "Before",
       "columnAfter": "After",
@@ -9681,7 +9832,21 @@
       "position": "{i} of {n} in this group",
       "prev": "Previous",
       "next": "Next",
-      "reviewTitle": "Handle this alert"
+      "reviewTitle": "Handle this alert",
+      "skippedLabel": "Not pushed",
+      "skippedIntro": "At the time, these channels' \"Alerts to push\" setting did not include {level} alerts, so this alert was not pushed to them:",
+      "skippedGroup": "{threshold} ({count})",
+      "skippedFoot": "Names and settings are shown as they were when the alert occurred. To have future alerts of this type pushed to these channels, change the channel's \"Alerts to push\" setting or raise this alert type's severity.",
+      "exceptChannelUpdated": "The changed channel is not limited by the \"Alerts to push\" setting: it is queued for each of its destinations, before and after the change, whose settings can be read (once if they are the same). Other channels follow their own setting.",
+      "exceptChannelCreated": "This alert is not limited by the \"Alerts to push\" setting: it is queued to the channel that was added. Other channels follow their own setting.",
+      "exceptChannelDeleted": "The deleted channel is not limited by the \"Alerts to push\" setting: it is queued for the original destination as long as its settings can be read. Other channels follow their own setting.",
+      "exceptSeverityChanged": "\"Alert severity changed\" is not limited by the \"Alerts to push\" setting: it is queued to every enabled channel. Its severity only affects its priority in the list and in notifications.",
+      "linkChannels": "Go to notification channels",
+      "linkSeverity": "Go to system alert severity",
+      "sharedDriveSummary": "The disk that holds Shared has {free} free, below the configured {min}. New RDP connections have no Shared drive. Connections that already have Shared cannot start new uploads; those that could download still can.",
+      "sharedDriveWarnTitle": "Connections with Shared can still copy files to it from the remote",
+      "sharedDriveWarnBody": "If the database is on the same disk, filling it can stop the whole platform. Free up space; the limits are lifted at {back} or more. Users who connected without Shared must reconnect. You can also act on active connections. First ask users to confirm their files were saved; then they can delete the copies in Shared (not the originals) on the remote, or disconnect. If needed, ask a super administrator to use Terminate in Sessions. Files that a connection left on Shared cannot be recovered after it ends.",
+      "sharedDriveAuditLog": "Generated when the system checked disk space. There is no matching operation log entry."
     },
     "targetKinds": {
       "asset": "Asset",
@@ -9713,7 +9878,8 @@
         "rateLimited": "Kept being deferred by Slack rate limiting and not sent within 72 hours (deferred by rate limiting beyond the limit).",
         "type": "Not attempted: this channel type is not supported in the current version (channel type no longer supported).",
         "render": "Not attempted: the content could not be produced, and no simplified version could be used (content could not be produced)."
-      }
+      },
+      "allSkipped": "This alert was not pushed to any channel: at the time, every enabled channel was set not to receive {level} alerts. The alert itself is recorded here as usual."
     }
   },
   "accessPolicyDowngrade": {
@@ -9740,15 +9906,15 @@
     "holdersCount": "{n} people",
     "newlyAdded": "(newly added)",
     "evaluatedPartial": "This rule affects {total} people. Only {evaluated} of them (including you) were checked this time; the counts above come only from those {evaluated}.",
-    "notifyUnaffectedByCap": "Whether the security team is notified does not depend on this limit.",
+    "notifyUnaffectedByCap": "Whether a system alert is raised does not depend on this limit.",
     "notify": {
-      "title": "The security team will be notified after saving",
+      "title": "Saving raises a system alert. Whether it is pushed depends on each notification channel's settings",
       "roleDefinition": "This change gives the role more management features.",
-      "roleDefinitionSelf": "This change gives the role more management features. You also hold this role; any change to your own permissions, increase or decrease, is notified.",
+      "roleDefinitionSelf": "This change gives the role more management features. You also hold this role. A system alert is raised whether you gain or lose permissions.",
       "roleDefinitionHeld": "This change gives \"{role}\" more management features. People who hold it gain these pages: {routes}.",
       "roleDefinitionUnheld": "Nobody holds \"{role}\" right now, but user groups or external group mapping rules use it (disabled rules count too). People who later receive the role through them will also get the new management features.",
       "directGrant": "This assignment gives the person management features ({roles}) and adds these pages: {routes}.",
-      "selfChange": "This changes your own permissions. Any change to your own permissions, increase or decrease, is notified.",
+      "selfChange": "This changes your own permissions. A system alert is raised whether you gain or lose permissions.",
       "groupRoles": "This group carries the management role \"{role}\"; every member of the group gets it.",
       "groupEmpty": "\"{group}\" has no members now, but this change adds the management role \"{role}\"; anyone who joins the group later gets it.",
       "groupMembers": "This group carries the management role \"{role}\"; the {n} newly added members will get it.",
@@ -9758,8 +9924,8 @@
     "oldTargetRevoked": "Permissions from the old target \"{target}\" are withdrawn the moment you save.",
     "previewFailed": {
       "title": "Cannot preview the effect of this save",
-      "body": "We cannot confirm right now who this save will affect or whether the security team will be notified.",
-      "hint": "You can still save. Whether a notification is sent is decided by the system as usual and recorded in the audit log."
+      "body": "We cannot confirm right now who this save will affect or whether it will raise a system alert.",
+      "hint": "You can still save. The system decides as usual, when you save, whether to raise a system alert; the save is recorded in the audit log."
     },
     "comboHint": {
       "authz_rules_with_asset_or_credential": "People with this role can open connection access for themselves.",
@@ -9877,8 +10043,8 @@
       "routesGained": "New pages",
       "routesLost": "Pages lost",
       "none": "None",
-      "notify": "Notification",
-      "notifyValue": "Security staff will be notified after saving",
+      "notify": "System alert",
+      "notifyValue": "Raised after saving; whether it is pushed depends on each notification channel's settings",
       "connection": "Hosts that can be connected",
       "connectionFixed": "General management abilities do not bring connection rights by themselves; which hosts can be connected is decided by asset authorization, and super administrators follow their existing reserved identity",
       "connectionUnchanged": "Unchanged",
@@ -10254,7 +10420,9 @@
     },
     "clearConfirm": {
       "title": "Clear this host's bastion service account?",
-      "body": "The platform will stop signing in to this host as {account}. It won't delete the {account} account or key on the host; remove them on the host if needed.",
+      "body": "The platform will stop signing in to this host as {account}. Clearing doesn't change the host.",
+      "hostAccessKey": "To end access on the host, have the host administrator check it before you clear, and revoke only the public key and sudo rules confirmed to be the platform's. Keep the account and its home folder.",
+      "hostAccessPassword": "To end access on the host, have the host administrator check what this account is used for before you clear, then decide what to do with it.",
       "endGenerate": "The platform-generated key will be deleted from the platform and can't be recovered.",
       "endShared": "The shared credential is kept, and the other {count} hosts aren't affected.",
       "endSharedOutOfScope": "The shared credential is kept, and other hosts aren't affected.",
@@ -10262,7 +10430,7 @@
       "cancel": "Cancel",
       "confirm": "Clear"
     },
-    "clearDone": "Cleared. The {account} account and key are still on the host; remove them there if needed.",
+    "clearDone": "The platform setting for {account} was cleared. This action did not change the host.",
     "clearFailed": "Not cleared. Please try again later.",
     "stateChanged": {
       "replaced": "Not {action}: another admin just changed this host's bastion service account to {account}. The current setting is shown below; review it before trying again.",
@@ -10307,7 +10475,7 @@
       "back": "Back to other methods",
       "recommended": "Recommended",
       "sourceGenerate": "Platform-generated key",
-      "sourceGenerateDesc": "The platform creates a new key pair. The private key stays in the platform and no one can retrieve it. You only add the public key to this host.",
+      "sourceGenerateDesc": "The platform creates a new key pair and stores the private key in encrypted form. Add the public key to this host and check the required sudo permissions.",
       "sourceShared": "Use a shared credential",
       "sourceSharedDesc": "The same secret is used on other hosts too. You'll see the total number of hosts after choosing.",
       "sourceInline": "Enter a password or private key",
@@ -10357,8 +10525,9 @@
     },
     "sharedConfirm": {
       "titlePassword": "This password will be the bastion service account on {count} hosts, including this one.",
-      "titleKey": "This key will be the bastion service account on {count} hosts, including this one.",
-      "leak": "If it leaks from any one host, all {count} are exposed.",
+      "titleKey": "Bastion service accounts on {count} hosts will use this key, including this one.",
+      "leakPassword": "If it leaks from any one host, all {count} are exposed.",
+      "leakKey": "If the shared private key leaks, all {count} hosts may be affected.",
       "rotateSend": "Every time the platform uses it to change other accounts' passwords, this password is sent to every one of the {count} hosts; if any host is compromised, the password can be captured on the next change.",
       "adviceKey": "To share, we recommend a platform-generated key.",
       "checkPassword": "I understand this password will be used on {count} hosts",
@@ -10450,6 +10619,1149 @@
         "body": "For host account inventory to read the full sudo rules, an account other than root needs one more read-only rule. Copy the arguments exactly; use the path that command -v tar prints on the host:",
         "warning": "Copy the arguments exactly as shown. Do not omit the arguments, do not use wildcards, do not add SETENV, and do not keep TAR_OPTIONS through env_keep or disable env_reset. Any of these lets the account run tar with arbitrary options, which is equivalent to giving it root.",
         "passwordNote": "For a password-based account, remove NOPASSWD: from the rule and copy the rest as is."
+      }
+    }
+  },
+  "executorHost": {
+    "entry": {
+      "create": "Create on the host",
+      "difference": "\"Create on the host\" signs in with an existing account on this host and creates the account, sudo rules and key for you. If the account is already prepared on the host, use \"Set\"; the platform will not connect to the host.",
+      "unsupported": "Creating on the host works only for Linux hosts managed over SSH. Prepare the account on this host, then choose \"Set\".",
+      "noLogin": "This host has no account to sign in with. Add one that can get root (root, or an account that can use sudo) to the account table above, then come back.",
+      "activeJob": "A deployment job for this host is still running.",
+      "viewJob": "View job #{id}",
+      "queuedJob": "A deployment job for this host is queued."
+    },
+    "provision": {
+      "title": "Have the platform create the bastion service account on the host",
+      "host": "Host {host}",
+      "hostNamed": "{name} ({host})",
+      "footNote": "Progress shows in this section after you submit; you can close the drawer and it continues.",
+      "submit": "Start",
+      "stateChangedTitle": "Not created: another administrator just set a bastion service account on this host",
+      "stateChangedBody": "The section has been updated; close this dialog and check.",
+      "noPermissionTitle": "Not created: you no longer manage this host's bastion service account.",
+      "noPermissionBody": "Refresh and try again.",
+      "failedTitle": "Not created"
+    },
+    "login": {
+      "label": "Sign in to the host as",
+      "hint": "The platform signs in with this account and gets root to create the account. If it is not root, it must be able to use sudo (without a password, or with its own password). The platform does not change this account: its password, keys and host settings stay the same.",
+      "hintShort": "The platform signs in with it and gets root. It does not change this account.",
+      "optDefault": "{account} (default account · {type})",
+      "opt": "{account} ({type})",
+      "noSecret": "The platform has no password or key for this account",
+      "typePassword": "password",
+      "typeKey": "key",
+      "loadFailed": "The accounts on this host could not be loaded. Close and open again.",
+      "batch": "Each host's default account",
+      "batchHint": "For several hosts at once, each host's default account is used. To use another account, work on that asset by itself. The platform does not change these accounts.",
+      "available": "Has a usable sign-in account"
+    },
+    "key": {
+      "label": "Where the key comes from",
+      "generate": {
+        "title": "Create a key for this host",
+        "desc": "The platform creates a new key used only by this host. The platform stores the private key in encrypted form."
+      },
+      "generateBatch": {
+        "title": "A new key for each host",
+        "desc": "The platform creates a new key for each host. The platform stores the private keys in encrypted form. A leak on one host does not affect the others."
+      },
+      "sharedNewBatch": {
+        "title": "Create a shared key",
+        "desc": "The platform creates one new key in the credential library for every host that runs in this job; other hosts can use it later. You confirm the total number of hosts before submitting. If it leaks, every host that uses it is affected."
+      },
+      "sharedNew": {
+        "title": "Create a shared key",
+        "desc": "The platform creates a new key in the credential library. For now only this host uses it; other hosts can use it later. If it leaks, every host that uses it is affected."
+      },
+      "shared": {
+        "title": "Use a shared key from the credential library",
+        "desc": "Pick a shared key meant for the bastion service account, for example one your organization provided. The account name comes from that key.",
+        "meta": "Account {account}, used on {n} hosts. Only keys meant for the bastion service account that have a public key are listed.",
+        "placeholder": "Select a shared key",
+        "empty": "No shared key is available.",
+        "loadFailed": "The shared keys could not be loaded. Open this again.",
+        "option": "{name} ({account} · {n} hosts)"
+      }
+    },
+    "owner": {
+      "required": "Choose which node owns the new key to continue.",
+      "loading": "Loading the nodes you can choose.",
+      "loadFailed": "The nodes could not be loaded, so you cannot continue yet.",
+      "none": "There is no node you can choose, so this key option is unavailable."
+    },
+    "account": {
+      "hint": "Lowercase letters, digits, underscores and hyphens only; starts with a letter or underscore; up to 32 characters. If the host already has an account with this name, this host stops and that account is left untouched.",
+      "rule": "Lowercase letters, digits, underscores and hyphens only; starts with a letter or underscore; up to 32 characters.",
+      "batchNote": "Bulk jobs do not take over existing accounts.",
+      "fromShared": "Uses the account name on the shared key, {account}; it cannot be changed here.",
+      "pickKeyFirst": "The account name comes from the shared key once you pick one."
+    },
+    "restrict": {
+      "check": "Only allow sign-in from the platform's source addresses",
+      "hint": "Uses \"Platform source addresses to hosts\" in Security Policies ({n} entries now). Unchecked, this key can sign in from anywhere.",
+      "hintBatch": "Uses \"Platform source addresses to hosts\" in Security Policies ({n} entries now). Unchecked, these keys can sign in from anywhere.",
+      "empty": "No platform source addresses are set in Security Policies, so this is unavailable.",
+      "goPolicy": "Go to Security Policies",
+      "checking": "Loading the source address count from Security Policies.",
+      "unknown": "The source address count could not be loaded, so this is unavailable for now.",
+      "riskTitle": "Before you turn this on",
+      "risk": "If the address the platform uses to reach hosts changes (new network gear or an extra exit) and the list in Security Policies is not updated and redeployed first, every restricted host will reject the bastion service account at once, and rotation and inventory stop. To recover, redeploy using this sign-in account, {login}; so while the restriction is on, do not remove {login} from the host or the platform.",
+      "riskBatch": "If the address the platform uses to reach hosts changes (new network gear or an extra exit) and the list in Security Policies is not updated and redeployed first, every restricted host will reject the bastion service account at once, and rotation and inventory stop. To recover, redeploy using each host's sign-in account; so while the restriction is on, do not remove those accounts from the hosts or the platform."
+    },
+    "inventory": {
+      "check": "After the test sign-in passes, take an inventory of this host's accounts",
+      "checkBatch": "After the test sign-in passes, take an inventory of each host's accounts",
+      "hintBatch": "If unchecked, only creation and the test sign-in run; you can run \"Test sign-in and inventory only\" later."
+    },
+    "firstContact": {
+      "one": "This host has no recorded host fingerprint. This connection will record the current one and send {login}'s password; make sure the host is on a trusted network.",
+      "oneKey": "This host has no recorded host fingerprint. This connection will record the current one and sign in with {login}'s key; make sure the host is on a trusted network.",
+      "verify": "No host fingerprint is recorded for this host yet. This connection records the current fingerprint and signs in with the bastion service account; make sure the host is on a trusted network."
+    },
+    "plan": {
+      "title": "What will happen on the host",
+      "show": "Show rule contents",
+      "hide": "Hide rule contents",
+      "s1": "Sign in as {login} and get root.",
+      "s2": "Check first, without writing: sudo settings, whether {account} already exists, and whether the related files and folders are safe. If anything fails, it stops with no change on the host.",
+      "s3": "Create the account {account} and its home folder. It has no usable password and can only sign in with the platform's key.",
+      "s4": "Add the platform's public key to {account}'s authorized keys.",
+      "s5": "Add a sudo rule file that lets {account} change other accounts' passwords and read sudo rules without a password. Existing sudo settings stay as they are.",
+      "after": "Then on the platform: test sign-in as {account}; if it passes, take an inventory of this host's accounts.",
+      "afterNoInventory": "Then on the platform: test sign-in as {account}.",
+      "ruleFile": "Contents of /etc/sudoers.d/custodexa-executor (program paths follow where they actually are on this host):",
+      "ruleNote": "The first rule can change the password of any account on the host, including root, which is the same as giving root to {account}; the platform needs it to rotate passwords. The second only reads sudo rules so inventory can tell who is privileged.",
+      "batchTitle": "What will happen on each host",
+      "expand": "Expand",
+      "collapse": "Collapse",
+      "batchLogin": "each host's default account"
+    },
+    "total": {
+      "one": "Bastion service accounts on {n} hosts will use this key (including this one).",
+      "leak": "If the shared private key leaks, all {n} hosts may be affected.",
+      "retrySelected": "{m} hosts are selected for this retry.",
+      "check": "I understand this key will be used on {n} hosts",
+      "batch": "Bastion service accounts on {n} hosts will use this key (including these {m}).",
+      "created": "Bastion service accounts on {n} hosts will use this key (all in this job).",
+      "createdAdvice": "The private key never leaves the platform; to limit the impact, create a key for each host instead.",
+      "retry": "Bastion service accounts on {n} hosts will use this key.",
+      "changedTitle": "Not submitted",
+      "changedBody": "You confirmed {from} hosts. The total is now {n} hosts. Please confirm again.",
+      "retryTitle": "Retry not started",
+      "retryBody": "The original job was confirmed for {from} hosts. Review the new total of {n} hosts.",
+      "unavailable": "The total number of hosts for this key is not available yet, so you cannot submit."
+    },
+    "progress": {
+      "queuedTitle": "Queued",
+      "queuedBody": "Other deployments are ahead; this starts automatically. You can cancel now.",
+      "cancel": "Cancel",
+      "runningTitle": {
+        "provision": "Setting up on the host",
+        "redeploy": "Redeploying to the host",
+        "remove": "Removing from the host",
+        "verify": "Testing sign-in and taking inventory"
+      },
+      "runningBody": "Connecting as {login}. You can close the drawer or leave; it continues in the background, and this section shows the latest progress when you return.",
+      "runningBodyNoLogin": "You can close the drawer or leave; it continues in the background, and this section shows the latest progress when you return.",
+      "viewJob": "View on the job page",
+      "locked": "A deployment is in progress. You can replace or clear once it ends.",
+      "stale": "Progress is not updating: below is what was loaded at {time}. The job continues in the background and updates will be retried.",
+      "cancelled": "Cancelled while queued; this host was not contacted.",
+      "cancelTooLate": "It has already started and cannot be cancelled; it will finish and record the result.",
+      "queuedBodyBatch": "Other deployments are ahead; this one starts automatically when its turn comes. This host is part of a job with several hosts; to cancel, open the job page."
+    },
+    "step": {
+      "register": "Register",
+      "registerReverted": "Register (rolled back)",
+      "connect": "Connect as root",
+      "host": {
+        "provision": "Create on host",
+        "redeploy": "Deploy on host",
+        "remove": "Remove from host"
+      },
+      "clear": "Clear platform setting",
+      "login_check": "Test sign-in",
+      "inventory": "Inventory",
+      "unknown": "{step} (unknown)",
+      "listLabel": "Steps",
+      "state": {
+        "done": "Done",
+        "active": "In progress",
+        "failed": "Failed",
+        "unknown": "Result unknown",
+        "reverted": "Rolled back",
+        "pending": "Not reached",
+        "interrupted": "Interrupted"
+      },
+      "fallback": "a step"
+    },
+    "single": {
+      "created": "{account} was created on the host, the test sign-in passed, and an inventory has started.",
+      "createdLogin": "The platform did not change {login}, which was used to create it: its password, keys and host settings are as before. Whether to revoke its rights or change its password is up to you.",
+      "createdNoInventory": "{account} was created on the host and the test sign-in passed.",
+      "adopted": "{account} on the host was taken over, the test sign-in passed, and an inventory has started.",
+      "adoptedNoInventory": "{account} on the host was taken over and the test sign-in passed.",
+      "redeployed": "{account} was redeployed and the test sign-in passed.",
+      "verified": "The test sign-in as {account} passed, and an inventory has started.",
+      "verifiedNoInventory": "The test sign-in as {account} passed.",
+      "justCreated": "Just created",
+      "inventoryStarted": "The inventory has started.",
+      "viewInventory": "View this host's inventory",
+      "removed": "{account} was removed from the host and the platform setting was cleared.",
+      "removedDetail": "The account, its home folder and sudo rule file were deleted from the host; the platform-generated key was deleted from the platform.",
+      "removedKeptDetail": "The account and its home folder were deleted from the host; the platform-generated key was deleted from the platform.",
+      "removedSharedDetail": "The account, its home folder and sudo rule file were deleted from the host; the shared key stays in the credential library.",
+      "removedAdopted": "The sudo rule and public key the platform added were taken off {account} on the host, and the platform setting was cleared.",
+      "removedAdoptedKept": "The platform setting for {account} was cleared, and the platform public keys that could be identified were taken off. The sudo rule file is still on the host because its content did not match; ask the host administrator to check it.",
+      "removedAdoptedDetail": "The account itself, its home folder and other keys are still there.",
+      "removedUnknown": "Removal finished on the host and the platform setting was cleared.",
+      "removedUnknownDetail": "Check the host to see whether the account and its home folder are still there.",
+      "notCreated": "Not created: {reason}",
+      "notDeployed": "Not deployed: {reason}",
+      "notRemoved": "Not removed: {reason}",
+      "notVerified": "Not finished: {reason}",
+      "revertedNote": "Nothing changed on the host; this host still has no bastion service account, and rotation and inventory work as before.",
+      "notReadyTitle": "Not ready on the host: stopped at {step}",
+      "ruleWriteBody": "The account was created and the public key added, but writing the sudo rule failed. Retrying connects to the host again and continues from there without recreating the account or changing the key.",
+      "ruleNotRestoredBody": "The account was created, but writing the sudo rule failed.",
+      "noReportBody": "Signed in and got root, but the host reported nothing after the work was sent; it may have done nothing or only part of it. A retry checks the host before continuing.",
+      "notDeployedYet": "Deployment not finished: stopped at {step}",
+      "notRemovedYet": "Removal not finished: stopped at {step}",
+      "impact": "Until a retry succeeds or the setting is cleared, rotation and inventory through the bastion service account will fail on this host.",
+      "retry": "Retry this host",
+      "unknownTitle": "Interrupted: the result on the host is unknown",
+      "unknownBody": "The host may have done nothing, only part of the work, or all of it. A retry checks the host before continuing.",
+      "sourceMaybeChanged": "Writing failed while applying the current source address list. The host may still have the old setting or may already have the new one.",
+      "retryKeepsOptions": "\"Retry this host\" keeps the options chosen this time, takes the source address list now in Security Policies, and writes to the host again. To choose a different source restriction, use \"Redeploy\" below.",
+      "hostReported": "Host reported: {text}",
+      "diagNote": "Message from the host (visible only to people who manage this host's bastion service account; deleted after 30 days)",
+      "diagExpired": "The message from the host was deleted after 30 days.",
+      "diagShow": "Show the message from the host",
+      "diagHide": "Hide the message from the host",
+      "checkSource": "This host is source-restricted: the list in Security Policies may not match the address the platform actually uses. \"Test again\" only signs in again and does not change the host. After changing the list, choose \"Redeploy\" and \"Apply the current list\" to put the new list on the host.",
+      "checkImpact": "Until sign-in works or the setting is cleared, rotation and inventory through the bastion service account will fail on this host.",
+      "takeOver": "Take over this account",
+      "takeOverAgain": "Take over again",
+      "existsTitle": "Not created: the host already has {account}",
+      "existsBody": "The platform did not create it and left it untouched; nothing changed on the host. This host still has no bastion service account.",
+      "existsNext": "Next: to let the platform use this account, choose \"Take over this account\"; or pick another name and choose \"Create on the host\".",
+      "mismatchTitle": "Not removed: {account} on the host is not the one the platform created",
+      "mismatchBody": "It may have been deleted and recreated with the same name. Nothing was deleted on the host, and the platform setting is still there.",
+      "mismatchNext": "Next: have the host administrator check what the account is used for, compare the public key and sudo rules, and withdraw only the access confirmed to be the platform's. After that is confirmed, use \"Clear\" to remove the platform setting.",
+      "adoptedMismatchTitle": "Not deployed: {account} on the host is no longer the one that was taken over",
+      "adoptedMismatchBody": "It may have been deleted and recreated with the same name. Nothing was written, and the platform setting is unchanged.",
+      "adoptedMismatchNext": "Next: check what the account is used for on the host. To let the platform use the current one, choose \"Take over again\"; you will be asked to confirm the consequences.",
+      "retryFailed": "The retry was not submitted. Try again later.",
+      "stage": {
+        "EXECUTOR_HOST_CREATE_ACCOUNT_FAILED": "creating the account",
+        "EXECUTOR_HOST_KEY_WRITE_FAILED": "writing the public key",
+        "EXECUTOR_HOST_RULE_SYNTAX_FAILED": "writing the sudo rule",
+        "EXECUTOR_HOST_RULE_WRITE_FAILED": "writing the sudo rule"
+      },
+      "stageFallback": "\"{step}\"",
+      "removedHostDetail": "The account, its home directory and the sudo rule file were deleted from the host.",
+      "removedHostKeptDetail": "The account and its home directory were deleted from the host.",
+      "sharedKeyStays": "The shared key stays in the credential library.",
+      "resultUnread": "This job has ended, but the result for this host could not be read. The settings shown above are current.",
+      "takeOverUnavailable": "The key settings used last time could not be read, so you cannot take over from here. Ask an administrator who can see that shared key, or create the account again under a different name."
+    },
+    "deployment": {
+      "title": "On the host",
+      "origin": {
+        "created": "Created by the platform",
+        "adopted": "Taken over",
+        "none": "No platform deployment record"
+      },
+      "state": {
+        "deployed": "Deployed",
+        "pending": "Not ready"
+      },
+      "lastDeployed": "Last deployed {time}",
+      "source": {
+        "label": "Source restriction",
+        "unrestricted": "None",
+        "restricted": "Platform source addresses only ({n})",
+        "outdated": "Differs from current setting",
+        "uncertain": "Unknown",
+        "uncertainNote": "The last redeployment was changing the source restriction but did not get a definite result. You will be asked to choose next time you redeploy.",
+        "outdatedNote": "The source addresses in Security Policies changed after this deployment; the host still has the old list. Redeploy to apply the current list ({n} entries).",
+        "outdatedNoteNoCount": "The source addresses in Security Policies changed after this deployment; the host still has the old list. Redeploy to apply the current list."
+      },
+      "redeploy": "Redeploy",
+      "remove": "Remove from host",
+      "deploy": "Deploy to host",
+      "noneNote": "There is no deployment record for this account, so the platform does not know who prepared it or whether sources are restricted, and cannot remove it from the host. When it is no longer needed, first have the host administrator compare the public key and sudo rules and withdraw only the access confirmed to be the platform's. Keep the account and its home folder, and choose \"Clear\" last.",
+      "noneUntested": "If the account does not exist on the host yet, \"Deploy to host\" creates it.",
+      "lastCheck": {
+        "label": "Last test sign-in",
+        "passed": "Passed {time}",
+        "failed": "Failed {time}",
+        "untested": "Not tested yet",
+        "unknown": "The last result could not be loaded"
+      },
+      "blockedPassword": "This bastion service account uses a password. The platform can only deploy key-based accounts; to deploy it, use \"Replace\" to switch to a key first.",
+      "blockedNoKey": "The platform has no public key for this key, so it cannot write it to the host. Save the key again in the credential library, or use \"Replace\" to pick another key.",
+      "untestedBody": "Set up this account on the host, then select \"Test sign-in\" to confirm."
+    },
+    "clear": {
+      "created": "This account was created on the host by the platform. Clearing changes only the platform setting: {account}, its sudo rule and key stay on the host, the platform will no longer recognize them, and \"Remove from host\" will no longer be available. To delete them from the host too, use \"Remove from host\" instead.",
+      "adopted": "The platform added a sudo rule and public key to {account} on the host. Clearing changes only the platform setting; they stay on the host and the platform will no longer recognize them. To take them off, use \"Remove from host\"; it lists what will be removed before it runs.",
+      "useRemove": "Remove from host instead"
+    },
+    "redeploy": {
+      "title": "Redeploy to the host",
+      "titleFirst": "Deploy to the host",
+      "account": "Bastion service account {account}",
+      "desc": "Rewrites the sudo rule and public key on the host with the current key; the key is not changed. If the account is missing on the host, the platform creates it again. A test sign-in runs afterwards.",
+      "descFirst": "Writes the sudo rule and public key to the host with the current key; the key is not changed. If the account is missing on the host, the platform creates it. A test sign-in runs afterwards.",
+      "existingLabel": "If the host already has an account with this name that the platform did not create",
+      "stop": "Stop and leave it alone",
+      "stopDesc": "This host fails with no change on the host.",
+      "takeOver": "Take over this account",
+      "takeOverDesc": "Keep its password, keys and home folder; only add the platform's sudo rule and public key. You will be asked to confirm the consequences first.",
+      "existingNote": "The platform has no deployment record for this host, so it cannot tell beforehand whether the account exists; if not, it creates it.",
+      "submit": "Start deployment",
+      "failedTitle": "Not deployed",
+      "skippedTitle": "Not deployed: {reason}"
+    },
+    "source": {
+      "label": "Where sign-in is allowed from",
+      "keep": "Keep the current setting",
+      "keepRestricted": "Platform source addresses only ({n} entries), the list from that deployment.",
+      "keepOutdated": "Different from the current list.",
+      "keepUnrestricted": "Not restricted now.",
+      "apply": "Apply the current list ({n} entries)",
+      "applyEmpty": "Apply the current list",
+      "applyDesc": "Uses \"Platform source addresses to hosts\" in Security Policies. Addresses not on the list cannot sign in with this key.",
+      "none": "No restriction",
+      "noneDesc": "Any restriction on the host is removed, and this key can sign in from anywhere.",
+      "unknownFirst": "The platform has no deployment record for this host, so it does not know whether sources are restricted. Choose one to start.",
+      "unknownUncertain": "The last redeployment did not get a definite result, so it is unknown whether sources are restricted on the host. Choose one to start.",
+      "applyRiskTitle": "After applying",
+      "keepBatch": "Keep each host's current setting (default)",
+      "keepBatchDesc": "Restricted hosts keep the list from their deployment; the rest stay unrestricted. Hosts whose setting is unknown are listed in the next step.",
+      "batchNote": "The key does not change. If the account is missing on a host, the platform creates it; if an account with the same name exists that the platform did not create, that host stops. To take it over, do it from that asset."
+    },
+    "adopt": {
+      "title": "Take over the existing {account} on the host?",
+      "p1": "The platform adds two passwordless sudo rules to this account, one of which (password change) is equivalent to root, and adds the platform's public key to its authorized keys.",
+      "p2": "The account keeps its existing password and keys. Everyone and every key that can already sign in as {account} will be able to get root without going through the platform, and the platform's recordings and audit will not see it.",
+      "p3": "This applies to root and system accounts too. The platform does not change its password, home folder or other keys; \"Remove from host\" later only takes off what the platform added. Exception: if the platform creates the account again later, removal deletes it with its home folder.",
+      "check": "I understand that every existing way to sign in as {account} will get root-equivalent rights",
+      "submit": "Take over and deploy"
+    },
+    "remove": {
+      "title": "Remove {account} from the host?",
+      "intro": "The platform signs in to {host}, deletes the items below, then clears the bastion service account and this key on the platform.",
+      "introShared": "The platform signs in to {host}, deletes the items below, then clears the bastion service account on the platform. The shared key stays in the credential library.",
+      "deleted": "Deleted",
+      "del1": "The account {account}",
+      "del2": "Its home folder and everything in it, which cannot be undone",
+      "del3": "The sudo rule file written by the platform",
+      "kept": "Not deleted",
+      "keep1": "Files owned by {account} outside its home folder",
+      "keep2": "Its scheduled jobs (such as crontab)",
+      "keep3": "{login} and other accounts on the host",
+      "check": "Before deleting, the platform compares the account on the host with the records it has. If it finds a mismatch, it stops: nothing is deleted and the platform setting stays.",
+      "adoptedTitle": "Take off what the platform added to {account} on the host?",
+      "adoptedIntro": "This account was taken over, so the platform only takes off what it added, then clears the bastion service account on the platform.",
+      "taken": "Taken off",
+      "take2": "The platform's line in {account}'s authorized keys",
+      "untouched": "Left as is",
+      "stay1": "The account {account}, its password and home folder",
+      "stay2": "Other keys in its authorized keys",
+      "adoptedException": "Exception: if the account disappeared from the host after it was taken over and the platform created it again, the account and its home folder are deleted. This cannot be undone. If unsure, check the host and back up first.",
+      "submit": "Remove from host",
+      "adoptedSubmit": "Take off what the platform added",
+      "batchTitle": "Remove the bastion service account from {n} hosts",
+      "batchIntro": "Each host is processed separately. After a successful removal, the platform clears that host's bastion service account setting and deletes its dedicated key. Shared keys stay in the credential library.",
+      "batchKind": "In this selection",
+      "batchCreated": "Created by the platform",
+      "batchCreatedDesc": "Deletes the account, its home folder and everything in it (cannot be undone), and the sudo rule file written by the platform. Its files outside the home folder and scheduled jobs are not deleted.",
+      "batchAdopted": "Taken over",
+      "batchAdoptedDesc": "Only takes off the sudo rule file written by the platform and the platform's public key line; the account, home folder and other keys are untouched. Exception: accounts the platform created again after taking them over are deleted with their home folders.",
+      "batchCheck": "For accounts the platform created, it first compares the account on the host with the records it has. If it finds a mismatch, nothing is deleted on that host and it is marked failed.",
+      "batchType": "Type {n} to confirm",
+      "batchSubmit": "Remove from {n} hosts",
+      "batchPlaceholder": "Type {n}",
+      "failedTitle": "Not removed",
+      "skippedTitle": "Not removed: {reason}",
+      "keep3Plain": "The account used to sign in, and all other accounts on the host"
+    },
+    "verify": {
+      "title": "Test sign-in and take an inventory of this host?",
+      "body": "Nothing is written to the host. The platform tests signing in as {account}; if it passes, it takes an inventory of this host's accounts.",
+      "submit": "Start",
+      "failedTitle": "Not started"
+    },
+    "batch": {
+      "button": "Bastion service account",
+      "selectFirst": "Select assets below to use \"Bastion service account\".",
+      "clearScope": "Clear scope",
+      "menu": {
+        "provision": "Create on the host",
+        "redeploy": "Redeploy",
+        "remove": "Remove from the host",
+        "verify": "Test sign-in and inventory",
+        "has": "This host already has one",
+        "hasNot": "This host does not have one yet",
+        "unsupported": "Only Linux hosts managed over SSH are supported",
+        "loading": "Loading this host's state",
+        "loadFailed": "This host's state could not be loaded"
+      },
+      "pageAll": "All {n} on this page are selected.",
+      "selectAll": "Select all {total} matching the filter",
+      "selectAllNote": "For \"Bastion service account\" only",
+      "allSelected": "All {total} matching the filter are selected (across pages).",
+      "onlyPage": "Select this page only",
+      "othersDisabled": "Move, Add tags and Delete work only on assets selected on this page",
+      "overLimit": "{total} assets match the filter, over the limit of 500 per job, so they cannot all be selected. Narrow the filter first (for example by node or tag).",
+      "selecting": "Loading all {total}…",
+      "selectFailed": "Not selected: the full list could not be loaded, so only this page is selected. Try again.",
+      "selectChanged": "Not selected: the list changed while loading, so only this page is selected. Try again."
+    },
+    "wizard": {
+      "title": "Bastion service account: {n} hosts",
+      "step1": "Action and options",
+      "step2": "Pre-check",
+      "step3": "Confirm and submit",
+      "actionLabel": "What to do",
+      "actionDesc": {
+        "provision": "Hosts without a bastion account: sign in, create the account, sudo rule and key, then test sign-in and take an inventory.",
+        "redeploy": "Hosts with a key-based bastion account: rewrite the rule and public key with the current key, keeping each host's source restriction by default.",
+        "remove": "Accounts the platform created or took over: remove from the host, then clear the platform setting.",
+        "verify": "Hosts with a bastion account: no writes; check sign-in, then take an inventory."
+      },
+      "removeNote": "Accounts the platform created are deleted together with their home folder and everything in it. For accounts taken over, usually only the rule and public key the platform added are taken off, but the account may also be deleted with its home folder, so check it and back up first. Step 3 asks you to type the number of hosts to confirm.",
+      "verifyNote": "Nothing is written to the hosts, and the hosts' default accounts are not used.",
+      "nextNote": "The next step checks platform data only and does not connect to any host.",
+      "toCheck": "Next: pre-check",
+      "toConfirm": "Next: confirm and submit",
+      "back": "Back",
+      "backPlain": "Back",
+      "willRun": "Will run",
+      "willSkip": "Will skip",
+      "firstContact": "First connection",
+      "skipReason": "Why hosts are skipped",
+      "hosts": "Hosts",
+      "firstTitle": "{n} hosts have no recorded host fingerprint",
+      "firstBody": "The first connection records each host's current fingerprint and sends each default account's password or key. Make sure these hosts are on a trusted network.",
+      "laterTitle": "Some things are known only after connecting",
+      "laterBody": "For example, whether the default account can get root or whether the host already has the account. These are checked per host while running; a host that fails stops with a reason and does not affect the others.",
+      "src": {
+        "title": "Current source restriction",
+        "restricted": "Restricted",
+        "restrictedDesc": "Rewritten with the list from that deployment.",
+        "outdatedDesc": "On {d} of them the list differs from Security Policies now; to use the current list, go back and choose \"Apply the current list\".",
+        "unrestricted": "Not restricted",
+        "unrestrictedDesc": "Stays unrestricted.",
+        "unknown": "Unknown",
+        "unknownDesc": "No deployment record, or the last deployment did not get a definite result."
+      },
+      "unk": {
+        "title": "What to do with these {c} hosts",
+        "skip": "Leave them out this time",
+        "default": "Default",
+        "skipDesc": "These {c} are skipped, the rest go ahead.",
+        "applyDesc": "Only for these {c}.",
+        "noneDesc": "Any restriction on the host is removed."
+      },
+      "res": {
+        "run": "Will run",
+        "skip": "Skipped",
+        "keepRestricted": "Keep: {n} entries",
+        "keepOutdated": "Keep: {n} entries, different from the current list",
+        "keepNone": "Keep: no restriction",
+        "apply": "Apply the current list ({n} entries)",
+        "none": "No restriction",
+        "pending": "Decided on the host: created if the account is missing; fails if an account with this name exists.",
+        "first": "First connection"
+      },
+      "filter": {
+        "all": "All {n}",
+        "run": "Will run {n}",
+        "skip": "Will skip {n}"
+      },
+      "col": {
+        "login": "Sign-in account",
+        "result": "Result",
+        "asset": "Asset"
+      },
+      "unavailableTitle": "{n} hosts cannot be submitted",
+      "unavailableBody": "These {n} no longer exist or are no longer in your scope (they may have just been deleted or moved out of your node). The whole selection cannot be submitted: go back to the asset list, refresh, and select again. The numbers below only count the other {m}.",
+      "backToAssets": "Back to assets",
+      "sum": {
+        "action": "Action",
+        "hosts": "Hosts",
+        "hostsValue": "{n} will run; {m} more are skipped and listed in the job with the reason",
+        "hostsAll": "{n} will run",
+        "login": "Sign-in account",
+        "key": "Key",
+        "account": "Account name",
+        "source": "Source restriction",
+        "after": "Afterwards",
+        "afterBoth": "Test sign-in, then inventory",
+        "afterCheck": "Test sign-in",
+        "owner": "Owner of the new key",
+        "keyGenerate": "A new key for each host",
+        "keyShared": "Shared key \"{name}\" from the credential library",
+        "keySharedNew": "Create a shared key used by all {n} hosts in this job",
+        "keyExisting": "Each host's current key",
+        "unknownSource": "The {c} hosts whose setting is unknown"
+      },
+      "submitNote": "The job page opens after you submit. You can leave it; the job continues in the background. 400-plus hosts take roughly one to two hours.",
+      "submit": "Submit {total} hosts, {n} will run",
+      "submitFailed": "Not submitted",
+      "checking": "Checking these {n} hosts…",
+      "checkFailed": "The check did not finish",
+      "recheck": "Check again",
+      "nothingToRun": "No host in this selection will run, so it cannot be submitted.",
+      "pickKey": "Choose a shared key to continue.",
+      "tooMany": "Up to {max} hosts at a time; {n} are selected. Narrow the selection.",
+      "noneSelected": "No hosts selected.",
+      "firstBodyVerify": "The first connection records each host's current fingerprint and signs in with its bastion service account. Make sure these hosts are on a trusted network.",
+      "unavailableOnSubmit": "These {n} hosts no longer exist or are no longer in your scope (they may have just been deleted or moved out of your nodes). The whole batch was not submitted: go back to the asset list, refresh, and select again."
+    },
+    "action": {
+      "provision": "Create on hosts",
+      "redeploy": "Redeploy",
+      "remove": "Remove from hosts",
+      "verify": "Test sign-in and inventory only",
+      "unknown": "Other action"
+    },
+    "jobs": {
+      "title": "Account deployment",
+      "desc": "Jobs that create, redeploy or remove bastion service accounts on hosts, or run test sign-ins and inventory in bulk. See each host's progress and result inside the job.",
+      "col": {
+        "job": "Job",
+        "action": "Action",
+        "hosts": "Hosts",
+        "results": "Results",
+        "by": "Started by",
+        "submitted": "Submitted",
+        "ended": "Ended",
+        "actions": "Actions"
+      },
+      "view": "View",
+      "retryOf": "Retry of #{id}",
+      "loading": "Loading jobs",
+      "failedTitle": "The job list could not be loaded",
+      "failedBody": "This does not mean there are no jobs. Deployments in progress are not affected and continue in the background.",
+      "reload": "Reload",
+      "emptyTitle": "No deployment jobs yet",
+      "emptyBody": "Select hosts in Assets and choose \"Bastion service account\" to start; for one host, you can also use the asset's edit drawer.",
+      "goAssets": "Go to Assets",
+      "count": "{status} {n}"
+    },
+    "jobStatus": {
+      "running": "Running",
+      "completed": "Completed",
+      "ended": "Ended",
+      "stopped": "Stopped automatically",
+      "cancelled": "Cancelled",
+      "unknown": "Status unknown"
+    },
+    "itemStatus": {
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "cancelled": "Cancelled",
+      "interrupted": "Interrupted",
+      "unknown": "Status unknown"
+    },
+    "range": "{from}–{to} of {total}",
+    "deletedAsset": "Asset deleted",
+    "job": {
+      "title": "Job #{id}: {action}",
+      "meta": {
+        "by": "Started by",
+        "submitted": "Submitted",
+        "ended": "Ended",
+        "login": "Sign-in account",
+        "key": "Key",
+        "account": "Account name",
+        "source": "Source restriction",
+        "after": "Afterwards",
+        "confirmed": "Confirmed total",
+        "keyHidden": "A shared key",
+        "keyShared": "Shared key \"{name}\"",
+        "keySharedNew": "Create a shared key",
+        "sourceKeep": "Each host's current setting",
+        "sourceApply": "Platform source addresses only ({n})",
+        "adopt": "Takes over an existing account"
+      },
+      "progress": "{done} have a result, {left} to go",
+      "autoUpdate": "This page updates automatically. You can leave; the job continues in the background.",
+      "cancelButton": "Cancel {n} queued hosts",
+      "cancelTitle": "Cancel {n} queued hosts?",
+      "cancelBody1": "The {n} hosts not yet started will not be contacted. The {m} in progress will finish and be recorded as usual.",
+      "cancelBody2": "After the job ends, use \"Retry…\" to process the cancelled hosts again without selecting assets again.",
+      "cancelNo": "Keep running",
+      "cancelYes": "Cancel {n} hosts",
+      "cancelDone": "Cancelled {n} queued hosts; the job ends once the {m} in progress finish.",
+      "cancelDoneEnded": "Cancelled {n} queued hosts; the job has ended.",
+      "retryDone": "Opened new job #{id} ({n} hosts).",
+      "retryNone": "This job has no hosts to retry now. Refresh and check again.",
+      "cancelNothing": "No queued hosts are left to cancel; the page has been updated.",
+      "col": {
+        "asset": "Asset",
+        "login": "Sign-in",
+        "status": "Status",
+        "progress": "Progress, where it stopped, and why",
+        "time": "Start / end"
+      },
+      "sorted": "Sorted by status: running, failed and interrupted, succeeded, queued, skipped, cancelled; newest first within each",
+      "filterAll": "All",
+      "reason": "Reason",
+      "reasonAll": "All reasons",
+      "loadFailedTitle": "This job could not be loaded",
+      "loadFailedBody": "It continues in the background and is not affected.",
+      "notFoundTitle": "Job not found",
+      "notFoundBody": "It may not exist, or none of its hosts are in your scope.",
+      "itemsFailed": "The per-host results could not be loaded",
+      "loading": "Loading this job",
+      "staleTitle": "Progress is not updating",
+      "staleBody": "Below is what was loaded at {time}. The job continues in the background and updates will be retried.",
+      "updateNow": "Update now",
+      "noMatch": "No matching hosts",
+      "noMatchFilters": "Current filters: {filters}.",
+      "clearFilters": "Clear filters",
+      "filterJoin": ", ",
+      "filterCategory": {
+        "ready": "can be retried once the cause is fixed",
+        "credential_check": "check the account and password first",
+        "host_check": "host administrator check first",
+        "not_started": "cancelled before starting"
+      },
+      "end": {
+        "ok": "Job ended: all {ok} hosts succeeded",
+        "title": "Job ended: {parts}",
+        "part": {
+          "succeeded": "{n} succeeded",
+          "failed": "{n} failed",
+          "interrupted": "{n} interrupted",
+          "skipped": "{n} skipped",
+          "cancelled": "{n} cancelled"
+        },
+        "loginUntouched": "The sign-in accounts used on the hosts were not changed: their passwords, keys and host settings are as before. Whether to revoke their rights or change their passwords is up to you."
+      },
+      "notReady": {
+        "title": "{n} hosts have a bastion service account that cannot be used yet",
+        "part": {
+          "host": "{n} write failures",
+          "interrupted": "{n} interrupted",
+          "check": "{n} failed test sign-in"
+        },
+        "body": "{parts}. Until a retry succeeds or the setting is cleared, password rotation and inventory through the bastion service account will fail on these {n} hosts."
+      },
+      "restore": {
+        "title": "The sudo rule file could not be restored on {n} hosts: check them first",
+        "body": "After the write failed on these {n} hosts, the platform could not put the sudo rule file back, so their sudo rules may be half new and half old. Ask the host administrator to check /etc/sudoers.d/custodexa-executor on them, then retry or remove from the host."
+      },
+      "kept": {
+        "title": "The sudo rule file is still on {n} hosts",
+        "body": "On these {n} hosts the rule file was not what the platform wrote for this account, so it was left as is. Whether to delete the file is up to the host administrator."
+      },
+      "more": "{names} and {m} more",
+      "retry": "Retry…",
+      "retryNote": "{n} hosts did not finish: {a} can be retried once the cause is fixed, {b} need a password or host check first. You choose which reasons to retry next.",
+      "retryNoteReady": "{n} hosts did not finish and can be retried once the cause is fixed. You choose which reasons to retry next.",
+      "retryNoteCheck": "{n} hosts did not finish and need a password or host check first. You choose which reasons to retry next.",
+      "notStartedNote": "{n} hosts were cancelled and never contacted.",
+      "group": {
+        "title": "Why hosts did not finish, and what to do",
+        "hosts": "Hosts",
+        "only": "Show these {n}",
+        "notAdvised": "Do not retry as is",
+        "unavailable": "Rotation and inventory unavailable",
+        "hostCheckTitle": "Writing to the host failed, and the sudo rule file was not restored",
+        "hostCheckBody": "Ask the host administrator to check the rule file first, then retry or remove from the host.",
+        "revertedNote": "Rolled back: no bastion service account is left on the platform, and rotation and inventory work as before."
+      },
+      "stop": {
+        "title": "Job stopped automatically: the last {t} hosts all failed because sign-in or the sudo password was rejected",
+        "rest": "The remaining {n} hosts were not contacted and are cancelled.",
+        "flightAll": "The {m} in progress finished and also failed.",
+        "flight": "The {m} in progress finished; {f} of them failed.",
+        "guess": "The default account password for these hosts is probably wrong.",
+        "why": "To avoid trying the same wrong password on hundreds of hosts and locking the account, the platform stopped. Check the password in the credential library, then choose \"Retry…\" and pick what to retry.",
+        "back": "The {n} hosts that were never contacted can be brought back without selecting assets again.",
+        "openCredentials": "Open the credential library in a new tab"
+      },
+      "outOfScope": "This job has {n} more hosts outside your scope; they are not listed or counted above.",
+      "cancelNoResponse": "No response from the server, so it is not known whether the hosts were cancelled. After the page updates, check whether any hosts are still queued.",
+      "cancelFailed": "Not cancelled"
+    },
+    "item": {
+      "queued": "Starts automatically when its turn comes",
+      "done": {
+        "provision": "Created; the test sign-in passed and an inventory has started.",
+        "provisionNoInventory": "Created; the test sign-in passed.",
+        "redeploy": "Redeployed; the test sign-in passed.",
+        "remove": "Removed from the host, and the platform setting was cleared.",
+        "verify": "The test sign-in passed and an inventory has started.",
+        "verifyNoInventory": "The test sign-in passed.",
+        "unknown": "Done."
+      },
+      "skipped": "Skipped: {reason}",
+      "skippedNote": "Skipped at submission; not contacted.",
+      "cancelled": "Cancelled; not contacted",
+      "cancelledNote": "The bastion service account on the host and the platform is unchanged.",
+      "notReady": "The bastion service account is set on the platform but cannot be used yet.",
+      "defaultChanged": "{old} was used at submission; the default account is now {now}. The platform does not switch automatically; submit again to use {now}.",
+      "checkSource": "This job restricted sources: the list in Security Policies may not match the address the platform actually uses. Check the list first; retrying rewrites this host with the current list, then tests sign-in again.",
+      "checkSourceKeep": "This host is source-restricted: the list on the host may not match the address the platform actually uses."
+    },
+    "reasonFallback": {
+      "title": "Not finished; there is no description for the cause yet",
+      "detail": "Refresh the page and look again. If you still see this, give the job number and code {code} to your administrator.",
+      "detailNoCode": "Refresh the page and look again. If you still see this, give the job number to your administrator."
+    },
+    "retry": {
+      "title": "Retry job #{id}",
+      "cat": {
+        "ready": "Can be retried once the cause is fixed",
+        "credential_check": "Check the account and password first: another attempt records another wrong password and the host may lock the account",
+        "host_check": "Ask the host administrator to check first: the sudo rule file on these hosts may be half new and half old",
+        "not_started": "Cancelled before starting",
+        "other": "Other"
+      },
+      "submit": "Retry {n} hosts",
+      "submitNone": "Retry",
+      "intro": "Opens a new job with the same options.",
+      "introApply": "Opens a new job with the same options and the source restriction \"Apply the current list\".",
+      "introKey": "A new job will use the same options and the key \"{key}\".",
+      "introKeyHidden": "A new job will use the same options and shared key.",
+      "introKeyApply": "Opens a new job with the same options, the key \"{key}\" and the source restriction \"Apply the current list\".",
+      "introKeyHiddenApply": "A new job will use the same options and shared key, with the source restriction \"Apply the current list\".",
+      "write": {
+        "provision": "{n} hosts continue the steps that create the account on the host, which may write to the host.",
+        "redeploy": "{n} hosts continue the steps that redeploy, which may write to the host.",
+        "remove": "{n} hosts continue the steps that remove the account from the host, which may write to the host."
+      },
+      "rewrite": "{n} were refused at the test sign-in, so they are also rewritten on the host and tested again.",
+      "useCurrentList": "All writes use the current list in Security Policies.",
+      "checkOnly": "{n} only redo the test sign-in and inventory.",
+      "clearOnly": "{n} are already removed from the host; only the platform setting is cleared.",
+      "fresh": {
+        "provision": "None of these {n} hosts was contacted; they run the steps that create the account from the beginning, which may write to the host.",
+        "redeploy": "None of these {n} hosts was contacted; they run the steps that redeploy from the beginning, which may write to the host.",
+        "remove": "None of these {n} hosts was contacted; they run the steps that remove the account from the host from the beginning, which may write to the host."
+      },
+      "pick": "Choose at least one to submit.",
+      "pickCredential": "Check the password in the credential library first.",
+      "autoStopped": "Stopped automatically before starting",
+      "failed": "Not retried",
+      "invalidGroups": "Retry not started. Reopen \"Retry…\" and select at least one valid group.",
+      "unavailable": "{n} of the hosts to retry no longer exist or are no longer in your scope, so nothing was submitted. Refresh this page, then choose other reasons."
+    },
+    "policySource": {
+      "usage": "Used only when a deployment restricts sources. IP addresses or ranges, comma-separated, up to 16.",
+      "risk": "If the platform's address changes and this list is not updated and redeployed first, restricted hosts reject the bastion service account.",
+      "learnMore": "Learn more",
+      "checked": "Checked entries:",
+      "empty": "Not set; source restriction cannot be chosen at deployment.",
+      "err": {
+        "hostBits": "Range written incorrectly; a /{p} range should be {canonical}",
+        "prefixZero": "Same as no restriction, so it cannot be used; to not restrict, just leave source restriction unchecked at deployment",
+        "hostName": "Only IP addresses or ranges; host names are not allowed",
+        "wildcard": "Wildcards are not allowed; use a range instead, for example {example}",
+        "overLimit": "More than 16 entries",
+        "invalid": "Not a valid IP address or range"
+      },
+      "errLine": "{item}: {reason}",
+      "rejected": "Saving will be rejected; fix the highlighted entries first."
+    },
+    "audit": {
+      "submit": "Submitted job #{id}: {action}, {n} hosts ({key})",
+      "submitOne": "Submitted job #{id}: {action}, {asset}",
+      "submitPlain": "Submitted job #{id}: {action}, {n} hosts",
+      "keyGenerate": "a new key for each host",
+      "keySharedNew": "a new shared key",
+      "keyShared": "shared key",
+      "cancel": "Cancelled job #{id}: {n} queued hosts will not run",
+      "retry": "Retried {n} hosts of job #{id} as job #{new}",
+      "start": {
+        "provision": "Host deployment started (job #{id}): {asset}, creating {account} as {login}",
+        "redeploy": "Host deployment started (job #{id}): {asset}, redeploying {account} as {login}",
+        "remove": "Host removal started (job #{id}): {asset}, removing {account} as {login}",
+        "plain": "Host deployment started (job #{id}): {asset}"
+      },
+      "end": {
+        "done": "Host deployment ended (job #{id}): {asset}, done",
+        "stopped": "Host deployment ended (job #{id}): {asset}, stopped at {step}: {reason}",
+        "unknown": "Host deployment ended (job #{id}): {asset}, {reason}",
+        "unknownReason": "the result on the host is unknown",
+        "unknownWith": "{reason}; {note}"
+      },
+      "ipBackground": "— (run in the background by a job)",
+      "field": {
+        "job": "Job",
+        "asset": "Asset",
+        "login": "Sign-in account",
+        "account": "Bastion account",
+        "key": "Key",
+        "source": "Source restriction",
+        "adopt": "Took over existing account",
+        "result": "Result",
+        "stoppedAt": "Stopped at",
+        "reason": "Reason",
+        "confirmed": "Confirmed total",
+        "action": "Action",
+        "count": "Hosts",
+        "accountName": "Account name",
+        "after": "Afterwards",
+        "retryOf": "Retried job",
+        "cancelled": "Hosts cancelled"
+      },
+      "resultDone": "Done",
+      "resultFailed": "Failed",
+      "yes": "Yes",
+      "no": "No",
+      "assetId": "Asset #{id}",
+      "sourceKeep": "Keep each host's current setting",
+      "afterInventory": "Test sign-in, then account inventory",
+      "afterCheck": "Test sign-in",
+      "keyWithRef": "{key} (shared credential #{id})",
+      "items": "{n} entries"
+    },
+    "requestFailedTitle": "Not known whether it was submitted",
+    "requestFailed": "No response from the server. Check \"Account deployment\" for a new job before you submit again.",
+    "requestRejected": "The server did not accept the request. Refresh and try again. If it keeps happening, tell your administrator.",
+    "noPermission": "You do not currently have permission to manage this host's bastion service account. Refresh and try again.",
+    "noPermissionBatch": "You do not currently have the permission this action needs. Refresh and try again.",
+    "checkNoResponse": "No response from the server. This step writes nothing, so you can check again.",
+    "reason": {
+      "EXECUTOR_HOST_SKIP_PLATFORM_UNSUPPORTED": {
+        "title": "Not a Linux host managed over SSH",
+        "detail": "Creating on the host supports Linux only; for other hosts, prepare the account and use \"Set\"."
+      },
+      "EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS": {
+        "title": "This host already has a bastion account",
+        "detail": "If it has already been deployed, use \"Redeploy\" to rewrite the rule and public key on the host. If the last deployment did not finish, open the asset and choose \"Retry this host\" to continue. To change the account name or key, first remove the current one with \"Remove from host\", then create it again."
+      },
+      "EXECUTOR_HOST_SKIP_NO_EXECUTOR": {
+        "title": "This host has no bastion account",
+        "detail": "Use \"Create on hosts\" first."
+      },
+      "EXECUTOR_HOST_SKIP_NOT_KEY_EXECUTOR": {
+        "title": "This host's bastion account uses a password",
+        "detail": "Redeploy works only with keys; to switch to a key, use \"Replace\" on the asset first."
+      },
+      "EXECUTOR_HOST_SKIP_PUBLIC_KEY_MISSING": {
+        "title": "The public key for this key is not available",
+        "detail": "The chosen shared credential is a password or has no saved public key; pick another key."
+      },
+      "EXECUTOR_HOST_SKIP_NO_PROVISION_RECORD": {
+        "title": "There is no deployment record for this account",
+        "detail": "The platform cannot remove it from the host. When it is no longer needed, first have the host administrator compare the public key and sudo rules and withdraw only the access confirmed to be the platform's. Keep the account and its home folder, and choose \"Clear\" last."
+      },
+      "EXECUTOR_HOST_SKIP_SOURCE_UNKNOWN": {
+        "title": "Current source restriction unknown",
+        "detail": "\"Keep each host's current setting\" was chosen, but this host has no deployment record or its last result was not definite; choose a setting for it in the pre-submit check, or redeploy it from its asset."
+      },
+      "EXECUTOR_HOST_SKIP_NO_LOGIN_ACCOUNT": {
+        "title": "No usable sign-in account",
+        "detail": "This host has no default account, or the platform has no password or key for it; add one in the asset's account table."
+      },
+      "EXECUTOR_HOST_SKIP_LOGIN_IS_EXECUTOR": {
+        "title": "The chosen sign-in account is this host's bastion service account",
+        "detail": "It cannot be used to deploy or remove itself; choose another sign-in account that can get root."
+      },
+      "EXECUTOR_HOST_SKIP_ACCOUNT_NAME_TAKEN": {
+        "title": "The platform already has a sign-in account with this name on this host",
+        "detail": "The bastion service account cannot share its name; use another account name. With an existing shared key the name cannot be changed, so pick another key."
+      },
+      "EXECUTOR_HOST_SKIP_CREDENTIAL_ROTATING": {
+        "title": "A related account is being rotated",
+        "detail": "Submit again after rotation finishes."
+      },
+      "EXECUTOR_HOST_SKIP_ITEM_ACTIVE": {
+        "title": "Another deployment job for this host is still running",
+        "detail": "Submit again after it finishes."
+      },
+      "EXECUTOR_HOST_CONNECTION_FAILED": {
+        "title": "Could not reach the host",
+        "detail": "Check the address, port and network, then retry."
+      },
+      "EXECUTOR_HOST_LOGIN_FAILED": {
+        "title": "Sign-in rejected",
+        "detail": "The host rejected the sign-in account's password or key; check it in the credential library, then retry."
+      },
+      "EXECUTOR_HOST_HOST_KEY_MISMATCH": {
+        "title": "The host fingerprint differs from the record",
+        "detail": "The platform did not send the sign-in secret; verify the host, adopt the new fingerprint or reset it, then retry."
+      },
+      "EXECUTOR_HOST_HOST_KEY_CHECK_FAILED": {
+        "title": "Could not check the host fingerprint",
+        "detail": "The platform did not sign in; retry later."
+      },
+      "EXECUTOR_HOST_LOGIN_SECRET_INVALID": {
+        "title": "The sign-in password contains characters that cannot be sent",
+        "detail": "It contains line breaks or other control characters, so the platform will not send it; update it in the credential library."
+      },
+      "EXECUTOR_HOST_LOGIN_SECRET_UNAVAILABLE": {
+        "title": "The platform could not get the sign-in account's credential",
+        "detail": "The host was not contacted. In the credential library, check that this account's credential still exists and is usable, then retry; contact your administrator if it keeps happening."
+      },
+      "EXECUTOR_HOST_TIMEOUT": {
+        "title": "Timed out; the result on the host is unknown",
+        "detail": "The work may be partly or fully done; a retry checks the host before continuing."
+      },
+      "EXECUTOR_HOST_SCRIPT_TIMEOUT": {
+        "title": "The host was too slow and stopped by itself",
+        "detail": "If it stopped while checking, nothing on the host was changed; if it stopped while writing, part of the work may be done. Ask the host administrator whether the host is busy, then retry; it checks the host before continuing."
+      },
+      "EXECUTOR_HOST_SCRIPT_STOPPED": {
+        "title": "The host asked it to stop partway",
+        "detail": "Mostly seen when the host shuts down or restarts, or someone ended the process. If it stopped while checking, nothing on the host was changed; if it stopped while writing, part of the work may be done. Retry once the host is back; it checks the host before continuing."
+      },
+      "EXECUTOR_HOST_ESCALATION_DENIED": {
+        "title": "Signed in, but could not get root",
+        "detail": "The sign-in account has no sudo rights, or sudo does not let it run commands as root (including when noexec is set); give it sudo rights on the host or use another sign-in account."
+      },
+      "EXECUTOR_HOST_ESCALATION_NEEDS_PASSWORD": {
+        "title": "sudo needs a password, but the platform has only a key for this account",
+        "detail": "Add its password in the credential library, or allow sudo without a password on the host."
+      },
+      "EXECUTOR_HOST_ESCALATION_PASSWORD_REJECTED": {
+        "title": "The sign-in account's sudo password was not accepted",
+        "detail": "The saved password may be wrong, or the host may require a second factor or have locked the account. Retrying as is records another failure (some hosts count one as two) and may lock the account. Check the password in the credential library first; if it is right, ask the host administrator to check. Accounts whose sudo requires a second factor are not supported: use another sign-in account or passwordless sudo."
+      },
+      "EXECUTOR_HOST_ESCALATION_UNAVAILABLE": {
+        "title": "Could not get root with passwordless sudo, and the cause could not be determined",
+        "detail": "Check the sign-in account's sudo settings on the host (for example, whether noexec is set), or add its password in the credential library."
+      },
+      "EXECUTOR_HOST_ROOT_NOT_READY": {
+        "title": "Signed in, but root access never became ready",
+        "detail": "Nothing was sent yet and nothing on the host was changed. The sign-in account's startup file (for example .bashrc) may be waiting for input, the account may not be allowed to run commands, or the host's authentication service may be slow. Ask the host administrator to check, then retry, or use another sign-in account."
+      },
+      "EXECUTOR_HOST_SUDO_MISSING": {
+        "title": "sudo could not be found on the host",
+        "detail": "It may not be installed, or the sign-in account's shell may restrict which programs can run. Ask the host administrator to check, or sign in as root."
+      },
+      "EXECUTOR_HOST_SUDO_REQUIRES_TTY": {
+        "title": "The host's sudo requires a terminal",
+        "detail": "Ask the host administrator to turn this off (requiretty) for the sign-in account."
+      },
+      "EXECUTOR_HOST_NOT_ROOT": {
+        "title": "Still not root after escalation",
+        "detail": "Check that the host's sudo rules let the sign-in account run as root."
+      },
+      "EXECUTOR_HOST_TOOL_MISSING": {
+        "title": "Required programs are missing on the host",
+        "detail": "Account creation tools, visudo and sudo are needed; ask the host administrator to install them, then retry."
+      },
+      "EXECUTOR_HOST_SUDOERS_DIR_NOT_INCLUDED": {
+        "title": "The host's sudo settings do not include the rules folder",
+        "detail": "Nothing changed; ask the host administrator to include /etc/sudoers.d in the main sudo settings, then retry."
+      },
+      "EXECUTOR_HOST_SUDOERS_INVALID": {
+        "title": "The host's existing sudo settings have syntax errors",
+        "detail": "The platform does not touch broken settings; ask the host administrator to fix them, then retry."
+      },
+      "EXECUTOR_HOST_TOOL_PATH_UNSAFE": {
+        "title": "A program on the host is in an unsafe location",
+        "detail": "Someone other than root can write to the folder of the password-change or archive program; putting it in a passwordless rule would give that person root. Nothing changed; ask the host administrator to fix the folder permissions, then retry."
+      },
+      "EXECUTOR_HOST_ACCOUNT_EXISTS": {
+        "title": "An account with this name already exists on the host",
+        "detail": "The platform left it untouched; to use it, open the asset and choose \"Take over this account\", or pick another name."
+      },
+      "EXECUTOR_HOST_HOME_PATH_OCCUPIED": {
+        "title": "Something already exists where this account's home folder would be",
+        "detail": "It may be left from an earlier account with this name; ask the host administrator to check, then retry, or pick another name."
+      },
+      "EXECUTOR_HOST_ACCOUNT_FILES_UNSAFE": {
+        "title": "The account's home folder or key files are unsafe",
+        "detail": "The home folder, .ssh and authorized keys must belong to the account, not be writable by others, and not be links; fix them, then retry."
+      },
+      "EXECUTOR_HOST_RULE_FILE_CONFLICT": {
+        "title": "The sudo rule file on the host belongs to another account or was edited",
+        "detail": "The platform left it as is. This often happens when two assets point to the same host with different account names, or when the bastion service account was renamed after deployment. If this happened during removal, the original account, its public key and its sudo rule may still work, and the platform setting is kept: change the name back and remove again, or ask the host administrator to handle it."
+      },
+      "EXECUTOR_HOST_BUSY": {
+        "title": "Another deployment is running on the host",
+        "detail": "Retry after it finishes."
+      },
+      "EXECUTOR_HOST_SOURCE_NOT_IN_LIST": {
+        "title": "The address the platform used is not in the source address list",
+        "detail": "No restriction was written; update the list in Security Policies and retry, or deploy without restriction."
+      },
+      "EXECUTOR_HOST_SOURCE_UNKNOWN": {
+        "title": "The host could not determine the address the platform connected from",
+        "detail": "No restriction was written and nothing on the host was changed. Changing the list will not help: deploy without the restriction, or have the host administrator check and retry (mostly seen in restricted containers or hardened hosts)."
+      },
+      "EXECUTOR_HOST_HOME_PARENT_NOT_WRITABLE": {
+        "title": "The place for home folders on the host is not writable right now",
+        "detail": "Nothing on the host was changed; mostly seen when /home is read-only or served over the network. Ask the host administrator to fix it, then retry."
+      },
+      "EXECUTOR_HOST_GROUP_EXISTS": {
+        "title": "A group with this name already exists on the host",
+        "detail": "Nothing on the host was changed; ask the host administrator whether the group is still needed, delete it and retry, or use another account name."
+      },
+      "EXECUTOR_HOST_ACCOUNT_TOOL_LEFTOVER": {
+        "title": "A leftover temporary file sits next to the host's account files",
+        "detail": "This attempt changed nothing on the host. While the file is there, no password can be changed and no account created on this host. Ask the host administrator to make sure nothing else is editing accounts, delete the file named in the host's message, then retry."
+      },
+      "EXECUTOR_HOST_REMOVE_RESIDUE": {
+        "title": "No account with the current name was found on the host, but something is left behind",
+        "detail": "The home folder or the group with the same name is still there; the platform could not delete it, or could not confirm it is safe to delete (the host's message says which). The account may have been renamed, so the platform setting was not cleared. Have the host administrator check the original name and the files left behind, deal with them, then retry. If the platform will not do the removal, have them compare the public key and sudo rules and withdraw only the access confirmed to be the platform's. After that is confirmed, use \"Clear\" to remove the platform setting."
+      },
+      "EXECUTOR_HOST_REMOVE_ENTRIES_SHARED": {
+        "title": "The account's group has other members, or the account file lists this name more than once",
+        "detail": "Nothing was deleted; this host's account tool would delete them too. Ask the host administrator to sort it out, then retry."
+      },
+      "EXECUTOR_HOST_CREATE_ACCOUNT_FAILED": {
+        "title": "Writing to the host failed: the account was not created",
+        "detail": "Expand to see what the host reported, fix it, then retry. If it stops here again, use \"Remove from host\" to clear the half-made account, then create it again."
+      },
+      "EXECUTOR_HOST_RULE_SYNTAX_FAILED": {
+        "title": "Writing to the host failed: the new sudo rule failed the syntax check",
+        "detail": "It did not take effect and the host's sudo settings are unchanged; the account and public key are already in place. Expand to see the host's message; a retry continues from here."
+      },
+      "EXECUTOR_HOST_RULE_WRITE_FAILED": {
+        "title": "Writing to the host failed: the sudo rule was not written",
+        "detail": "The host's sudo settings were restored; the account and public key are already in place. Expand to see the host's message, fix it, then retry to continue from here."
+      },
+      "EXECUTOR_HOST_KEY_WRITE_FAILED": {
+        "title": "Writing to the host failed: the public key was not added",
+        "detail": "The passwordless rule has not been written, so the account gained no extra rights. Expand to see the host's message, fix it, then retry."
+      },
+      "EXECUTOR_HOST_REMOVE_MARKER_MISMATCH": {
+        "title": "The account on the host is not the one the platform created",
+        "detail": "Nothing was deleted; the account may have been recreated with the same name. First have the host administrator compare the public key and sudo rules and withdraw only the access confirmed to be the platform's. After that is confirmed, use \"Clear\" to remove the platform setting."
+      },
+      "EXECUTOR_HOST_REMOVE_UID_MISMATCH": {
+        "title": "The account on the host is not the same one (its ID differs)",
+        "detail": "Nothing was deleted. First have the host administrator compare the public key and sudo rules and withdraw only the access confirmed to be the platform's. After that is confirmed, use \"Clear\" to remove the platform setting."
+      },
+      "EXECUTOR_HOST_REMOVE_HOME_MISMATCH": {
+        "title": "The account's home folder is not the original one",
+        "detail": "Nothing was deleted; ask the host administrator to check."
+      },
+      "EXECUTOR_HOST_REMOVE_HOME_UNSAFE": {
+        "title": "The home folder is in an unsafe place and cannot be deleted",
+        "detail": "It was changed to a system folder or a link, or is not owned by the account; nothing was deleted."
+      },
+      "EXECUTOR_HOST_REMOVE_SHARED": {
+        "title": "Another account uses the same home folder or ID",
+        "detail": "Nothing was deleted; ask the host administrator to check."
+      },
+      "EXECUTOR_HOST_REMOVE_MOUNT_POINT": {
+        "title": "A disk is mounted under the home folder",
+        "detail": "Nothing was deleted; unmount it, then retry."
+      },
+      "EXECUTOR_HOST_REMOVE_PROCESSES_RUNNING": {
+        "title": "Programs are still running as this account",
+        "detail": "The account was not deleted; retry after they finish and the removal will complete."
+      },
+      "EXECUTOR_HOST_REMOVE_ACCOUNT_FAILED": {
+        "title": "The account could not be deleted",
+        "detail": "The sudo rule was removed; expand to see the host's message."
+      },
+      "EXECUTOR_HOST_PARAM_INVALID": {
+        "title": "A value in this job does not meet the rules",
+        "detail": "No connection was made; submit again, and contact your administrator if it keeps happening."
+      },
+      "EXECUTOR_HOST_OUTPUT_MALFORMED": {
+        "title": "The host's result could not be read",
+        "detail": "The result on the host is unknown; retry, and contact your administrator if it keeps happening."
+      },
+      "EXECUTOR_HOST_OUTPUT_LIMIT": {
+        "title": "The host returned too much output",
+        "detail": "The result on the host is unknown; retry, and contact your administrator if it keeps happening."
+      },
+      "EXECUTOR_HOST_HOST_VALUE_INVALID": {
+        "title": "The account details reported by the host were not in the expected form",
+        "detail": "Nothing was saved; retry, and contact your administrator if it keeps happening."
+      },
+      "EXECUTOR_HOST_REGISTER_FAILED": {
+        "title": "Could not register the bastion account on the platform",
+        "detail": "No connection was made; retry."
+      },
+      "EXECUTOR_HOST_LOGIN_CHECK_FAILED": {
+        "title": "Created on the host, but the test sign-in failed",
+        "detail": "See the test sign-in result; with source restriction, the list may not match. Until a retry succeeds or the setting is cleared, rotation and inventory through the bastion service account will fail on this host. After fixing, a retry only redoes the test sign-in and inventory; if the job used \"Apply the current list\" and sign-in was rejected, the retry first rewrites this host with the current list."
+      },
+      "EXECUTOR_HOST_ADOPTED_UID_MISMATCH": {
+        "title": "The account on the host is no longer the one that was taken over",
+        "detail": "Nothing was written; check it on the host, then choose \"Take over again\" on that asset."
+      },
+      "EXECUTOR_HOST_INVENTORY_NOT_ACCEPTED": {
+        "title": "The inventory did not start",
+        "detail": "The test sign-in is done; a retry only starts the inventory again. If you just ran several operations on this host, wait a few minutes first."
+      },
+      "EXECUTOR_HOST_CLEAR_FAILED": {
+        "title": "Removed from the host, but clearing the platform setting failed",
+        "detail": "Retry, or use \"Clear\"."
+      },
+      "EXECUTOR_HOST_AUTHORIZATION_REVOKED": {
+        "title": "The person who started the job no longer manages this host",
+        "detail": "If cancelled, no connection was made; if failed, part of the removal may already be done on the host. Someone with access should submit again."
+      },
+      "EXECUTOR_HOST_DEFAULT_ACCOUNT_CHANGED": {
+        "title": "This host's default account changed after submission",
+        "detail": "The platform does not switch automatically; submit again to use the new default account."
+      },
+      "EXECUTOR_HOST_LOGIN_ACCOUNT_ROTATING": {
+        "title": "The sign-in account is being rotated",
+        "detail": "No connection was made; retry after rotation finishes."
+      },
+      "EXECUTOR_HOST_ACCOUNT_BUSY": {
+        "title": "This account is busy with another operation (such as a test sign-in or rotation), or was used too many times in a short period",
+        "detail": "Wait a few minutes, then retry."
+      },
+      "EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED": {
+        "title": "The bastion service account or its deployment record changed while this host was queued",
+        "detail": "The host was not contacted and nothing was changed. Check its current state first; to continue, submit the operation again."
+      },
+      "EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES": {
+        "title": "Stopped automatically; not contacted",
+        "detail": "The previous 5 hosts failed because sign-in or the sudo password was rejected; check the password, then retry."
+      },
+      "EXECUTOR_HOST_CANCELLED_BY_USER": {
+        "title": "Cancelled",
+        "detail": "After the job ends, you can bring it back in \"Retry…\"."
+      },
+      "EXECUTOR_HOST_INTERRUPTED": {
+        "title": "Interrupted: the result on the host is unknown",
+        "detail": "It timed out or the service restarted while it was running, so the work may be partly or fully done; a retry checks the host before continuing."
+      },
+      "EXECUTOR_HOST_UNEXPECTED": {
+        "title": "An unexpected error occurred",
+        "detail": "Retry; if it keeps happening, give the job number to your administrator."
+      }
+    },
+    "flag": {
+      "rule_restore_failed": {
+        "title": "The sudo rule file could not be restored",
+        "detail": "After the write failed, the platform could not put /etc/sudoers.d/custodexa-executor back as it was, so this host's sudo rules may be half new and half old. Ask the host administrator to check that file: it should contain only the platform's two rules or not exist, and visudo -c should report no syntax errors. Then retry, or use \"Remove from host\" to take off what the platform wrote."
+      },
+      "rule_file_kept": {
+        "title": "The sudo rule file is still on the host",
+        "detail": "During removal, /etc/sudoers.d/custodexa-executor was not what the platform wrote for this account, so it was left as is. Whether to delete the file is up to the host administrator."
+      },
+      "external_name_service": {
+        "title": "Make sure the directory has no account with this name",
+        "detail": "This host also gets accounts from a directory service. No account with this name was found when the account was created, but if the directory was unreachable at that moment, that does not mean there is none. Make sure the directory has no {account}."
+      },
+      "sudoers_file_mode": {
+        "title": "Some files in the rule folder are not mode 0440",
+        "detail": "This host's checker treats that as a failure. The file names are in the host's message; ask the host administrator to set them to 0440, then retry."
+      },
+      "shadow_entry_left": {
+        "title": "A line for this account name is still in the host's password file",
+        "detail": "It carries no usable password, and the platform does not edit that file by hand. The host administrator can decide whether to clean it up."
+      },
+      "script_head_lost": {
+        "title": "The sign-in account's startup file may have consumed what was sent",
+        "detail": "The result on the host is unknown. Ask the host administrator to check whether that account's startup file (for example .bashrc) reads input on non-interactive connections, or use another sign-in account."
       }
     }
   },
@@ -10667,7 +11979,7 @@
       "INVENTORY_ASSET_CHANGED": "When the run started, this host had been deleted or was no longer a Linux or Unix host.",
       "INVENTORY_PERSIST_FAILED": "The results could not be saved. Earlier results are unchanged.",
       "INVENTORY_INTERRUPTED": "The service restarted and this inventory was interrupted. Earlier results are unchanged.",
-      "INVENTORY_EXECUTOR_CHANGED": "When the run started, the dedicated bastion account for this host had been removed or replaced. The platform did not sign in and did not fall back to another account.",
+      "INVENTORY_EXECUTOR_CHANGED": "When the run started, the dedicated bastion account for this host had been removed, replaced or renamed. The platform did not sign in and did not fall back to another account.",
       "INVENTORY_EXECUTOR_BUSY": "When the run started, the dedicated bastion account for this host was being rotated, or the rotation did not finish in time. The platform did not sign in. Try again after the rotation completes.",
       "INVENTORY_EXECUTOR_UNAVAILABLE": "When the run started, the dedicated bastion account for this host had no usable secret. The platform did not sign in and did not fall back to another account. Set the dedicated account up again."
     },
@@ -11101,15 +12413,15 @@
         "server": "The API token was not created. What you entered is still here, so you can try again."
       },
       "privSuper": {
-        "body": "It can do every management and settings action you can. Because its roles include super administrator, creating it raises the system alert \"High-privilege API token created\", sent to every enabled notification channel and recorded in the audit log.",
+        "body": "It can do every management and settings action you can. Because its roles include super administrator, creating it raises the system alert \"High-privilege API token created\", and is recorded in the audit log.",
         "titleRead": "This API token is granted the super administrator role (read only)",
-        "bodyRead": "Set to read only, it cannot change any data, but it can read all management and settings data you can see. Because its roles include super administrator, creating it raises the system alert \"High-privilege API token created\", sent to every enabled notification channel and recorded in the audit log.",
+        "bodyRead": "Set to read only, it cannot change any data, but it can read all management and settings data you can see. Because its roles include super administrator, creating it raises the system alert \"High-privilege API token created\", and is recorded in the audit log.",
         "titleWrite": "This API token is granted the super administrator role with read and write"
       },
       "privSec": {
-        "body": "It can change system-wide security policies, notifications, and alert settings. Because its roles include system security administrator, creating it raises the system alert \"High-privilege API token created\", sent to every enabled notification channel and recorded in the audit log.",
+        "body": "It can change system-wide security policies, notifications, and alert settings. Because its roles include system security administrator, creating it raises the system alert \"High-privilege API token created\", and is recorded in the audit log.",
         "titleRead": "This API token is granted the system security administrator role (read only)",
-        "bodyRead": "Set to read only, it cannot change any data, but it can read system-wide security policies, notifications, and alert settings. Because its roles include system security administrator, creating it raises the system alert \"High-privilege API token created\", sent to every enabled notification channel and recorded in the audit log.",
+        "bodyRead": "Set to read only, it cannot change any data, but it can read system-wide security policies, notifications, and alert settings. Because its roles include system security administrator, creating it raises the system alert \"High-privilege API token created\", and is recorded in the audit log.",
         "titleWrite": "This API token is granted the system security administrator role with read and write"
       }
     },
@@ -11404,5 +12716,65 @@
         "noUsable": "No usable verification method"
       }
     }
+  },
+  "graphicsFiles": {
+    "title": "Download File",
+    "buttonTip": "Get files from the remote to this computer",
+    "guideRdp": "On the remote desktop, copy files to Shared and wait for the copy to finish before you download. You cannot get them here after you disconnect.",
+    "spaceTitle": "If Shared runs out of space",
+    "spaceBody": "First check in your browser that the files were saved. Then, on the remote, delete only the downloaded copies in Shared, not the originals. If files still do not fit, contact your administrator.",
+    "guideVnc": "Home directory of the file transfer account {username}. If a file is still being written, wait until it is finished before you download.",
+    "rootRdp": "Shared drive",
+    "rootVnc": "Home directory",
+    "emptyRootTitle": "No files on the Shared drive",
+    "emptyRootBody": "Copy files to Shared on the remote desktop, then select Refresh.",
+    "emptyFolder": "This folder is empty",
+    "loading": "Loading…",
+    "listErrorTitle": "Cannot read this folder",
+    "listErrorBody": "It may have been moved. Select Refresh. If this keeps happening, contact your administrator.",
+    "capped": "Only the first 5,000 items are listed. If your file is missing, copy it on the remote to a listed folder with fewer items, select Refresh, then download it from there.",
+    "skipped": "Items that cannot be downloaded and are not listed: {n}.",
+    "allSkipped": "No files to download",
+    "badName": "The file name cannot be read. Rename the file on the remote, then download it.",
+    "vncErrorTitle": "Cannot read remote files",
+    "statusLoading": "Getting the file transfer status…",
+    "statusErrorTitle": "File transfer status not available yet",
+    "statusErrorBody": "The system retries automatically, or you can select Refresh. If this keeps happening, contact your administrator.",
+    "targetUnreachable": "The file transfer account cannot connect to the target host. Contact your administrator.",
+    "hostKeyMismatch": "The host key does not match the record, so the file connection was stopped. Contact your administrator.",
+    "assetChanged": "The connection settings of this asset have changed. Reconnect, then download.",
+    "userInactive": "Your account is disabled. Contact your administrator.",
+    "transfers": "Transfers",
+    "clearFinished": "Clear finished",
+    "stale": "The latest progress is not available. Showing the status as of {time}. The system checks again automatically.",
+    "savedHint": "If a file was not saved, check whether your browser blocked it, then download it from the list again.",
+    "notStartedPrefix": "Not started. ",
+    "queued": "Queued",
+    "waiting": "Waiting for your browser to start the download. If it asks, allow multiple downloads.",
+    "sending": "{pct}%, {size} of {total} sent",
+    "sent": "{size} sent. Check that your browser saved the file.",
+    "sentGrew": "The file grew during the download. {size} was sent, based on its size at the start. Check that your browser saved the file.",
+    "fileBusy": "Not started: this file is still being written, or is still open on the remote. Wait until writing finishes and close the file, then select Retry. If this keeps happening, save a copy on the remote and download the copy.",
+    "fileChanged": "Not started: the file has changed or was moved. Select Refresh, then download it again.",
+    "browserDeclined": "Not started: your browser did not accept the file. If it blocks multiple downloads, allow them first, then select Retry.",
+    "policyDenied": "Not started: blocked by security policy. Contact your administrator if you need access.",
+    "serverError": "Not started: the server cannot process this right now. Select Retry. If this keeps happening, contact your administrator.",
+    "canceled": "Canceled. If your browser kept an incomplete file, delete it.",
+    "sourceChanged": "Not completed: the file changed or was being written during the download. Wait until writing finishes, then select Retry. If your browser kept an incomplete file, delete it.",
+    "readError": "Not completed: the file could not be read. Select Retry. If this keeps happening, contact your administrator. If your browser kept an incomplete file, delete it.",
+    "clientAborted": "Not completed: your browser stopped receiving. It may have been canceled, blocked (allow it first), or paused too long, or this computer may be out of space. If your browser kept an incomplete file, delete it.",
+    "retry": "Retry",
+    "policyClosedTitle": "Security policy has turned off downloads",
+    "policyClosedBody": "Downloads already in progress continue; new ones will not start. Contact your administrator if you need access.",
+    "capabilitiesStale": "The latest transfer permissions are not available. Showing the last known result.",
+    "disconnectTitle": "Disconnect now?",
+    "disconnectBody": "Files not finished downloading: {n}. Disconnecting stops them.",
+    "stay": "Stay connected",
+    "noSharedLowSpace": "The server is low on space, so this connection has no Shared drive. You cannot upload or download files.",
+    "noSharedLowSpaceAction": "Contact your administrator, then reconnect after space is available.",
+    "noSharedUnavailable": "The file transfer directory on the server cannot be used, so this connection has no Shared drive. You cannot upload or download files.",
+    "noSharedUnavailableAction": "Contact your administrator, then reconnect after it is fixed.",
+    "notConfigured": "File downloads are not enabled on this deployment. Contact your administrator.",
+    "uploadLowSpace": "\"{name}\" was not uploaded: the server is low on space. Try again later or contact your administrator. Downloads are not affected."
   }
 }

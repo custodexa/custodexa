@@ -222,9 +222,9 @@ Step 6 counts the connections of the application account through the same client
 | Steps 1 to 4 | The old version runs; nothing changed | Fix the cause the screen names and run the upgrade again |
 | Steps 5 to 7 | The services are stopped; version and data unchanged | Start the old version with the command on the screen, or fix the cause and run the upgrade again |
 | Step 8 | The database conversion failed or was interrupted | After a failure the old version runs again, nothing was switched and the old data is unchanged: fix the cause the screen names and run the upgrade again. After an interruption, the next `upgrade` says how it continues. Both are described in [Converting the bundled database to PostgreSQL 18](#converting-the-bundled-database-to-postgresql-18) |
-| Steps 9 to 12 | The new version is in place | Read the backend log with the command on the screen. To go back, run `sudo /opt/custodexa/custodexa.sh rollback`, as described in [Backup and Restore §5.1](./backup-and-restore.md#51-going-back-to-the-previous-version-after-an-upgrade-by-the-management-script); another upgrade is refused, with the same instructions, until the deployment is back on the previous version: a `rollback` that finished, or a `restore` that finished (the one a refused rollback prints, for example). Abandoning a rollback with `rollback --revert` returns to the new version, and the upgrade stays refused |
+| Steps 9 to 12 | The new version is in place | Run `sudo /opt/custodexa/custodexa.sh status` first; it names the step the upgrade stopped at and the log file. To go back, run `sudo /opt/custodexa/custodexa.sh rollback`, as described in [Backup and Restore §5.1](./backup-and-restore.md#51-going-back-to-the-previous-version-after-an-upgrade-by-the-management-script); before trying another upgrade, return to the previous version by completing `rollback` or the `restore` command shown if rollback is refused. Abandoning a rollback with `rollback --revert` returns to the new version, and the upgrade stays refused |
 
-An upgrade interrupted by Ctrl-C or a dropped connection is handled the same way: the next run prints the instructions for the step it had reached. Interrupted at steps 1 to 4, or at steps 5 to 7 once the old version runs again, the next upgrade starts over with a warning. Every command on these screens carries the full path, the project name and the compose files, so it works from any directory.
+If Ctrl-C or a lost connection interrupts steps 9 to 12, start with `sudo /opt/custodexa/custodexa.sh status` to see the step and the log file, then go back as the table describes. Running `upgrade` again may only tell you the requested version is already installed and direct you to `status`. Interrupted at steps 1 to 4, or at steps 5 to 7 once the old version runs again, the next upgrade starts over with a warning. Every command on these screens carries the full path, the project name and the compose files, so it works from any directory.
 
 **Going back.** To return to the version before an upgrade, start with `sudo /opt/custodexa/custodexa.sh rollback`. When the new version has not changed the database, it points the deployment back to the previous version and keeps the data. When the upgrade moved the bundled database to another major version (from 1.23.0, see [Converting the bundled database to PostgreSQL 18](#converting-the-bundled-database-to-postgresql-18)), `rollback` can also go back, but what the new version wrote after it started is not in the database it goes back to. When the new version has changed the database in any other way, or when the database cannot be read, `rollback` changes nothing and the screen prints the `restore` command or the manual procedure to run instead. A restore of the backup the upgrade took loses what was recorded after that backup, and so does a `rollback` after the conversion to PostgreSQL 18. Details are in [Backup and Restore §5.1](./backup-and-restore.md#51-going-back-to-the-previous-version-after-an-upgrade-by-the-management-script).
 
@@ -422,13 +422,48 @@ The backup is §2.1; the images are the easy square to miss, because the two ima
 From 1.13.0 these two images are also published to GitHub Container Registry, with a Docker Hub mirror (see "Prebuilt images" in the [README](../../README.md#prebuilt-images)), but the compose files in the repository do not reference the published images: a deployment that follows this SOP still gets them from a build of the source tree or from delivered image files. If you build the images yourself, see the tag-aside step in §2.2; if you deploy delivered images, confirm first that you still hold the old version's image files.
 The guacd service is not built by this project: from 1.13.0 the compose files reference the official `guacamole/guacd:1.6.0` image by version and digest, so its old image keeps its own name. When images are delivered as files, the delivered set includes that official image as well.
 
-> **What this section applies to**: the database schema of `Custodexa 1.0` starts from a single baseline (`20260816_schema_baseline`) and evolves through **incremental migrations** (the sixty-five in this release are listed in §2.5 below). This section therefore applies to version changes within the 1.0 baseline generation, that is, to deployments whose database has had that baseline applied.
+> **What this section applies to**: the database schema of `Custodexa 1.0` starts from a single baseline (`20260816_schema_baseline`) and evolves through **incremental migrations** (the seventy-one in this release are listed in §2.5 below). This section therefore applies to version changes within the 1.0 baseline generation, that is, to deployments whose database has had that baseline applied.
 >
 > If the database's `schema_migrations` table contains version values this release's code does not recognize while the baseline has not been applied, the backend refuses to start (see §2.6). Treat such an upgrade across baseline generations as a new installation plus a data migration project; the scope and tooling of that migration have to be agreed separately with the delivering party and are outside this SOP.
 >
 > Confirm your source version before planning the upgrade.
 
 > **What the single-instance guard guarantees**: as of this release, a second application instance started against the same database is stopped and asked to confirm (§2.6b). That mutual exclusion **only holds between guard-bearing releases**: older releases without the guard hold no lock, so on the first upgrade from a release without the guard, the new release acquiring the lock **does not mean** the old one has stopped. Step 5 of §2.3 is the first-upgrade check that exists for exactly this, and it must not be skipped.
+
+#### Upgrading to 1.29.0
+
+Six new migrations run. `20261221_system_alert_skipped_channels` adds one column that may be empty, `skipped_channels`, to `system_alert_details`. `20261222_executor_host_jobs` creates three tables with their indexes for preparing hosts: `executor_host_provisions`, `executor_host_jobs` and `executor_host_job_items`. It also rebuilds one constraint on `credential_job_authorizations` so that the table accepts these jobs. `20261224_executor_host_source_mode`, `20261224_executor_host_item_account_origin`, `20261224_executor_host_item_provision_origin` and `20261224_executor_host_item_provision_ref` adjust only those three new tables, which are still empty in an upgrade from an earlier release. No existing row is rewritten. Once they are applied, going back means restoring the pre-upgrade backup (§4.1): `custodexa.sh rollback` stops nothing, exits with code 3 and prints the `restore` command or, for example when you made the backup yourself, directions to the manual procedure. The exception for an upgrade that also converted the bundled database to PostgreSQL 18 is the one described under "Upgrading to 1.24.0".
+
+**Review which system security alerts each channel queues.** Before this upgrade, the push threshold applied only to general alerts. After the upgrade, the same setting also applies to new system security alerts, and existing settings stay unchanged. An enabled channel set to **Medium and high** skips low alerts. One set to **High only** skips low and medium alerts. Skipped alerts are still recorded on the Alerts page, and the threshold does not affect syslog forwarding or deliveries already queued.
+
+Two exceptions apply. **Alert severity changed** is queued for every enabled channel. **Notification channel changed** is queued for each readable destination of the changed channel before and after the change, regardless of its threshold. Other enabled channels use their own thresholds.
+
+To keep queuing system security alerts of every severity, open **System Settings → Notification Channels** before upgrading. Edit each affected channel, set **Alerts to push** to **All alerts**, and save. This also includes all severities of general alerts. Lowering the threshold later does not queue previously skipped alerts.
+
+**Review file downloads in RDP and VNC sessions before upgrading.** Users can now download files in these sessions when the security policy **Download files from asset** is on, which is the default. If you do not want that, turn the policy off first. It also covers SFTP, K8s and query result exports, so new downloads there are refused as well.
+
+**Decide where the RDP Shared files are kept.** They used to be in memory, inside the guacd container. After the upgrade they are plain-text files on the host, in `${DATA_PATH}/rdp-shared`. The platform tries to delete them when the session ends. After an abnormal end or a failed deletion, files can stay in the folder.
+
+- To keep them in memory, set `RDP_SHARED_PATH=rdp-shared-memory` in `.env` before upgrading.
+- To use a separate encrypted partition, set `RDP_SHARED_PATH` to the absolute path of a new folder on it. The folder must be used only for Shared, and must not overlap with other data or a backup source. The backend changes its owner and mode.
+- If you keep the default, run `df -h` on the disk that holds `DATA_PATH`. By default, with less than 5 GiB free after the upgrade, new RDP sessions have no Shared drive and cannot upload. Free up space, or change `RDP_SHARED_MIN_FREE`.
+
+**Check these points as well.**
+
+- **Files in Shared are lost during the upgrade**, because the guacd container is recreated. Ask users to save what they need first.
+- **VNC**: the backend must be able to reach the file transfer port of the target host.
+- **Your own reverse proxy**: check its buffering and timeouts for the download path.
+- **Your own compose file**: add the new mount to both `guacd` and `backend`, and `RDP_SHARED_DIR` to `backend`. Without them RDP uploads still work, but there are no RDP downloads.
+
+The settings, the proxy requirements and the compose snippet are in [File transfer in RDP and VNC sessions](./deployment-topology-limits.md#file-transfer-in-rdp-and-vnc-sessions).
+
+**After the upgrade**, open an RDP session, upload a small file, and download it again. Windows hosts, and browsers other than headless Chrome, have not been verified yet, so try the ones your users work with.
+
+**If you go back to the previous version**, it uses the `/tmp` of the guacd container again and does not know the new folder. **Before you stop the services**, ask users to save the files they still need from Shared, and confirm that they have, because stopping can delete them. Then stop the services, check which folder is actually mounted, especially if you set `RDP_SHARED_PATH`, and list its contents. Delete them only after you confirm that all of them can go (§4.2). With `rdp-shared-memory` there is no folder to clear. Do the same when you uninstall.
+
+**The platform can now prepare hosts for the bastion service account.** The upgrade itself changes nothing on any host, and service accounts already configured keep working. Before you deploy to a host, read [Preparing hosts for the bastion service account](#preparing-hosts-for-the-bastion-service-account). If you go back to an earlier release later, the accounts deployed since the upgrade stay on the hosts while the platform loses their records. Follow [Going back to a release before 1.29.0](#going-back-to-a-release-before-1290) first.
+
+**When the platform rotates an SSH key and finds the old public key line on the host, the new line now keeps its restrictions**, such as `from=`. This applies to every account whose SSH key the platform rotates. If the old line is not found, or the new public key is already in the file, this is not guaranteed. After rotating, check the hosts where the restriction matters. A restriction that was lost in a rotation before the upgrade does not come back by itself; see [Restricting source addresses](#restricting-source-addresses).
 
 #### Upgrading to 1.28.0
 
@@ -700,7 +735,7 @@ Confirm at the same time:
 > `.env`, `data/` (the default `DATA_PATH`) and `tls/` are ignored by git, so the checkout leaves them exactly as they are. If the first `git status` lists a modified tracked file (a compose file or template edited by hand, for instance), deal with it before the checkout: `git checkout` refuses to switch while such a file differs between the two versions, and carries your edit along silently when it does not. Keep local changes in a compose override file of your own rather than in the shipped files.
 
 > **When the new source tree is in a different directory, deal with the relative paths in `.env` first.**
-> The four data locations of the production compose file (`postgres`, `recordings`, `audit`, `exports`) are all **bind mounts** of `${DATA_PATH:-./data}`, **with no named volume at all**; and `docker compose` resolves relative paths against **the directory the compose file is in**.
+> The data locations of the production compose file (`postgresql`, or `postgres` before 1.23.0; `recordings`; `audit`; `exports`; and `rdp-shared` from 1.29.0) are by default all **bind mounts** under `${DATA_PATH:-./data}`, **not named volumes** (the only named volume is the optional in-memory Shared drive); and `docker compose` resolves relative paths against **the directory the compose file is in**.
 > So after copying an existing deployment's `.env` verbatim into a new source tree in a different directory, `DATA_PATH=./data` (the template's factory value) means **the empty, not-yet-existing data directory under the new directory**, not the original data.
 > The service comes up as usual, treats this as a new installation, and runs the baseline from scratch, **with no error message of any kind**: the system cannot tell "this is a new installation" from "you attached the wrong directory."
 >
@@ -874,7 +909,7 @@ When upgrading to a version that **introduces no new migration** (the database h
 所有 migrations 都已執行，無需更新
 ```
 
-**When upgrading to a version that introduces new incremental migrations**, each one applied adds a line `執行 migration: <version> (<name>)`, and that increment is applied within a single transaction. A missing line means that increment **did not run** (usually because the source version already contained it), which is not an anomaly. The log lines for this release's sixty-five increments read verbatim:
+**When upgrading to a version that introduces new incremental migrations**, each one applied adds a line `執行 migration: <version> (<name>)`, and that increment is applied within a single transaction. A missing line means that increment **did not run** (usually because the source version already contained it), which is not an anomaly. The log lines for this release's seventy-one increments read verbatim:
 
 ```
   執行 migration: 20260824_audit_export_jobs (audit_export_jobs)
@@ -942,6 +977,12 @@ When upgrading to a version that **introduces no new migration** (the database h
   執行 migration: 20261121_targeted_notification (targeted_notification)
   執行 migration: 20261201_webauthn (webauthn)
   執行 migration: 20261201_passkey_admin_alert_mark (passkey_admin_alert_mark)
+  執行 migration: 20261221_system_alert_skipped_channels (system_alert_skipped_channels)
+  執行 migration: 20261222_executor_host_jobs (executor_host_jobs)
+  執行 migration: 20261224_executor_host_source_mode (executor_host_source_mode)
+  執行 migration: 20261224_executor_host_item_account_origin (executor_host_item_account_origin)
+  執行 migration: 20261224_executor_host_item_provision_origin (executor_host_item_provision_origin)
+  執行 migration: 20261224_executor_host_item_provision_ref (executor_host_item_provision_ref)
 ```
 
 `20260825_evidence_offsite` creates the two offsite storage tables (the settings generation table and the custody ledger) and adds two columns each to sessions and export jobs. **It is purely additive, with no data backfill and no codec dependency**, so its duration is independent of how much data you hold.
@@ -1257,16 +1298,240 @@ The minimum TLS version is 1.2. You provide the target's listener certificate (w
 
 When an asset has a bastion service account configured, password changes that target an account (change plans and batch changes whose secret type is password, over the SSH channel for Linux and Unix hosts) are carried out by the service account: the platform signs in as the service account and changes the target account's password. The target account no longer needs a working sudo rule or a valid old password. Key rotation, Windows hosts, whole-credential changes of a shared credential, and the other paths that change a credential as a whole behave as before: the account signs in with its own old secret and changes itself.
 
-- **What to set up on the target host.** Three ways are supported, chosen by the service account itself. (1) The service account is `root`: nothing to configure. (2) A key-based service account: allow it to run the password-change program as root without a password, for example `cx-exec ALL=(root) NOPASSWD: /usr/sbin/chpasswd`. (3) A password-based service account: allow it to run the same program as root and let sudo ask for a password, for example `cx-exec ALL=(root) /usr/sbin/chpasswd`. The platform runs the program directly and never through a shell, so this single rule is all that is needed.
+- **What to set up on the target host.** From 1.29.0 the platform can set up a key-based service account for you; see [Preparing hosts for the bastion service account](#preparing-hosts-for-the-bastion-service-account). When you prepare the host by hand, three ways are supported, chosen by the service account itself. (1) The service account is `root`: nothing to configure. (2) A key-based service account: allow it to run the password-change program as root without a password, for example `custodexa-exec ALL=(root) NOPASSWD: /usr/sbin/chpasswd`. (3) A password-based service account: allow it to run the same program as root and let sudo ask for a password, for example `custodexa-exec ALL=(root) /usr/sbin/chpasswd`. The platform runs the program directly and never through a shell, so this single rule is all that is needed.
 - **What this rule means.** The rule can change the password of any account on the host, root included. Granting it is equivalent to handing the service account root. The product does not claim to restrict what the service account does, and it does not detect the service account being used outside the platform.
 - **Password-based service accounts.** The platform first tries the rule without a password and sends the service account's password only when the host asks for it. The host's sudo must check the service account's own password. If sudo is set to check another password (for example root's or the target user's), or is connected to another verification such as a one-time password, a failed check makes sudo read the next line, which contains the new password, as another password attempt. Use a key-based service account in those environments.
 - **Shared password-based service accounts.** Every change signs in to the host with the same password, and elevation sends it again. If any one host is compromised, the attacker can obtain the password at the next change and use it to sign in to every other host that mounts the same credential. When one credential is shared across hosts, use a key generated by the platform.
 - **Failures never fall back.** If the service account cannot sign in, is not allowed to run the program, has no usable secret, or the target account does not exist, the record says so and names the service account; the platform does not retry with the target account's old password. Skipped runs (the service account is being rotated itself, or was replaced during the run) are handled by the next run.
-- **Rotating the service account itself.** A password-based service account is rotated with the same single `chpasswd` rule; a key-based one only rewrites its own `authorized_keys` and needs no sudo.
-- **Reading the sudo rules during an inventory.** When an asset has a service account, the host account inventory signs in as the service account instead of the default account. A `root` service account needs nothing more. A service account that is not `root` can read the account and group lists as before, but cannot read the sudo rules unless the host has one more rule that only reads them, for example `cx-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d` (a password-based service account uses the same rule without `NOPASSWD:`; take the path of `tar` from `command -v tar` on the host). With the arguments written exactly as shown, this rule can only read `/etc/sudoers` and `/etc/sudoers.d`. Without it the inventory still completes, and its result is marked as possibly incomplete instead of claiming that no rule was found. Copy the arguments exactly as shown. Do not omit the arguments, do not use wildcards, do not add SETENV, and do not keep TAR_OPTIONS through env_keep or disable env_reset. Any of these lets the account run tar with arbitrary options, which is equivalent to giving it root.
+- **Rotating the service account itself.** A password-based service account is rotated with the same single `chpasswd` rule; a key-based one only rewrites its own `authorized_keys` and needs no sudo. From 1.29.0, the new public key keeps the restrictions of the old line when that line is found on the host. After rotating, check the hosts where the restriction matters; see [Restricting source addresses](#restricting-source-addresses).
+- **Reading the sudo rules during an inventory.** When an asset has a service account, the host account inventory signs in as the service account instead of the default account. A `root` service account needs nothing more. A service account that is not `root` can read the account and group lists as before, but cannot read the sudo rules unless the host has one more rule that only reads them, for example `custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d` (a password-based service account uses the same rule without `NOPASSWD:`; take the path of `tar` from `command -v tar` on the host). With the arguments written exactly as shown, this rule can only read `/etc/sudoers` and `/etc/sudoers.d`. Without it the inventory still completes, and its result is marked as possibly incomplete instead of claiming that no rule was found. Copy the arguments exactly as shown. Do not omit the arguments, do not use wildcards, do not add SETENV, and do not keep TAR_OPTIONS through env_keep or disable env_reset. Any of these lets the account run tar with arbitrary options, which is equivalent to giving it root.
 - **Test sign-in.** On the asset's service account section, **Test sign-in** signs in to the host as the service account and runs the password-change program once with no account in its input, so no password is changed. It reports whether the sign-in works and whether the account may run the program, and for a service account that is not `root` whether the sudo rules can be read. The host's login log and sudo log show this run. Repeated failures in a short time, especially with a password-based service account, can trigger the host's account lockout setting; the platform limits the rate of test sign-ins together with inventories started as the service account, but it cannot know the host's lockout threshold. A host whose fingerprint does not match the record is refused before any credential is sent.
 - **Upgrade impact.** Assets without a service account change nothing. Once one is configured, password changes that target accounts on that asset go through the service account, and a failure does not fall back to the account changing itself. Records gain an execution-method column and a snapshot of the service account.
 - **The backup scope and the upgrade steps are unchanged.** The new columns are in an existing table, and the sign-in test results are in one new table of the same database.
+
+#### Preparing hosts for the bastion service account
+
+From 1.29.0, the platform can prepare Linux hosts that it manages over SSH: it creates the bastion service account, installs its public key and writes its sudo rules. This is the recommended way. For Unix hosts, and for Linux hosts that do not meet the requirements below, prepare the account by hand as described at the end of this section.
+
+Setting up a service account, testing its sign-in, and starting, viewing, canceling or retrying deployment jobs are done only in the web interface. Personal API tokens cannot do these.
+
+##### What each action does
+
+| Action | What happens |
+|---|---|
+| **Create on the host** | Creates the account, installs the platform's public key and writes the sudo rules. If the host already has an account with the same name that is not from this deployment, it stops and changes nothing. |
+| **Take over this account** | For one host at a time. Adds the platform's public key and sudo rules to an account that already exists. Its password and other keys stay. |
+| **Redeploy** | Writes the current public key and the sudo rules again. An account that is missing on the host is created again. **On an account the platform created, all other keys are removed.** On an account that was taken over, they stay. |
+| **Remove from host** | Removes the rule file the platform wrote and the platform public keys it can identify. A rule file whose content does not match stays on the host. **It can also delete the account with its home folder, whichever source the asset shows.** Check the account on the host and back up its data first; see [Removing the account from a host](#removing-the-account-from-a-host). |
+| **Clear** | Changes only the platform. The account, key and rules stay on the host, and **Remove from host** is no longer available for it. |
+
+An account the platform creates is named `custodexa-exec` unless you choose another name. It has no usable password, and its home folder is open only to itself. The platform also tries to turn off the password and account expiry set for it on the host itself; hosts with an expiry policy have not been verified. Its comment field holds `Custodexa executor` and an identifier. The platform recognizes the account by this field, so do not edit it.
+
+The sudo rules are in `/etc/sudoers.d/custodexa-executor`. The paths are looked up on each host:
+
+```
+custodexa-exec ALL=(root) NOPASSWD: /usr/sbin/chpasswd
+custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
+```
+
+The first rule is equivalent to root. The second only reads the sudo settings for the inventory.
+
+**Redeploying resets an account the platform created.** Only the platform's public key stays in `.ssh/authorized_keys`, and `.ssh/authorized_keys2` is deleted, so keys you added yourself stop working. The home folder permissions, the password field and the expiry settings are written again. Use this account only for the platform. If someone signs in to it with another key, give them another way in before you redeploy.
+
+**Only a check that fails before the first write guarantees an unchanged host.** The platform first checks the host, then writes the account, the public key and the sudo rules in that order. Once writing has started, a failure can leave part of the work done; see [When a job fails](#when-a-job-fails). After a successful write, the platform tests the sign-in, and runs an inventory if you selected it.
+
+##### Deploying to one host or to many
+
+Read the requirements and the notes on the sign-in account below first.
+
+For one host:
+
+1. In **Assets**, open the asset. In its **Bastion service account** section, choose **Create on the host**.
+2. Under **Sign in to the host as**, choose an existing account that is root or can use sudo. Check the account name. Under **Where the key comes from**, choose **Create a key for this host** or a shared key.
+3. If you need them, select **Only allow sign-in from the platform's source addresses** and **After the test sign-in passes, take an inventory of this host's accounts**.
+4. Choose **Start**. Progress and the result appear in the same section. The work goes on if you close the asset.
+5. Check that **On the host** shows **Created by the platform** and **Deployed**, and that the test sign-in passed.
+
+If the job stops because the account name exists, the section offers **Take over this account**. Read [Taking over an existing account](#taking-over-an-existing-account) before you use it, or start again with another name.
+
+For many hosts:
+
+1. In **Assets**, select up to 500 hosts, then choose **Bastion service account**.
+2. Under **What to do**, choose **Create on hosts**, and choose the key and the options. **Each host's default account** is used to sign in.
+3. Choose **Next: pre-check**. Read how many hosts will run, why others are skipped, and how many are connected to for the first time. This check uses platform data only.
+4. Choose **Next: confirm and submit**, and submit. The job page under **Account deployment** shows the result of each host.
+5. Correct the cause on the hosts that failed, then choose **Retry…** on the job page. A batch does not take over existing accounts. Handle those hosts one at a time from the asset.
+
+##### Host requirements
+
+- **Programs.** `sudo`, `visudo`, `chpasswd`, `tar`, `flock`, `timeout` and the usual account tools (`useradd`, `usermod`, `chage`, `userdel`, or the BusyBox versions) are installed. Basic system tools such as `awk`, `sed`, `stat` and `readlink` are needed too. `timeout` must support `-k`, and `mv` must support `-T`. The BusyBox in Alpine 3.13, 3.14 and 3.15 lacks at least one of them. `/run` or `/root` must belong to root and be writable. When a program is missing, the job stops, and the host's message names it.
+- **sudo settings.** `/etc/sudoers` includes `/etc/sudoers.d`, that folder belongs to root, and `visudo -cf /etc/sudoers` reports no error.
+- **Owner of the program paths.** `chpasswd`, `tar`, and every folder on the way to them must belong to root, and neither the group nor others may write to them. If a part of the path is a symbolic link, the link itself must belong to root, and the file or folder it points to must meet the same conditions. Otherwise whoever can write there could replace the program and become root through the passwordless rule. The platform stops in that case. Correct the owner and permissions, then retry.
+- **Free names, for a new account.** No account, group or home folder with the chosen name exists, and the place for home folders can be written to. If the host also takes accounts from a directory service, check that the directory has no account with that name.
+- **SSH server settings.** `AllowUsers` and `AllowGroups` let the service account in, and `AuthorizedKeysFile` still points to `.ssh/authorized_keys` in the home folder. Otherwise the account is created but its test sign-in fails.
+
+These settings on the sign-in account's sudo are not supported: a second factor, `noexec`, `requiretty`, and a default target user other than root. A startup file that waits for input, such as one line in `.bashrc`, also stops the deployment.
+
+The following have **not been verified**. Do not plan on them as supported:
+
+- Real hosts, physical or virtual. All tests so far ran in arm64 containers
+- SELinux in enforcing mode, on CentOS 7 and on any other host
+- Hosts with password or account expiry policies
+- x86_64 hosts
+
+##### Tested distributions
+
+Creating the account, the test sign-in and removing the account all passed on each of these. The tests ran in arm64 containers, not on physical or virtual machines, and the account used to sign in had passwordless sudo. x86_64, SELinux in enforcing mode and account expiry policies were not covered.
+
+| Distribution | Version | Architecture | Result |
+|---|---|---|---|
+| CentOS | 7 | arm64 | Passed |
+| Rocky Linux | 9.9 | arm64 | Passed |
+| AlmaLinux | 8.10 | arm64 | Passed |
+| Oracle Linux | 9.9 | arm64 | Passed |
+| Amazon Linux | 2023 | arm64 | Passed |
+| Amazon Linux | 2 | arm64 | Passed |
+| Ubuntu | 24.04 | arm64 | Passed |
+| Ubuntu | 22.04 | arm64 | Passed |
+| Ubuntu | 20.04 | arm64 | Passed |
+| Debian | 12 | arm64 | Passed |
+| Debian | 11 | arm64 | Passed |
+| openSUSE Leap | 15.6 | arm64 | Passed |
+| Alpine Linux | 3.20.10 | arm64 | Passed |
+
+A distribution or version that is not in this table has not been tested. Try it on one host before you use it on more.
+
+##### The sign-in account
+
+The platform signs in to the host with an existing account to do this work. It uses the asset's default account. When you work on a single host, you can choose another account of that asset. A batch always uses each host's default account. The account must be root or be able to use sudo. If the platform has its password, sudo may ask for that password. If the platform has only its key, sudo must work without a password. The platform does not change this account.
+
+- **The first connection sends its secret.** When the platform has no fingerprint for a host, it records the one it sees and signs in at once with the account's password or key. A password is therefore sent to whatever answers at that address. The check before you submit shows how many hosts this applies to. Make the first connection from a trusted network, and confirm the addresses first. If a recorded fingerprint does not match, the platform refuses before sending any secret.
+- **Wrong passwords count toward lockout.** Each action sends the password to sudo at most once, but the host may count one wrong password as two failures. On a host with a low lockout threshold, two failed actions can lock the account. Check the password before you retry.
+- **Try a shared account on one host first.** When many hosts use the same sign-in account, confirm the password on one host before you submit the whole batch. A job stops by itself when the five hosts that finished most recently all failed on authentication: the sign-in was refused, sudo refused the password, or a test sign-in with a password was refused. A test sign-in refused with a key does not count. Stopping cancels only the hosts still waiting, and up to two more may be in progress. If every host is refused from the start, up to seven hosts are reached. If some hosts succeed first, the total is higher. If a directory service locks the account centrally, these failures may add up.
+- **An account without sudo rights leaves a trace.** The host records an unauthorized sudo attempt and, depending on its settings, may notify its administrator. The check before you submit does not connect to the host, so it cannot tell you this in advance.
+- **sudo input and output logging.** If the host records sudo input, the log keeps the whole script the platform sent, including the service account name, its public key, its identifier and any source addresses. When sudo asks for a password, the password goes to sudo itself and is not in this log.
+- **Do not rename this account on the platform while a job is running.** The platform may sign in with the new name while the audit record shows the old one.
+
+##### Restricting source addresses
+
+You can limit the service account's key to the platform's addresses. Enter them in **Security Policies → Platform source addresses to hosts**, up to 16 IP addresses or ranges, as the hosts see them. Before writing the restriction, the host checks that the platform's current address is on the list, and stops if it is not.
+
+**The risk.** When a host sees the platform come from a new address that is not on the list that host has, this key can no longer sign in there. Password changes through the service account and inventories stop on that host. A new address inside a range already on the list is not affected.
+
+- **Before a planned change**, add the new address to the policy, then redeploy to the restricted hosts and choose **Apply the current list**. Saving the policy alone changes nothing on the hosts.
+- **To recover afterward**, update the policy, then redeploy with the original sign-in account and choose **Apply the current list**. The restriction does not apply to the sign-in account. While you use the restriction, keep that account on the hosts and on the platform.
+
+**After rotating a key, check the hosts where the restriction matters.** From 1.29.0, when the platform rotates an SSH key and finds the old public key line on the host, the new line keeps its options, such as `from=`. This applies to every account whose SSH key the platform rotates, not only to the service account. If the old line is not found, or the new public key is already in the file, this is not guaranteed.
+
+**A restriction that was lost before the upgrade does not come back by itself.** If you had restricted a key on the host yourself and it was rotated before the upgrade, check its line in `authorized_keys`. Restoring it by deploying again applies only the platform's current source list. This does not restore other options you set by hand, or restrictions that differed between hosts. For the service account, first make sure that the list matches what you intended, then deploy to the host from the asset and choose **Apply the current list**. If the account was set up before the upgrade and already exists on the host, you also have to choose **Take over this account**; read [Taking over an existing account](#taking-over-an-existing-account) first. If the list does not match, if you cannot deploy, or for any other account, have the host administrator add the restriction again.
+
+**Replacing the service account is not a rotation.** The restriction is not carried over. Choose it again when you deploy the new one.
+
+##### Taking over an existing account
+
+The account keeps its password and all its keys. Everyone who can already sign in to it can then become root without going through the platform, and the platform's recordings and audit do not show it. This also applies when you take over root or a system account. Before you take over an account, check who can sign in to it. To avoid this, create a new account under another name.
+
+##### Removing the account from a host
+
+**A removal can delete the account with its home folder and everything in it, whether the asset shows Created by the platform or Taken over.** Before you remove, check which account is on the host now and who uses it, and back up the data you need. Do not use a removal to find out what an account is.
+
+- **The comment field is only a hint.** `getent passwd <account name>` prints the account's line. A comment field that starts with `Custodexa executor` does not prove that the account belongs to this deployment. If the command prints nothing or is not available, that proves nothing either.
+- **The source shown on the asset may be out of date.** For example, an account that was taken over may have been deleted on the host and then created again by the platform.
+
+During a removal, the platform compares the whole comment field with its record. It also checks that no other account shares the ID or home folder, that nothing is mounted under the home folder, and that no program is running as the account. It compares the ID and home folder with the record only when the asset shows **Created by the platform** and the record holds them. Unless one of these checks actually finds a difference or a conflict, expect the account to be deleted. If the comment field does not match and the asset shows **Taken over**, the platform still removes the rule file it wrote and the public keys it can identify. A rule file whose content does not match stays on the host, and the job can still show success, so have the host administrator check it. If the account is already gone, a home folder it left behind can still be deleted. Files outside the home folder and the account's scheduled tasks are not cleaned up.
+
+Two cases need a step from you:
+
+- **Accounts that were taken over: check the remaining keys.** The platform tries to remove the public key in its deployment record and the one in use now, as far as it can identify them. Earlier public keys can stay, even if no rotation result mentioned them. Also when the job shows success, open `.ssh/authorized_keys` in the account's home folder on the host. Delete only the lines that you can confirm belong to the platform. Keep the others and have the host administrator find out. If the account or the file is no longer on the host, there is nothing to check. Do not mistake a new account with the same name for the original one.
+- **An account deleted on the host, then a redeployment that was interrupted.** The host may already have a new account that the platform created. With either source, a removal can delete it with its home folder. It stops with "The account on the host is not the same one (its ID differs)" only when the recorded ID really differs from the one on the host. The new account may have the same ID, or no ID may be recorded. Check the account on the host and back up its data, redeploy until it succeeds, confirm the source that **On the host** then shows, and only then remove. If the redeployment stops because the account is no longer the one that was taken over, have the host administrator find out whose account it is first.
+
+##### Using another name for a deployed account
+
+**Do not change the account name on the platform after the account is on a host.** A change in the credential library applies only to the platform, and the host keeps the account under the old name:
+
+- The platform signs in with the new name, so password changes through the service account and inventories normally fail.
+- The asset still shows the earlier test result and **Deployed**. Neither is updated by the change of name.
+- **Redeploy** normally stops before it writes anything, because the rule file on the host belongs to the old name.
+- **Remove from host** does not remove the account with the old name, its public key or its rules. While the rule file for the old name is still there, the job normally fails and the platform keeps its settings. The message is "The sudo rule file on the host belongs to another account or was edited", or "No account with the current name was found on the host, but something is left behind". The second message does not mean that the account with the old name is gone. The first message can also appear for an account that was never renamed, when `/etc/sudoers.d/custodexa-executor.prev` holds a file that the platform did not write for this account. In that case, have the host administrator deal with that file, and do not change the name.
+- **Remove from host can also show success** and clear the setting on the platform, for example when the rule file is no longer there or is an empty file owned by root, or when an account that was taken over was given a name that another account on the host already has. The account with the old name and its public key can still be on the host.
+
+Until this is settled, the platform's public key and the sudo rules for the old name can stay in effect on the host.
+
+To use another name:
+
+1. If the name has already been changed, change it back to the one on the host. Then run **Test sign-in** (shown as **Test again** when there is already a result) and check that it passes. If you cannot change it back, or the test does not pass, stop here and follow the steps below.
+2. Choose **Remove from host**. Read [Removing the account from a host](#removing-the-account-from-a-host) first.
+3. When the removal has succeeded, choose **Create on the host** and enter the new name. Check that the test sign-in passes.
+
+An account that was taken over normally stays on the host after step 2. The host administrator decides what to do with it.
+
+**If you cannot go back to the old name:**
+
+1. Keep the setting on the platform. Do not use **Clear** yet. If a removal has already cleared it, continue with step 2. The platform may then have no public key to compare with, so leave every line that you cannot confirm to the host administrator.
+2. Have the host administrator check the account with the old name, its `authorized_keys` and the rule file. Follow [Withdrawing access by hand](#withdrawing-access-by-hand), and use the old name wherever it says the account name. Do not delete anything whose owner you cannot confirm.
+3. Create the account with the new name only after that procedure is complete and the asset no longer lists the old setting. While the rule file for the old name is still there, a deployment with the new name stops.
+
+##### When a job fails
+
+- **"Writing to the host failed: …".** Writing had started, so the account, the public key or the rules may already have changed. Read the host's message, and check the account, its `authorized_keys` and the rule file on the host. Correct the cause, then retry.
+- **"Interrupted: the result on the host is unknown", or a message that the host timed out, was too slow or was asked to stop.** The work may be partly or fully done. Retry; the platform checks the host before it continues.
+- **The service restarted while an inventory was still running.** The job only starts the inventory; the inventory then runs on its own. A restart interrupts it, and **Retry…** does not start it again. After a restart, check the inventory result on the asset. If it was interrupted, start another inventory there.
+- **Too many attempts in a short time.** Test sign-ins and inventories for the same host and account name share a limit. Repeating an operation within a few minutes can reach it. In a job that creates or redeploys, the work on the host is already done at that point. A **Test sign-in and inventory** job does not write to the host at all. Wait a few minutes, then retry.
+- **The host refuses connections for a while.** OpenSSH 9.8 and later has a protection that refuses a source for a while after several failed sign-ins from it in a short time. Some distributions turn it on by default, such as Oracle Linux 9 and Rocky Linux 9. In a test on Oracle Linux 9.9 (OpenSSH 9.9p1), sign-in worked again after about 20 seconds. With the default values, it lasts at most 10 minutes for one source. The platform shows only "Could not reach the host", and a password or key change may show "Signing in to the target with the current credential failed". The credential may still be correct. First look for `penalty` in the host's sshd log. If it is there, correct the account or key, wait a while, then retry. If this happens often, the host administrator can consider exempting the platform's address with `PerSourcePenaltyExemptList` in `sshd_config`. That source is then no longer covered by this protection.
+- **Where you retry matters.** **Retry…** on the job page continues with the test sign-in and the inventory when the host step succeeded and the platform still has the same service account. If the job applied the source list and the test sign-in was refused, it writes to the host again. **Retry this host** on the asset redeploys an account that is already deployed, so it also writes to the host again.
+- **The service account was replaced, renamed or cleared after the job was submitted.** If the host already had a service account when the job was submitted, the job works only on that account. This also applies to a job that continues an unfinished creation, and to a creation once it has set up the account on the platform. If it finds a replacement or a new name before it connects, it stops for that host without connecting or changing anything there. If the account was cleared, the host is normally skipped, and the account is not created again. Rotating the password or key does not count as a change. Except for a removal, **Retry…** still refers to the earlier account, so the job stops for that host again. To work on the current account, or to create one again, submit a new job. For a removal, retrying asks you to confirm again and then uses the current account.
+- **"A leftover temporary file sits next to the host's account files".** This can happen on BusyBox hosts when an account tool was killed. While the file is there, no password can be changed and no account created on that host. Have the host administrator make sure that nothing else is editing accounts, delete the file named in the host's message (for example `/etc/passwd+`), then retry.
+- **A shared key left in the credential library.** If you chose to create a shared key and the host step failed on every host, the key stays in the library. Retrying the same job uses it again. A new job creates another only if you choose **Create a shared key** again. An administrator decides whether to delete it. Before deleting it, make sure that no host in the job shows an unknown result, and that you will not retry the job.
+
+##### Before a restore or a rollback: keep records
+
+After a database restore or a rollback, the platform may no longer have a record of some accounts. Before you start, note these for every host with a service account:
+
+- From the **Bastion service account** section of the asset: the account name. From its **On the host** row: the source, the state and, if shown, the time of the last deployment. The row is hidden while a job is running. Leave out what is not shown.
+- From the host: the whole line that `getent passwd <account name>` prints, and the content of `/etc/sudoers.d/custodexa-executor`.
+
+**These notes only show whether something has changed since you wrote them down.** They do not prove who created the account.
+
+##### Withdrawing access by hand
+
+Use this when the platform cannot remove the account, when it refuses after its checks, or when the asset still shows **Not ready**. Withdraw only the access. **Keep the account and its home folder.**
+
+1. Make sure that the administrators have another way to sign in to the host and to get root, and try it. If other automation still uses this account, tell its owners first, because their work can be interrupted.
+2. In the account's `authorized_keys`, delete only the lines that you can confirm are the platform's public key. Compare them with **Get public key** on the asset. A line with restrictions has options such as `from=` in front of the key. If the key has been rotated, an earlier public key of the platform may also be there, and it differs from **Get public key**. Keep every line that you cannot confirm, and have the host administrator find out.
+3. Delete `/etc/sudoers.d/custodexa-executor` only if you can confirm that the platform wrote it for this account. The file then holds exactly the two rules shown above, with this account name. If you cannot confirm it, keep the file and have the host administrator find out where it came from. For an account prepared by hand, delete only the rules that you can confirm were added for this purpose.
+4. Check the settings with `visudo -c`. If the asset still lists the account, use **Clear** there only after this check passes and it is known whom every line and rule from steps 2 and 3 belongs to. After **Clear**, the platform no longer has the public key and the deployment record of this account on the asset to compare with. While anything is still open, keep the setting on the platform.
+
+Other keys and passwords of the account keep working. If the account itself has to go, the host administrator finds out whom it belongs to and handles it under their own procedure.
+
+##### After restoring a database backup
+
+The hosts keep their current state, while the platform goes back to the time of the backup. Compare the hosts that were deployed, removed or redeployed after that time:
+
+| After the backup, the host was | What you see | What to do |
+|---|---|---|
+| Deployed | The platform has no record of the account. Creating it again stops because the name already exists. | Have the host administrator confirm whose account it is. If the platform may use it, choose **Take over this account** on that asset. The public key from before the restore stays in `authorized_keys` until you delete it. If nobody can confirm it, keep the account and do not take it over; see [Withdrawing access by hand](#withdrawing-access-by-hand). |
+| Removed | The platform still lists the account, and its sign-in fails. | Check on the host whether an account with this name exists now, and whose it is. If there is none, redeploy to create it again, or use **Remove from host** to clear the record. A home folder left behind can be deleted at that point, so back up its data first. |
+| Given a new key or source restriction | The sign-in may fail, or the restriction shown differs from the host. | Compare the account on the host with your notes. If it has changed, have the host administrator find out why before you redeploy. For an account that was taken over, also check `authorized_keys` for lines that are no longer needed. |
+
+##### Going back to a release before 1.29.0
+
+Going back restores the backup made before the upgrade (§4.1). Service accounts configured after that backup disappear from the platform, along with the keys generated for them. On the hosts, the accounts, public keys and passwordless rules stay, and the earlier release has no **Remove from host**.
+
+Before you go back, first [keep the records](#before-a-restore-or-a-rollback-keep-records). Then go through the hosts deployed since the upgrade: check each account and back up its data as described in [Removing the account from a host](#removing-the-account-from-a-host), and use **Remove from host**. Where the platform cannot remove the account, follow [Withdrawing access by hand](#withdrawing-access-by-hand) before you go back, while **Get public key** still works.
+
+##### Preparing the account by hand
+
+Use this when the platform cannot do it. The three supported kinds of account and their sudo rules are described under "Changing Linux and Unix account passwords through the bastion service account" above. For a key-based account:
+
+1. In the asset's **Bastion service account** section, choose **Set** and configure a key-based account. Then use **Get public key**.
+2. Create the account on the host and add that public key to its `authorized_keys`.
+3. Put the two rules shown above in a file under `/etc/sudoers.d`, with your account name and the paths on that host. Check the file with `visudo -cf /etc/sudoers.d/<file name>`.
+4. Make sure that the main settings load that file: `/etc/sudoers` must include `/etc/sudoers.d`. If it does not, the file has no effect; have the host administrator add the include line, or add the two rules to `/etc/sudoers` with `visudo`. Then check all settings with `visudo -c`.
+5. Run **Test sign-in** on the asset. It shows whether the account can sign in and run the program.
+
+Accounts named `cx-exec` after earlier examples need no change. The platform has no deployment record for an account prepared by hand, so it cannot remove it from the host. When you no longer need it, follow [Withdrawing access by hand](#withdrawing-access-by-hand). The account and its home folder stay on the host.
+
+To let the platform maintain the account, it must be key-based and **Get public key** must work. In the **On the host** row, choose **Deploy to host**, select **Take over this account**, choose **Start deployment**, and confirm with **Take over and deploy**. This is done one host at a time. It needs a name of up to 32 lowercase letters, digits, hyphens and underscores that starts with a letter or an underscore.
 
 #### Startup logs related to offsite storage (new in this release)
 
@@ -1607,6 +1872,8 @@ The check in §2.4 remains the way to make this a non-event: a queue that reads 
 
 Shutdown runs in two stages with separate budgets. The HTTP listeners (the separate unseal listener, if any, and the main listener) get up to 5 seconds to finish in-flight requests. The stage 2 resources, including the audit drain described in §3.1, then get **whatever remains of that 5 seconds or 4 seconds, whichever is longer**. A listener that uses up its whole budget therefore cannot starve the audit drain.
 
+File downloads in RDP and VNC sessions are stopped at the start of the shutdown, so the shutdown does not wait for whole files to be sent. Waiting for them to stop and record their results uses the same 5 seconds. A download that had started is normally recorded as **Download incomplete**. One that had not started may have no entry, and a result that could not be written in time may be missing or appear later as **Download result unknown**. Users have to start these downloads again.
+
 The worst case is about 9 seconds in total. Keep the container stop grace period at the default 10 seconds or higher; a shorter grace period cuts into the audit drain first.
 
 When a stage runs out of its budget the service **records a message and exits with a non-zero exit code** (the remaining resource wind-down is not skipped, and the non-zero code takes effect only at the very end).
@@ -1689,7 +1956,7 @@ A package deployment, including one converted by an earlier release, goes back w
 
 To go back to an older version after an upgrade, you deploy the old version's images and then restore the pre-upgrade backup; the procedure is §4.2.
 
-This release's database has the schema baseline (`20260816_schema_baseline`) and the sixty-five increments after it.
+This release's database has the schema baseline (`20260816_schema_baseline`) and the seventy-one increments after it.
 Thirty-two of them are listed here (`20260824_audit_export_jobs`, `20260825_evidence_offsite`, `20260826_source_ip_forensics`,
 `20260826_db_query_console`, `20260903_security_policies_value_text`,
 `20260903_rotation_evidence_report`, `20260904_windows_local_account_rotation`, `20260905_account_batch_rotation`, `20260906_credential_library`,
@@ -1703,7 +1970,7 @@ Thirty-two of them are listed here (`20260824_audit_export_jobs`, `20260825_evid
 `20260929_notification_channel_min_severity`, `20260930_identity_group_mappings`, `20261012_daily_review_signoff`,
 `20261115_user_group_name_live_unique`).
 
-The other thirty-three increments are not in the list above because none of them offers a production downgrade path: the eighteen migrations of 1.18.0 (`20261016_authz_permission_model`, `20261017_permission_state_attestation`, `20261017_permission_state_event_integrity`, `20261017_role_definitions`, `20261018_system_security_alerts`, `20261019_asset_host_key_address`, `20261020_mapping_observation_times`, `20261018_checkpoint_v4_attestation`, `20261022_credential_job_authorization`, `20261023_credential_recovery_alert`, `20261024_system_alert_delivery_key`, `20261025_host_key_mismatch`, `20261026_security_policy_floor_raises`, `20261027_credential_host_identity`, `20261028_user_release_guidance`, `20261029_credential_ownership`, `20261031_change_secret_scope_columns`, `20261101_scoped_template_builtin_keys`), the six migrations of 1.21.0 (`20261102_db_account_rotation`, `20261102_host_account_inventory`, `20261102_asset_account_purpose`, `20261103_asset_account_executor_source`, `20261103_change_secret_execution_method` and `20261103_executor_login_checks`), the migration of 1.22.0 (`20261105_keystroke_records`), the migration of 1.24.0 (`20261113_api_tokens`), the migration of 1.26.0 (`20261118_api_token_role_level`), the four migrations of 1.27.0 (`20261120_notification_delivery_layer`, `20261121_notification_delivery_last_failed`, `20261121_notification_delivery_ended_at` and `20261121_targeted_notification`), and the two migrations of 1.28.0 (`20261201_webauthn` and `20261201_passkey_admin_alert_mark`). A database that has applied them cannot be taken back by pointing the management script at the previous version; restore the pre-upgrade backup (see "Upgrading to 1.18.0", "Upgrading to 1.21.0", "Upgrading to 1.22.0", "Upgrading to 1.24.0", "Upgrading to 1.26.0", "Upgrading to 1.27.0" and "Upgrading to 1.28.0" in §2.0). Going back to a release before 1.18.0 also needs `JWT_SECRET` replaced and long-lived sign-ins revoked, as described there.
+The other thirty-nine increments are not in the list above because none of them offers a production downgrade path: the eighteen migrations of 1.18.0 (`20261016_authz_permission_model`, `20261017_permission_state_attestation`, `20261017_permission_state_event_integrity`, `20261017_role_definitions`, `20261018_system_security_alerts`, `20261019_asset_host_key_address`, `20261020_mapping_observation_times`, `20261018_checkpoint_v4_attestation`, `20261022_credential_job_authorization`, `20261023_credential_recovery_alert`, `20261024_system_alert_delivery_key`, `20261025_host_key_mismatch`, `20261026_security_policy_floor_raises`, `20261027_credential_host_identity`, `20261028_user_release_guidance`, `20261029_credential_ownership`, `20261031_change_secret_scope_columns`, `20261101_scoped_template_builtin_keys`), the six migrations of 1.21.0 (`20261102_db_account_rotation`, `20261102_host_account_inventory`, `20261102_asset_account_purpose`, `20261103_asset_account_executor_source`, `20261103_change_secret_execution_method` and `20261103_executor_login_checks`), the migration of 1.22.0 (`20261105_keystroke_records`), the migration of 1.24.0 (`20261113_api_tokens`), the migration of 1.26.0 (`20261118_api_token_role_level`), the four migrations of 1.27.0 (`20261120_notification_delivery_layer`, `20261121_notification_delivery_last_failed`, `20261121_notification_delivery_ended_at` and `20261121_targeted_notification`), the two migrations of 1.28.0 (`20261201_webauthn` and `20261201_passkey_admin_alert_mark`), and the six migrations of 1.29.0 (`20261221_system_alert_skipped_channels`, `20261222_executor_host_jobs`, `20261224_executor_host_source_mode`, `20261224_executor_host_item_account_origin`, `20261224_executor_host_item_provision_origin` and `20261224_executor_host_item_provision_ref`). A database that has applied them cannot be taken back by pointing the management script at the previous version; restore the pre-upgrade backup (see "Upgrading to 1.18.0", "Upgrading to 1.21.0", "Upgrading to 1.22.0", "Upgrading to 1.24.0", "Upgrading to 1.26.0", "Upgrading to 1.27.0", "Upgrading to 1.28.0" and "Upgrading to 1.29.0" in §2.0). Going back to a release before 1.18.0 also needs `JWT_SECRET` replaced and long-lived sign-ins revoked, as described there.
 
 **The `Down` of an incremental migration is not a production rollback method**, which is this product's consistent position and does not change as versions come and go: `Down` restores **structure**, not data. Whatever was in the columns and tables it drops has no second source afterwards; on a later upgrade those columns reappear empty, which looks like they came back while in fact it is a new, empty structure. The only option that belongs in a rollback plan is **restoring the pre-upgrade backup**. The specific cost of each is below.
 
@@ -1899,7 +2166,25 @@ A database from across a baseline generation cannot even start the new version (
 
 **A delegated deployment does the `.env` work in §4.1 before step 2.** The topology values have to be in `.env` before the old version starts, because that is the only place it looks for them.
 
+**When rolling back from 1.29.0 or later to an earlier version, first ask users to save the files they still need from Shared, and confirm that they have.** Do this before step 1. Stopping the services ends every session, and the platform then tries to delete its files.
+
 1. Stop all services. **Confirm the guard-bearing release has stopped before the rollback**: `docker compose ps` shows no backend running, and the connection count query in step 5 of §2.3 reads 0. If the rollback target has no guard, the old release holds no lock and old and new coexisting are not stopped; the evidence for this step is only those two items.
+
+   **When rolling back from 1.29.0 or later to an earlier version, clear the RDP Shared files now**, while the services are stopped. The earlier version neither uses nor cleans this folder. First list the contents and confirm that all of them can be deleted. [Before you delete the contents of the Shared folder](./deployment-topology-limits.md#before-you-delete-the-contents-of-the-shared-folder) explains what to look for. With the default location, in the deployment folder:
+
+   ```bash
+   sudo find "<DATA_PATH>/rdp-shared" -mindepth 1 -ls | less   # read only; replace <DATA_PATH> with the value in .env
+   ```
+
+   Only if everything in the list can be deleted:
+
+   ```bash
+   sudo find "<DATA_PATH>/rdp-shared" -mindepth 1 -delete
+   ```
+
+   If you are not sure, do not run the second command. Delete only the session folders you have confirmed.
+
+   If `RDP_SHARED_PATH` points to another folder, use that path in both commands. With `rdp-shared-memory` there is nothing to delete on the disk.
 2. **Deploy the old version's images and binaries** (do this first; the restored database structure has to be paired with the matching code).
 
    **If you build your own images: put the old images back on `:latest`.** compose references `custodexa/*:latest`, and the new build in §2.2 has already overwritten those two tags with the new artifacts. Without this step, `up -d` brings up **new code against an old database**, which is exactly the combination the §2.6 fail-closed check exists to stop. Use the tags saved aside in §2.2:

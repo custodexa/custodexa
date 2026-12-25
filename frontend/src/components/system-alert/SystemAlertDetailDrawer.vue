@@ -90,6 +90,12 @@
             {{ attach.summary }}
           </p>
           <p
+            v-else-if="sharedDrive"
+            data-test="sa-first-layer"
+          >
+            {{ sharedDrive.summary }}
+          </p>
+          <p
             v-else
             data-test="sa-first-layer"
           >
@@ -105,6 +111,15 @@
             :title="attach.warnTitle"
             :description="attach.warnBody"
             data-test="sa-attach-warning"
+          />
+          <el-alert
+            v-else-if="sharedDrive"
+            type="warning"
+            :closable="false"
+            show-icon
+            :title="$t('systemAlerts.detail.sharedDriveWarnTitle')"
+            :description="sharedDrive.warnBody"
+            data-test="sa-shared-drive-warning"
           />
           <el-alert
             v-else
@@ -401,10 +416,77 @@
                   data-test="sa-delivery-after"
                 >{{ deliveryAfter(d) }}</span>
               </div>
-              <div v-if="!detail.deliveries.length">
-                {{ $t('systemAlerts.delivery.noDestination') }}
+              <div
+                v-if="!detail.deliveries.length"
+                data-test="sa-no-delivery"
+              >
+                {{ skipped ? $t('systemAlerts.delivery.allSkipped', { level: levelInSentence(detail.severity) }) : $t('systemAlerts.delivery.noDestination') }}
+              </div>
+              <div
+                v-if="exceptionNote"
+                class="sa-exception"
+                data-test="sa-push-exception"
+              >
+                {{ exceptionNote }}
               </div>
             </dd>
+            <!-- 產生當下因通道的推送設定而沒有推送的通道，依設定分組 -->
+            <template v-if="skipped">
+              <dt>{{ $t('systemAlerts.detail.skippedLabel') }}</dt>
+              <dd
+                class="sa-skipped"
+                data-test="sa-skipped"
+              >
+                <div
+                  v-if="detail.deliveries.length"
+                  data-test="sa-skipped-intro"
+                >
+                  {{ $t('systemAlerts.detail.skippedIntro', { level: levelInSentence(detail.severity) }) }}
+                </div>
+                <div
+                  v-for="group in skipped"
+                  :key="group.threshold"
+                  class="sa-skipped__group"
+                  data-test="sa-skipped-group"
+                >
+                  <div class="sa-skipped__threshold">
+                    {{ group.label }}
+                  </div>
+                  <div class="sa-skipped__names">
+                    <span
+                      v-for="(name, i) in group.names"
+                      :key="i"
+                      class="sa-skipped__name"
+                    >{{ name }}</span>
+                  </div>
+                </div>
+                <div
+                  class="sa-skipped__foot"
+                  data-test="sa-skipped-foot"
+                >
+                  {{ $t('systemAlerts.detail.skippedFoot') }}
+                </div>
+                <div
+                  v-if="canOpenChannels || canOpenSeverity"
+                  class="sa-skipped__links"
+                >
+                  <router-link
+                    v-if="canOpenChannels"
+                    :to="{ path: '/notification-channels' }"
+                    data-test="sa-link-channels"
+                  >
+                    {{ $t('systemAlerts.detail.linkChannels') }}
+                  </router-link>
+                  <router-link
+                    v-if="canOpenSeverity"
+                    :to="{ path: '/alerts', query: { tab: 'systemAlerts' } }"
+                    data-test="sa-link-severity"
+                  >
+                    {{ $t('systemAlerts.detail.linkSeverity') }}
+                  </router-link>
+                </div>
+              </dd>
+            </template>
             <dt>{{ $t('systemAlerts.detail.auditLogLabel') }}</dt>
             <dd data-test="sa-audit-log">
               <router-link
@@ -415,6 +497,7 @@
                 #{{ detail.audit_log_id }} {{ $t('systemAlerts.detail.auditLogLink') }}
               </router-link>
               <span v-else-if="detail.audit_log_id">#{{ detail.audit_log_id }}</span>
+              <span v-else-if="sharedDrive">{{ $t('systemAlerts.detail.sharedDriveAuditLog') }}</span>
               <span v-else>{{ $t('systemAlerts.detail.auditLogMissing') }}</span>
             </dd>
           </dl>
@@ -489,7 +572,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { reviewAlert } from '@/api/alerts'
 import { previewWrite as vPreviewWrite } from '@/directives/previewWrite'
 import { getSystemAlertDetail } from '@/api/systemAlerts'
-import { formatDateTime } from '@/utils/format'
+import { formatBytes, formatDateTime } from '@/utils/format'
 import { roleLabel } from '@/constants/roles'
 import {
   API_TOKEN_ACCESS_VALUES,
@@ -500,7 +583,15 @@ import {
 } from '@/constants/apiTokens'
 import ApiTokenAccessBadge from '@/components/api-token/ApiTokenAccessBadge.vue'
 import ApiTokenLevelTag from '@/components/api-token/ApiTokenLevelTag.vue'
+import { can } from '@/composables/useCapabilities'
 import { canEnter, ENTRY_RULES } from '@/router/entryRules'
+import {
+  CHANNEL_CHANGED_TYPE,
+  SEVERITY_CHANGED_TYPE,
+  groupByThreshold,
+  levelInSentence,
+  thresholdLabel,
+} from '@/constants/systemAlertPush'
 import { t } from '@/i18n'
 import { DELIVERY_MAX_ATTEMPTS } from '@/constants/notification-channels'
 import { reasonText, remainingAttempts } from '@/components/alerts/channelDelivery'
@@ -522,14 +613,17 @@ const reviewSubmitting = ref(false)
 
 // 單筆審閱：規則與告警頁的逐筆審閱相同（理由選填，本人觸發者亦同）
 const submitReview = async () => {
-  if (!props.alertId || reviewSubmitting.value) return
+  const id = props.alertId
+  if (!id || reviewSubmitting.value) return
+  // 處置的必須是畫面上看到的那一則
+  if (detail.value?.alert_id !== id) return
   reviewSubmitting.value = true
   try {
-    await reviewAlert(props.alertId, {
+    await reviewAlert(id, {
       disposition: reviewForm.value.disposition,
       note: reviewForm.value.note.trim(),
     })
-    emit('reviewed', props.alertId)
+    emit('reviewed', id)
   } catch (error) {
     // 錯誤由全域攔截器提示
     console.error('審閱告警失敗:', error?.response?.status)
@@ -546,6 +640,8 @@ const PRIVILEGE_TYPES = ['self_privilege_increased', 'self_privilege_decreased']
 // 以 API token 掛載既有憑證：類型鍵與掛載方式（entry）的值域
 const ATTACH_TYPE = 'api_token_credential_attached'
 const ATTACH_ENTRIES = ['asset_create', 'account_create', 'bind', 'rebind', 'import']
+// 共用磁碟空間不足：由系統檢查時產生，不是誰的操作，也沒有對應的操作日誌
+const SHARED_DRIVE_TYPE = 'shared_drive_low_space'
 
 const detail = ref(null)
 const loading = ref(false)
@@ -638,6 +734,41 @@ const deliveryAfter = (d) => {
   // 各句自帶前導標點（接在時間或狀態之後）
   return parts.join('')
 }
+
+// 沒有推送的通道（名稱與設定是產生當下的值），依設定分組；只有一個時不寫數量。
+// null＝產生這則告警的版本沒有記錄這項資料，空陣列＝沒有通道被略過，兩者都不呈現
+const skipped = computed(() => {
+  const list = detail.value?.skipped_channels
+  if (!Array.isArray(list) || !list.length) return null
+  return groupByThreshold(list).map(({ threshold, names }) => ({
+    threshold,
+    names,
+    label:
+      names.length > 1
+        ? t('systemAlerts.detail.skippedGroup', { threshold: thresholdLabel(threshold), count: names.length })
+        : thresholdLabel(threshold),
+  }))
+})
+const canOpenChannels = computed(() => canEnter(ENTRY_RULES['/notification-channels']))
+// 告警頁有多個頁籤、入口是任一能力即可進，這裡要的是「系統告警」頁籤，直接看該頁籤的能力
+const canOpenSeverity = computed(() => can('systemalert:manage'))
+
+// 不受推送設定限制的兩類：說明為什麼設定不收這一級的通道也排入了發送。
+// 沒有任何投遞紀錄、或產生這則告警的版本不看推送設定時不說，免得與事實不符
+const CHANNEL_CHANGE_NOTES = {
+  created: 'exceptChannelCreated',
+  updated: 'exceptChannelUpdated',
+  enabled: 'exceptChannelUpdated',
+  disabled: 'exceptChannelUpdated',
+  deleted: 'exceptChannelDeleted',
+}
+const exceptionNote = computed(() => {
+  const d = detail.value
+  if (!d || !d.deliveries.length || !Array.isArray(d.skipped_channels)) return ''
+  if (d.alert_type === SEVERITY_CHANGED_TYPE) return t('systemAlerts.detail.exceptSeverityChanged')
+  const key = d.alert_type === CHANNEL_CHANGED_TYPE ? CHANNEL_CHANGE_NOTES[d.params?.change] : ''
+  return key ? t(`systemAlerts.detail.${key}`) : ''
+})
 
 const roleListText = (csv) =>
   csv
@@ -812,6 +943,21 @@ const attach = computed(() => {
   }
 })
 
+// 共用磁碟空間不足：參數為 free_bytes、min_free_bytes、resume_bytes（位元組）。
+// 恢復值由後端提供，前端不自行換算
+const sharedDrive = computed(() => {
+  const d = detail.value
+  if (!d || d.alert_type !== SHARED_DRIVE_TYPE) return null
+  const p = d.params || {}
+  return {
+    summary: t('systemAlerts.detail.sharedDriveSummary', {
+      free: formatBytes(p.free_bytes),
+      min: formatBytes(p.min_free_bytes),
+    }),
+    warnBody: t('systemAlerts.detail.sharedDriveWarnBody', { back: formatBytes(p.resume_bytes) }),
+  }
+})
+
 // 操作日誌頁沒有以編號查詢的入口，改以告警發生時刻前後各一分鐘的時間窗深連結
 const auditLogLink = computed(() => {
   const at = detail.value && Date.parse(detail.value.triggered_at)
@@ -848,21 +994,28 @@ const inventoryLink = computed(() => {
   }
 })
 
+// 只接受最新一次的讀取：換到另一筆或關閉之後，先前的回應不論成功或失敗都不採用
+let loadSeq = 0
 const load = async () => {
-  if (!props.modelValue || !props.alertId) return
+  const seq = ++loadSeq
+  if (!props.modelValue || !props.alertId) {
+    loading.value = false
+    return
+  }
   reviewForm.value = { disposition: 'benign', note: '' }
   loading.value = true
   failed.value = false
   detail.value = null
   try {
     const resp = await getSystemAlertDetail(props.alertId, { skipErrorToast: true })
+    if (seq !== loadSeq) return
     const body = resp?.alert_type ? resp : resp?.data
     detail.value = body ? { ...body, deliveries: Array.isArray(body.deliveries) ? body.deliveries : [] } : null
     failed.value = !detail.value
   } catch {
-    failed.value = true
+    if (seq === loadSeq) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -985,6 +1138,78 @@ watch(() => [props.modelValue, props.alertId], load, { immediate: true })
   color: var(--ot-text-secondary);
   font-size: 12px;
 }
+
+.sa-exception {
+  margin-top: var(--ot-space-xs);
+  padding-left: var(--ot-space-sm);
+  font-size: var(--ot-font-size-sm);
+  color: var(--ot-text-secondary);
+  border-left: 2px solid var(--ot-border);
+}
+
+.sa-skipped {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ot-space-sm);
+}
+
+.sa-skipped__group {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: var(--ot-space-xs) var(--ot-space-sm);
+  align-items: start;
+}
+
+.sa-skipped__threshold,
+.sa-skipped__foot {
+  color: var(--ot-text-secondary);
+}
+
+.sa-skipped__foot {
+  font-size: var(--ot-font-size-sm);
+}
+
+/* 用小一級的字，帶數量的標籤（例如「只有高等級（2）」）才排得進欄寬、不折行 */
+.sa-skipped__threshold {
+  padding-top: 2px;
+  font-size: var(--ot-font-size-xs);
+}
+
+.sa-skipped__names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ot-space-xs) 6px;
+}
+
+/* 稽核要看得到全名：長名稱在標籤內換行，不截斷 */
+.sa-skipped__name {
+  max-width: 100%;
+  padding: 1px 7px;
+  font-size: var(--ot-font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--ot-border);
+  border-radius: var(--ot-radius-sm);
+}
+
+/* 連結（調整設定）與下一列的操作日誌（查證紀錄）之間留一行距離 */
+.sa-skipped__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ot-space-xs) var(--ot-space-md);
+  margin-bottom: var(--ot-space-sm);
+  font-size: var(--ot-font-size-sm);
+}
+
+.sa-skipped__links a {
+  color: var(--ot-primary);
+  text-decoration: none;
+}
+
+.sa-skipped__links a:hover {
+  text-decoration: underline;
+}
+
 .sa-token-role {
   display: flex;
   align-items: center;

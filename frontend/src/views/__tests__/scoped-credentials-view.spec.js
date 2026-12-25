@@ -300,6 +300,8 @@ describe('憑證庫：超管視角', () => {
 })
 
 describe('歸屬選擇器：只消費伺服器標示', () => {
+  afterEach(() => resetCapabilities())
+
   const mountForm = async (props = {}) => {
     const wrapper = mount(CredentialFormDialog, { ...mountOpts, props: { modelValue: false, ...props } })
     await wrapper.setProps({ modelValue: true })
@@ -360,6 +362,30 @@ describe('歸屬選擇器：只消費伺服器標示', () => {
     const wrapper = await mountForm()
     expect(wrapper.find('[data-test="ownership-none"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="form-submit"]').attributes('disabled')).toBeDefined()
+  })
+
+  it.each([
+    ['全域', 'global', false],
+    ['節點範圍', 'nodes', true],
+  ])('節點讀取失敗，建立權限為%s：全域可以送出並明送歸屬，節點範圍要重新讀到才能送', async (_name, bindingScope, blocked) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    setCapabilitiesForTests(['credential:create'], { scope: [{ permission: 'credential:create', binding_scope: bindingScope }] })
+    groupsMock.mockRejectedValueOnce(new Error('network'))
+    const wrapper = await mountForm()
+    expect(wrapper.find('[data-test="form-submit"]').attributes('disabled') !== undefined).toBe(blocked)
+    expect(wrapper.find('[data-test="ownership-load-failed"]').exists()).toBe(blocked)
+    expect(wrapper.find('[data-test="ownership-none"]').exists()).toBe(false)
+    if (!blocked) {
+      Object.assign(wrapper.vm.form, { name: 'a', username: 'b', password: 'c' })
+      expect(wrapper.vm.createPayload().ownership).toEqual({ kind: 'global' })
+      return
+    }
+    groupsMock.mockResolvedValue({ data: nodes([[5, '核心資料庫', true]]), selectable_all: false })
+    await wrapper.find('[data-test="ownership-reload"]').trigger('click')
+    await flushPromises()
+    wrapper.findComponent(CredentialOwnershipSelect).vm.$emit('update:modelValue', { kind: 'node', node_id: 5 })
+    await flushPromises()
+    expect(wrapper.find('[data-test="form-submit"]').attributes('disabled')).toBeUndefined()
   })
 
   it('編輯時歸屬沒改就不送，也不因候選為空擋住改名', async () => {

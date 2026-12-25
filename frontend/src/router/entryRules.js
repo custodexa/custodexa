@@ -71,6 +71,8 @@ export const ENTRY_RULES = Object.freeze({
   '/transmission-inventory': needs('transmission:manage'),
   // 主機帳號盤點：持盤點權限點或全域資產視角（超管、稽核）才有事可做；讀取跟資產檢視權，入口不收回
   '/account-inventory': needsAny('account:discover', 'ui:assets-global'),
+  // 專用帳號部署：工作清單與進度；可見的工作由伺服器依範圍裁決
+  '/executor-host-jobs': needs('asset:executor-manage'),
   '/offsite-storage': needs('offsite:manage'),
   // 通知通道：系統設定下的獨立頁，只看通道管理能力，不另要求告警檢視
   '/notification-channels': needs('notification_channel:manage'),

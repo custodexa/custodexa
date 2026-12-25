@@ -164,6 +164,25 @@ func (l *executorCheckLimiter) acquire(operatorID, assetID uint) (release func()
 	}, true
 }
 
+// acquireAsset 工作發起的測試登入只登記「同一資產同時一筆」，不扣操作者與資產的令牌，也不占全域名額：
+// 那些額度是為人手操作設的，工作的並行由工作者數量決定。已有一筆在執行時回 false。
+func (l *executorCheckLimiter) acquireAsset(assetID uint) (release func(), ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.assetBusy[assetID] {
+		return nil, false
+	}
+	l.assetBusy[assetID] = true
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			delete(l.assetBusy, assetID)
+		})
+	}, true
+}
+
 // allowTarget 取目標身分桶的一枚令牌；用盡回 false。
 func (l *executorCheckLimiter) allowTarget(key string) bool {
 	l.mu.Lock()

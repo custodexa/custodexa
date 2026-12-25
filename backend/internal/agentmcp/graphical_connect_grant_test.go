@@ -119,7 +119,14 @@ func TestGraphicalConnectGrantWithoutJWTInURL(t *testing.T) {
 	defer ws.Close()
 	require.Equal(t, 101, resp.StatusCode)
 	require.NoError(t, ws.SetReadDeadline(time.Now().Add(3*time.Second)))
+	// 隧道開始時先送識別指令（操作碼為空，值為會話編號），之後才是圖形閘道送來的內容。
 	_, data, err := ws.ReadMessage()
+	require.NoError(t, err)
+	identifier, err := guacamole.ReadInstruction(bufio.NewReader(bytes.NewReader(data)))
+	require.NoError(t, err)
+	require.Empty(t, identifier.Opcode)
+	require.Len(t, identifier.Args, 1)
+	_, data, err = ws.ReadMessage()
 	require.NoError(t, err)
 	require.Equal(t, "4.sync,1.1;", string(data))
 	require.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte("4.sync,1.1;")))
@@ -128,6 +135,7 @@ func TestGraphicalConnectGrantWithoutJWTInURL(t *testing.T) {
 	var sess model.Session
 	require.Eventually(t, func() bool { return f.db.First(&sess).Error == nil && sess.EndTime != nil }, 3*time.Second, 10*time.Millisecond)
 	require.Equal(t, model.ProtocolVNC, sess.Protocol)
+	require.Equal(t, fmt.Sprint(sess.ID), identifier.Args[0], "識別指令只帶會話編號")
 	require.Equal(t, human, sess.UserID)
 	require.Equal(t, f.asset, *sess.AssetID)
 	require.Equal(t, f.account, sess.AccountID)

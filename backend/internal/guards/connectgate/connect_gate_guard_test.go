@@ -66,6 +66,11 @@ var gateUnsealAllowlist = map[string]string{
 	"internal/modules/session/sftp_service.go#connect": "資料面（StageData）的 SFTP 短連線，" +
 		"不屬那三處兩階段化的連線入口，其本身尚未兩階段化。" +
 		"該路徑的授權由呼叫端 handler 完成",
+	"internal/sessionfiles/source_vnc.go#connect": "VNC 連線的檔案清單與下載：以資產的檔案傳輸帳號開 SFTP 短連線。" +
+		"不是連線入口，前提是使用者自己的那條圖形連線仍在進行；由呼叫端 handler 在此之前判定連線歸屬、" +
+		"帳號現況、來源網段與傳輸政策。資產的位址、埠或帳號與建立連線時不同就不取密碼；" +
+		"主機金鑰與紀錄不符即拒絕，不送憑證。明文只用於本行程內的 SSH 客戶端，認證後銷毀",
+	"internal/modules/asset/executor_host_runner.go#execute": "專用帳號佈署背景作業，由工作層重驗權限與範圍後指定登入帳號。只供行程內 SSH 使用，主機金鑰不符即拒絕。",
 	"internal/modules/asset/host_inventory_identity.go#Credentials": "主機帳號盤點的登入身分取密" +
 		"（資產預設帳號、帶 accountID 的 GetWithCredentialsForAccount）。" +
 		"不屬兩階段化的連線入口：它是持盤點權限點者發起的背景唯讀作業，沒有 connect-token；" +

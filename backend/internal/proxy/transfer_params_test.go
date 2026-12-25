@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/custodexa/backend/internal/modules/policy"
@@ -96,8 +97,9 @@ func TestTransferParamsFileKeysPerProtocol(t *testing.T) {
 			if params[tc.upKey] != "true" {
 				t.Errorf("%s = %q, want true", tc.upKey, params[tc.upKey])
 			}
-			if params[tc.downKey] != "false" {
-				t.Errorf("%s = %q, want false（download 未關不該被連坐）", tc.downKey, params[tc.downKey])
+			// 下載不依政策：圖形通道一律不提供，由 fillDefaults 對每條連線寫入
+			if v, ok := params[tc.downKey]; ok {
+				t.Errorf("applyTransferParams 不該寫 %s（得到 %q）", tc.downKey, v)
 			}
 			for _, k := range tc.absentKeys {
 				if _, ok := params[k]; ok {
@@ -105,6 +107,29 @@ func TestTransferParamsFileKeysPerProtocol(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestChannelDownloadAlwaysDisabled 圖形閘道自己的下載一律關閉，與政策無關；上傳照政策。
+func TestChannelDownloadAlwaysDisabled(t *testing.T) {
+	for protocol, key := range map[string]string{"rdp": "disable-download", "vnc": "sftp-disable-download"} {
+		for name, prepare := range map[string]func(map[string]string){
+			"政策允許":  func(p map[string]string) { applyTransferParams(p, protocol, allAllowed()) },
+			"政策禁止":  func(p map[string]string) { applyTransferParams(p, protocol, policy.TransferCapabilities{}) },
+			"沒有政策":  func(map[string]string) {},
+			"已有別的值": func(p map[string]string) { p[key] = "false" },
+		} {
+			params := map[string]string{}
+			prepare(params)
+			if got := fillDefaults(params, protocol)[key]; got != "true" {
+				t.Errorf("%s／%s：%s = %q, want true", protocol, name, key, got)
+			}
+		}
+		params := map[string]string{}
+		applyTransferParams(params, protocol, allAllowed())
+		if up := strings.Replace(key, "download", "upload", 1); fillDefaults(params, protocol)[up] != "false" {
+			t.Errorf("%s：政策允許上傳時 %s 應為 false", protocol, up)
+		}
 	}
 }
 

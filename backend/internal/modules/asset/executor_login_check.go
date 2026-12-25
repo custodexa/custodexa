@@ -52,6 +52,10 @@ type ExecutorLoginCheckResult struct {
 	AccountUsername string    `json:"account_username"`
 	CheckedAt       time.Time `json:"checked_at"`
 	Stale           bool      `json:"stale"`
+	// 以下只給平台內部的呼叫者，不進回應：這一次在稽核上的關聯識別，以及登入送的是金鑰或密碼
+	// （沒有撥號時為空）
+	CorrelationID string `json:"-"`
+	Secret        string `json:"-"`
 }
 
 // ExecutorLoginCheckService 測試登入服務。
@@ -105,12 +109,12 @@ func mountFromPin(pin *ExecutorPin) model.AssetAccount {
 
 // checkOutcome 第 4–7 步的產出。
 type checkOutcome struct {
-	code, method, inventoryRead string
-	versionID                   uint
+	code, method, inventoryRead, secret string
+	versionID                           uint
 }
 
 // Run 執行一次測試登入（步驟見設計的 5.2）。
-func (s *ExecutorLoginCheckService) Run(reqCtx context.Context, assetID uint, actor InventoryActor) (res *ExecutorLoginCheckResult, err error) {
+func (s *ExecutorLoginCheckService) Run(reqCtx context.Context, assetID uint, actor InventoryActor) (*ExecutorLoginCheckResult, error) {
 	if s.limiter != nil {
 		release, ok := s.limiter.acquire(actor.UserID, assetID)
 		if !ok {
@@ -118,6 +122,24 @@ func (s *ExecutorLoginCheckService) Run(reqCtx context.Context, assetID uint, ac
 		}
 		defer release()
 	}
+	return s.check(reqCtx, assetID, actor)
+}
+
+// RunForJob 由主機動作的工作執行一次測試登入：檢查、結果與稽核都與 Run 相同，稽核另記所屬工作。
+// 不計每位操作者與每台資產的額度、不占全系統同時數；仍經目標身分額度，且同一資產同時一筆。
+func (s *ExecutorLoginCheckService) RunForJob(reqCtx context.Context, assetID uint, actor InventoryActor, jobID uint) (*ExecutorLoginCheckResult, error) {
+	if s.limiter != nil {
+		release, ok := s.limiter.acquireAsset(assetID)
+		if !ok {
+			return nil, ErrExecutorCheckRateLimited
+		}
+		defer release()
+	}
+	actor.HostJobID = jobID
+	return s.check(reqCtx, assetID, actor)
+}
+
+func (s *ExecutorLoginCheckService) check(reqCtx context.Context, assetID uint, actor InventoryActor) (res *ExecutorLoginCheckResult, err error) {
 	corr := uuid.NewString()
 	var (
 		a     model.Asset
@@ -140,6 +162,9 @@ func (s *ExecutorLoginCheckService) Run(reqCtx context.Context, assetID uint, ac
 		}
 		if p == nil {
 			return ErrAssetExecutorNotFound
+		}
+		if actor.otherExecutor(p.AccountID, p.Username) {
+			return ErrExecutorStateChanged
 		}
 		pin = p
 		mount := mountFromPin(pin)
@@ -206,7 +231,7 @@ func (s *ExecutorLoginCheckService) runLocked(ctx context.Context, a *model.Asse
 	case err != nil:
 		s.endOnly(a.ID, pin, actor, corr, model.ExecutorCheckEndInterrupted)
 		return nil, ErrExecutorCheckInternal
-	case pin2 == nil || pin2.AccountID != pin.AccountID:
+	case pin2 == nil || pin2.AccountID != pin.AccountID || pin2.Username != pin.Username:
 		s.endOnly(a.ID, pin, actor, corr, model.ExecutorCheckEndStateChanged)
 		return nil, ErrExecutorStateChanged
 	}
@@ -260,6 +285,10 @@ func (s *ExecutorLoginCheckService) dialAndCheck(ctx context.Context, a *model.A
 			pw[i] = 0
 		}
 	}()
+	out.secret = model.ExecutorHostSecretKey
+	if len(pw) > 0 {
+		out.secret = model.ExecutorHostSecretPassword
+	}
 	hostKey := s.hostKeyFor(HostKeyDialContext{
 		AssetID: a.ID, Path: HostKeyPathExecutorLoginCheck, UserID: actor.UserID, Username: actor.Username,
 		AccountID: pin.AccountID, ClientIP: actor.ClientIP, ConnectionRef: "executor-check:" + corr,
@@ -404,7 +433,7 @@ func (s *ExecutorLoginCheckService) persistResult(tx *gorm.DB, assetID uint, pin
 	}
 	return &ExecutorLoginCheckResult{
 		Success: out.code == "", Code: out.code, Method: out.method, InventoryRead: out.inventoryRead,
-		AccountUsername: pin.Username, CheckedAt: now,
+		AccountUsername: pin.Username, CheckedAt: now, CorrelationID: corr, Secret: out.secret,
 	}, nil
 }
 
@@ -419,10 +448,10 @@ func (s *ExecutorLoginCheckService) endOnly(assetID uint, pin *ExecutorPin, acto
 }
 
 func (s *ExecutorLoginCheckService) writeStartAudit(tx *gorm.DB, a *model.Asset, pin *ExecutorPin, actor InventoryActor, corr string) error {
-	body, _ := json.Marshal(map[string]any{
+	body, _ := json.Marshal(actor.withJob(map[string]any{
 		"asset_id": a.ID, "executor_account_id": pin.AccountID, "executor_username": pin.Username,
 		"credential_id": pin.CredentialID, "credential_version_id": pin.EffectiveVersionID, "correlation_id": corr,
-	})
+	}))
 	assetID, mountID := a.ID, pin.AccountID
 	return port.WriteInTx(s.auditTx, tx, port.AuditEvent{
 		OccurredAt: time.Now(),
@@ -438,10 +467,10 @@ func (s *ExecutorLoginCheckService) writeStartAudit(tx *gorm.DB, a *model.Asset,
 }
 
 func (s *ExecutorLoginCheckService) writeEndAudit(tx *gorm.DB, assetID uint, pin *ExecutorPin, actor InventoryActor, corr, result, method, invRead string, versionID uint) error {
-	body, _ := json.Marshal(map[string]any{
+	body, _ := json.Marshal(actor.withJob(map[string]any{
 		"correlation_id": corr, "result": result, "method": method, "inventory_read": invRead,
 		"credential_version_id": versionID,
-	})
+	}))
 	mountID := pin.AccountID
 	return port.WriteInTx(s.auditTx, tx, port.AuditEvent{
 		OccurredAt: time.Now(),

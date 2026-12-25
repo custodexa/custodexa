@@ -32,7 +32,9 @@ var frozenSystemAlertTable = map[port.SystemAlertType][2]string{
 	port.SystemAlertRecordingDeleted:             {"security_settings", "high"},
 	port.SystemAlertMappingRevalidationRelaxed:   {"security_settings", "high"},
 	port.SystemAlertNotificationChannelChanged:   {"notification", "high"},
+	port.SystemAlertSeverityChanged:              {"notification", "high"},
 	port.SystemAlertConcurrentInstanceDetected:   {"security_settings", "high"},
+	port.SystemAlertSharedDriveLowSpace:          {"security_settings", "high"},
 	port.SystemAlertUnmanagedPrivilegedAccount:   {"identity_privilege", "high"},
 	port.SystemAlertPrivilegedAPITokenCreated:    {"identity_privilege", "high"},
 	port.SystemAlertAPITokenCredentialAttached:   {"identity_privilege", "medium"},
@@ -83,8 +85,8 @@ func TestSystemAlertCatalogRegistry(t *testing.T) {
 			t.Errorf("%s 分組或預設分級與凍結表不符: %s/%s vs %v", d.Type, d.Group, d.DefaultSeverity, want)
 		}
 		groups[d.Group]++
-		if d.SystemActor != (d.Type == port.SystemAlertConcurrentInstanceDetected || d.Type == port.SystemAlertPasskeyOnlyAdmin) {
-			t.Errorf("%s 的 SystemActor 旗標為 %v：只有 concurrent_instance_detected 與 passkey_only_admin 可由系統主體產生", d.Type, d.SystemActor)
+		if d.SystemActor != (d.Type == port.SystemAlertConcurrentInstanceDetected || d.Type == port.SystemAlertPasskeyOnlyAdmin || d.Type == port.SystemAlertSharedDriveLowSpace) {
+			t.Errorf("%s 的 SystemActor 旗標為 %v：只有 concurrent_instance_detected、passkey_only_admin 與 shared_drive_low_space 可由系統主體產生", d.Type, d.SystemActor)
 		}
 		if len(d.Targets) == 0 {
 			t.Errorf("%s 沒有宣告目標種類", d.Type)
@@ -104,7 +106,7 @@ func TestSystemAlertCatalogRegistry(t *testing.T) {
 		}
 	}
 	if groups["address_transport"] != 5 || groups["secret"] != 1 || groups["identity_privilege"] != 9 ||
-		groups["security_settings"] != 7 || groups["notification"] != 1 {
+		groups["security_settings"] != 8 || groups["notification"] != 2 {
 		t.Errorf("分組計數不符: %v", groups)
 	}
 	// 預設分級的語義：增高、減低、管理類發放中。

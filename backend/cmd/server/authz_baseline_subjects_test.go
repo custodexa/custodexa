@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"testing"
 	"time"
 
 	"github.com/custodexa/backend/internal/model"
@@ -69,15 +71,33 @@ func (e *baselineEnv) roleID(name string) uint {
 	return r.ID
 }
 
+var baselineHash struct {
+	once  sync.Once
+	value string
+	err   error
+}
+
+// baselinePasswordHash returns the stored form of baselinePassword. Every fixture user has the same
+// password, so it is hashed once per process, with the product's hasher and its normal cost; signing
+// in as one of these users still verifies against it the same way as in production.
+func baselinePasswordHash(t testing.TB) string {
+	t.Helper()
+	baselineHash.once.Do(func() {
+		h, err := crypto.DefaultPasswordHasher().Hash([]byte(baselinePassword))
+		baselineHash.value, baselineHash.err = string(h), err
+	})
+	if baselineHash.err != nil {
+		t.Fatalf("hash: %v", baselineHash.err)
+	}
+	return baselineHash.value
+}
+
 // createUser inserts a local human user with manual roles.
 func (e *baselineEnv) createUser(username string, roles []string) uint {
-	hash, err := crypto.DefaultPasswordHasher().Hash([]byte(baselinePassword))
-	if err != nil {
-		e.t.Fatalf("hash: %v", err)
-	}
+	hash := baselinePasswordHash(e.t)
 	email := username + "@baseline.test"
 	u := model.User{
-		Username: username, Email: &email, Password: string(hash), FullName: username,
+		Username: username, Email: &email, Password: hash, FullName: username,
 		Active: true, Kind: model.KindHuman, ProvisioningOrigin: model.AuthSourceLocal,
 	}
 	if err := e.db.Create(&u).Error; err != nil {

@@ -245,10 +245,11 @@
             <el-table-column
               prop="status"
               :label="$t('common.status')"
-              width="100"
+              width="116"
             >
               <template #default="{ row }">
                 <el-tag
+                  class="audit-status-tag"
                   :type="statusTagType(row)"
                   size="small"
                 >
@@ -261,10 +262,16 @@
               prop="client_ip"
               :label="$t('auditLogs.ipAddress')"
               width="140"
-            />
+            >
+              <!-- 由工作在背景寫入的列沒有客戶端位址 -->
+              <template #default="{ row }">
+                {{ isHostBackgroundRow(row) ? '—' : row.client_ip }}
+              </template>
+            </el-table-column>
 
-            <!-- 摘要（I-1）：兩步驟驗證相關的列一句話寫出發生了什麼（驗證碼還是 passkey、
-                 哪一把、失敗是哪一類），其餘列留空。順序照畫稿接在 IP 之後。
+            <!-- 摘要：兩步驟驗證相關的列一句話寫出發生了什麼（驗證碼還是 passkey、哪一把、
+                 失敗是哪一類）；主機部署的列寫哪個工作、哪台、做到哪；檔案傳輸的列第一行寫檔名與結果、第二行寫哪台資產與哪條連線；
+                 其餘列留空。順序接在 IP 之後。
                  前面各欄的寬度與本欄的 min-width 一起算過：1440 寬（側欄展開）時表格可視寬約 1138，
                  扣掉右側固定的操作欄 100，前七欄合計不超過 1038，IP 與摘要才不必橫捲、也不被操作欄蓋住；
                  耗時與路徑在橫捲之後。調任何一欄的寬度都要重算這個合計 -->
@@ -273,10 +280,19 @@
               min-width="248"
             >
               <template #default="{ row }">
-                <span
+                <div
                   class="audit-summary"
                   data-test="audit-summary"
-                >{{ passkeyAuditSummary(row) || '-' }}</span>
+                >
+                  {{ summaryOf(row).main }}
+                  <div
+                    v-if="summaryOf(row).sub"
+                    class="audit-summary__sub"
+                    data-test="audit-summary-sub"
+                  >
+                    {{ summaryOf(row).sub }}
+                  </div>
+                </div>
               </template>
             </el-table-column>
 
@@ -296,7 +312,12 @@
               :label="$t('auditLogs.path')"
               min-width="200"
               show-overflow-tooltip
-            />
+            >
+              <!-- 路徑可能帶遠端檔名：看不見的控制字元換成底線，匯出與保存的仍是原始值 -->
+              <template #default="{ row }">
+                {{ displayFileName(row.path) }}
+              </template>
+            </el-table-column>
 
             <el-table-column
               :label="$t('common.actions')"
@@ -595,6 +616,7 @@
     >
       <el-descriptions
         v-if="selectedLog"
+        class="log-details"
         :column="2"
         border
       >
@@ -673,13 +695,6 @@
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item
-          v-if="uploadPhase(selectedLog)"
-          :label="$t('auditLogs.uploadPhase.label')"
-          :span="2"
-        >
-          <span data-test="log-upload-phase">{{ $t(`auditLogs.uploadPhase.hint.${uploadPhase(selectedLog)}`) }}</span>
-        </el-descriptions-item>
-        <el-descriptions-item
           v-if="selectedLog.status_code"
           :label="$t('auditLogs.statusCode')"
         >
@@ -693,14 +708,102 @@
           {{ selectedLog.method }}
         </el-descriptions-item>
         <el-descriptions-item :label="$t('auditLogs.clientIp')">
-          {{ selectedLog.client_ip }}
+          {{ isHostBackgroundRow(selectedLog) ? $t('executorHost.audit.ipBackground') : selectedLog.client_ip }}
+        </el-descriptions-item>
+
+        <!-- 檔案傳輸與連線建立的列：這次傳輸是哪台、哪條連線的第幾次、送了多少、為什麼沒有做完。
+             較早的紀錄沒有的欄位不顯示 -->
+        <el-descriptions-item
+          v-if="fileDetail?.asset"
+          :label="$t('auditLogs.fileDetail.asset')"
+        >
+          <span data-test="log-file-asset">{{ fileDetail.asset }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.sessionId"
+          :label="$t('auditLogs.fileDetail.connection')"
+        >
+          <span data-test="log-file-session">#{{ fileDetail.sessionId }}</span>
+          <el-button
+            v-if="canViewSessions"
+            link
+            type="primary"
+            class="log-file-session-link"
+            data-test="log-file-session-link"
+            @click="router.push({ name: 'SessionDetail', params: { id: fileDetail.sessionId } })"
+          >
+            {{ $t('commands.viewSession') }}
+          </el-button>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.sent"
+          :label="$t('auditLogs.fileDetail.sent')"
+          :span="fileDetail.size ? 1 : 2"
+        >
+          <span data-test="log-file-sent">{{ fileDetail.sent }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.size"
+          :label="$t('auditLogs.fileDetail.size')"
+          :span="fileDetail.sent ? 1 : 2"
+        >
+          <span data-test="log-file-size">{{ fileDetail.size }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.transfer"
+          :label="$t('auditLogs.fileDetail.transfer')"
+          :span="2"
+        >
+          <span data-test="log-file-transfer">{{ fileDetail.transfer }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.uploadHint"
+          :label="$t('auditLogs.uploadPhase.label')"
+          :span="2"
+        >
+          <span data-test="log-upload-phase">{{ fileDetail.uploadHint }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.downloadHint"
+          :label="$t('auditLogs.downloadPhase.label')"
+          :span="2"
+        >
+          <span data-test="log-download-phase">{{ fileDetail.downloadHint }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.reason && !detailBlocks.showReason"
+          :label="$t('auditLogs.reason')"
+          :span="2"
+        >
+          <span data-test="log-file-reason">{{ fileDetail.reason }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.note"
+          :label="$t('auditLogs.fileDetail.note')"
+          :span="2"
+        >
+          <span data-test="log-file-note">{{ fileDetail.note }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.sharedDrive"
+          :label="$t('auditLogs.fileDetail.sharedDrive')"
+          :span="2"
+        >
+          <span data-test="log-file-shared">{{ fileDetail.sharedDrive }}</span>
         </el-descriptions-item>
 
         <el-descriptions-item
           :label="$t('auditLogs.requestPath')"
           :span="2"
         >
-          {{ selectedLog.path }}
+          <span data-test="log-request-path">{{ fileDetail?.fullPath || displayFileName(selectedLog.path) }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="fileDetail?.realPath"
+          :label="$t('auditLogs.fileDetail.realPath')"
+          :span="2"
+        >
+          <span data-test="log-file-real-path">{{ fileDetail.realPath }}</span>
         </el-descriptions-item>
 
         <el-descriptions-item
@@ -810,6 +913,28 @@
           </div>
         </el-descriptions-item>
 
+        <!-- 主機部署的列：只列識別、選項與結果；這些列不再另列原始 details -->
+        <el-descriptions-item
+          v-if="hostFields.length"
+          :label="$t('auditLogs.changeDetails')"
+          :span="2"
+        >
+          <dl
+            class="token-create-detail"
+            data-test="audit-detail-host-job"
+          >
+            <template
+              v-for="f in hostFields"
+              :key="f.key"
+            >
+              <dt>{{ f.label }}</dt>
+              <dd :data-test="`audit-host-${f.key}`">
+                {{ f.value }}
+              </dd>
+            </template>
+          </dl>
+        </el-descriptions-item>
+
         <!-- 沒有變更明細時不留空區塊，改列原因與原始 details -->
         <el-descriptions-item
           v-if="detailBlocks.changes.length"
@@ -822,7 +947,7 @@
               :key="index"
               class="change-item"
             >
-              <strong>{{ change.field }}</strong>:
+              <strong>{{ change.label || change.field }}</strong>:
               <span class="old-value">{{ formatValue(change.old) }}</span>
               →
               <span class="new-value">{{ formatValue(change.new) }}</span>
@@ -830,14 +955,14 @@
           </div>
         </el-descriptions-item>
         <el-descriptions-item
-          v-if="detailBlocks.showReason"
+          v-if="detailBlocks.showReason && !hostFields.length"
           :label="$t('auditLogs.reason')"
           :span="2"
         >
           <span data-test="log-reason">{{ reasonText(selectedLog) }}</span>
         </el-descriptions-item>
         <el-descriptions-item
-          v-if="detailBlocks.raw && !tokenCreateDetail && !passkeyBlock"
+          v-if="detailBlocks.raw && !tokenCreateDetail && !passkeyBlock && !hostFields.length"
           :label="$t('auditLogs.detailsRaw')"
           :span="2"
         >
@@ -865,6 +990,14 @@
           </el-alert>
         </el-descriptions-item>
       </el-descriptions>
+      <template #footer>
+        <el-button
+          data-test="log-details-close"
+          @click="detailsVisible = false"
+        >
+          {{ $t('common.close') }}
+        </el-button>
+      </template>
     </el-dialog>
 
     <!-- 完整性驗證對話框（PCI 10.3.4；僅 admin） -->
@@ -995,7 +1128,10 @@ import { useDailyReviewBadge } from '@/composables/useDailyReviewBadge'
 import { formatDateTime } from '@/utils/format'
 import { apiErrorSummary } from '@/api/redact'
 import { logDetailBlocks, reasonText } from '@/components/daily-review/auditReason'
+import { displayFileName } from '@/utils/displayFileName'
+import { fileAuditDetail, fileAuditSummary, phaseTag, startedStatusText } from '@/utils/fileAudit'
 import { passkeyAuditInfo, passkeyAuditSummary } from '@/utils/passkeyAudit'
+import { hostAuditFields, hostAuditSummary, isHostBackgroundRow, sourceListChange } from '@/utils/executorHostAudit'
 import { grantMarkTags } from '@/components/audit/grantMarks'
 import { requestFilterChipText, requestIdFromQuery, withRequestId } from '@/components/audit/requestFilter'
 import {
@@ -1024,6 +1160,7 @@ const activeTab = ref('logs')
 // 操作者能力（後端 /auth/me 的 permissions）：完整性驗證路由要 audit:integrity_view，
 // 每日簽核寫入要 alert:manage，政策頁連結要 securitypolicy:manage
 const canVerifyIntegrity = computed(() => can('audit:integrity_view'))
+const canViewSessions = computed(() => can('session:view'))
 const canSign = computed(() => can('alert:manage'))
 const canOpenPolicies = computed(() => can('securitypolicy:manage'))
 // 權限狀態確認入口只給保留的超管身分（後端拒絕形狀同其他超管專屬路由）；超管身分沒有可指派的權限點，
@@ -1042,7 +1179,13 @@ const logs = ref([])
 const loading = ref(false)
 const detailsVisible = ref(false)
 const selectedLog = ref(null)
-const detailBlocks = computed(() => logDetailBlocks(selectedLog.value))
+const detailBlocks = computed(() => {
+  const blocks = logDetailBlocks(selectedLog.value)
+  // 來源位址清單只寫前後項數，不在畫面上列出位址
+  const change = sourceListChange(selectedLog.value)
+  return change ? { ...blocks, changes: [change] } : blocks
+})
+const hostFields = computed(() => hostAuditFields(selectedLog.value))
 const passkeyDetail = computed(() => passkeyAuditInfo(selectedLog.value))
 // 兩步驟驗證相關列的詳情呈現：成功列列出變更明細、失敗列寫原因；兩者都沒有時照舊列原始 details
 const passkeyBlock = computed(() => {
@@ -1302,38 +1445,27 @@ const resourceText = (log) => {
 
 // 翻譯狀態（i18n：閉集走 enum.auditStatus、未知值原樣顯示）；
 // 篩選下拉與表格同走本閉集，勿手寫選項
-const AUDIT_STATUS_VALUES = ['success', 'failure', 'denied']
+const AUDIT_STATUS_VALUES = ['success', 'failure', 'denied', 'unknown']
 const translateStatus = (status) =>
   AUDIT_STATUS_VALUES.includes(status) ? t(`enum.auditStatus.${status}`) : status
 
 const getActionTagType = auditActionTagType
 
-// 圖形通道的檔案上傳留有三種階段紀錄（details.phase：開始、完成、未完成）。
-// 資料上「開始」列的狀態仍是 success，畫面改顯示中性的「已開始」，免得被讀成上傳成功；
-// 沒有 phase 的舊紀錄與其他通道的上傳維持原顯示
-const UPLOAD_PHASES = ['started', 'completed', 'incomplete']
-const uploadPhase = (log) => {
-  if (!log || log.action !== 'file_upload' || !log.details) return ''
-  try {
-    const phase = JSON.parse(log.details)?.phase
-    return UPLOAD_PHASES.includes(phase) ? phase : ''
-  } catch {
-    return ''
-  }
-}
+// 圖形連線的上傳與下載留有階段紀錄（details.phase），階段接在操作名稱後面。
+// 資料上「開始」列的狀態仍是 success，畫面改顯示中性的說法，免得被讀成已經做完；
+// 沒有 phase 的舊紀錄與其他通道維持原顯示
 const actionText = (log) => {
-  const phase = uploadPhase(log)
+  const phase = phaseTag(log)
   const base = translateAction(log.action)
-  return phase
-    ? t('auditLogs.uploadPhase.actionFmt', { action: base, phase: t(`auditLogs.uploadPhase.tag.${phase}`) })
-    : base
+  return phase ? t('auditLogs.uploadPhase.actionFmt', { action: base, phase }) : base
 }
-const statusTagType = (log) =>
-  uploadPhase(log) === 'started' ? 'info' : getStatusTagType(log.status)
-const statusText = (log) =>
-  uploadPhase(log) === 'started'
-    ? t('auditLogs.uploadPhase.startedStatus')
-    : translateStatus(log.status)
+const statusTagType = (log) => (startedStatusText(log) ? 'info' : getStatusTagType(log.status))
+const statusText = (log) => startedStatusText(log) || translateStatus(log.status)
+
+// 「摘要」欄：檔案傳輸與連線建立的列寫檔名與結果，兩步驟驗證與主機部署的列寫發生了什麼，其餘留「-」
+const summaryOf = (log) =>
+  fileAuditSummary(log) || { main: passkeyAuditSummary(log) || hostAuditSummary(log) || '-', sub: '' }
+const fileDetail = computed(() => fileAuditDetail(selectedLog.value))
 
 // 成功的操作：訊息欄的標籤與樣式由它決定（失敗與拒絕仍是錯誤訊息）
 const isSuccessLog = (log) => log?.status === 'success'
@@ -1344,6 +1476,7 @@ const getStatusTagType = (status) => {
     success: 'success',
     failure: 'danger',
     denied: 'warning',
+    unknown: 'warning',
   }
   return map[status] || 'info'
 }
@@ -1515,6 +1648,10 @@ watch(() => route?.query, (query) => applyQuery(query || {}), { immediate: true 
 </script>
 
 <style scoped>
+/* 長的說明會把欄名擠成一字一行 */
+.log-details :deep(.el-descriptions__label) { white-space: nowrap; }
+.log-details :deep(.el-tag) { height: auto; min-height: 24px; line-height: 1.5; white-space: normal; }
+
 .audit-logs-page {
   /* MainLayout main-content 已有 padding，此處不重複加 */
 }
@@ -1740,9 +1877,23 @@ watch(() => route?.query, (query) => applyQuery(query || {}), { immediate: true 
 .token-create-detail dd {
   margin: 0;
 }
+/* 較長的狀態名換行顯示，不被欄寬截掉 */
+.audit-status-tag {
+  height: auto;
+  min-height: 20px;
+  line-height: 1.4;
+  white-space: normal;
+}
 .audit-summary {
   font-size: var(--ot-font-size-sm);
   line-height: 1.5;
   word-break: break-word;
+}
+.audit-summary__sub {
+  font-size: var(--ot-font-size-xs);
+  color: var(--ot-text-secondary);
+}
+.log-file-session-link {
+  margin-left: var(--ot-space-sm);
 }
 </style>

@@ -267,6 +267,12 @@
       "text": "{actor} が[資産 {asset_name} の]ホストキー記録に対して「{change}」を実行しました：以前の記録 {previous_fingerprint}、採用 {adopted_fingerprint}。"
     }
   },
+  "system_alert_severity_changed": {
+    "default": {
+      "title": "アラート重要度の変更",
+      "text": "{actor} が「{alert_type}」の重要度を「{severity_before}」から「{severity_after}」に変更しました。"
+    }
+  },
   "notification_channel_changed": {
     "default": {
       "title": "通知チャネルが変更されました",
@@ -319,6 +325,12 @@
     "import": {
       "title": "API トークンによる保存済み認証情報の割り当て",
       "text": "{actor} が API トークン「{token_name}」で資産をインポートし、そのうち {asset_count} 台が保存済みの認証情報 {credential_count} 件を参照しています。"
+    }
+  },
+  "shared_drive_low_space": {
+    "default": {
+      "title": "Shared のディスク空き容量不足",
+      "text": "Shared があるディスクの空き容量は {free_bytes} で、設定値の {min_free_bytes} を下回っています。新しい RDP 接続では Shared を利用できません。すでに Shared がある接続では新しいアップロードを停止していますが、ダウンロードできていた接続では引き続きダウンロードできます。Shared がある接続では、リモートから引き続きコピーできます。データベースも同じディスクにある場合、満杯になるとプラットフォーム全体が停止するおそれがあります。早めに空き容量を確保してください。"
     }
   },
   "passkey_only_admin": {

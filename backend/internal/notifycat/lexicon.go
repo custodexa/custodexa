@@ -31,6 +31,8 @@ const (
 	LexiconCause Lexicon = "cause"
 	// LexiconSeverity 告警等級（值域＝model.AlertSeverity* 常數，守衛比對）
 	LexiconSeverity Lexicon = "severity"
+	// LexiconSeveritySetting 內文中的設定值，與首行的告警分級標籤分開。
+	LexiconSeveritySetting Lexicon = "severity_setting"
 	// LexiconAlertState 告警狀態標示（目前僅阻斷標示；無 model 對應常數）
 	LexiconAlertState Lexicon = "alert_state"
 	// LexiconDegraded 降級投遞的 generic 文案（RenderDegraded 用）。
@@ -329,7 +331,7 @@ func LexiconEntries(lang string, lex Lexicon) map[string]string {
 
 // Lexicons 已宣告的詞庫清單（守衛與診斷用）。
 func Lexicons() []Lexicon {
-	return []Lexicon{LexiconCause, LexiconSeverity, LexiconAlertState, LexiconDegraded,
+	return []Lexicon{LexiconCause, LexiconSeverity, LexiconSeveritySetting, LexiconAlertState, LexiconDegraded,
 		LexiconEntity, LexiconRotationReport, LexiconComplianceReport, LexiconAlertKind,
 		LexiconAlertKindText, LexiconDegradeReason, LexiconDateList, LexiconHostKeyOutcome, LexiconHostKeyPath,
 		LexiconCredentialAttachEntry, LexiconAPITokenLevel, LexiconMechanism, LexiconDeliveryReason,

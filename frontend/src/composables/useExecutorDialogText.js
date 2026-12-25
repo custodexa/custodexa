@@ -44,7 +44,7 @@ export function useExecutorDialogText({ props, t, credentialOptions, credentialI
     t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.titleKey' : 'assetExecutor.sharedConfirm.titlePassword', { count: shownCount.value }))
   const sharedBody = computed(() => {
     const count = shownCount.value
-    const parts = [t('assetExecutor.sharedConfirm.leak', { count })]
+    const parts = [t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.leakKey' : 'assetExecutor.sharedConfirm.leakPassword', { count })]
     if (!sharedIsKey.value) parts.push(t('assetExecutor.sharedConfirm.rotateSend', { count }))
     return parts.join('')
   })

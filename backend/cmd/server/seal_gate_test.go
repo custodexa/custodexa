@@ -187,6 +187,8 @@ var stage2ServiceProbe = map[string]string{
 	"postUnsealMigrations":  "",
 	"authService":           "/api/v1/auth/me",
 	"assetService":          "/api/v1/assets",
+	// sharedDrive：RDP 共用磁碟的目錄、空間檢查與清除，純內部設施，不註冊路由
+	"sharedDrive":           "",
 	"connectionRegistry":    "",
 	"sessionService":        "/api/v1/sessions",
 	"reconciliationService": "",
@@ -218,6 +220,8 @@ var stage2ServiceProbe = map[string]string{
 	// keystrokeService：鍵盤紀錄服務與對帳，純內部設施；查看端點屬後續段，本段無專屬路由
 	"keystrokeService":      "",
 	"hostKeyService":        "/api/v1/assets/:id/host-key",
+	// sessionFiles：圖形連線的檔案清單與下載
+	"sessionFiles":          "/api/v1/sessions/:id/files",
 	// hostAccountInventoryService：盤點服務；對外面是全域清單端點，封印期同樣須 503
 	"hostAccountInventoryService": "/api/v1/account-inventory/findings",
 	// credentialRotationInterruptedRecovery：段 2 啟動時一次性的收束步驟（停在「改密中」的
@@ -258,6 +262,8 @@ var stage2ServiceProbe = map[string]string{
 	// 不註冊任何路由；告警的對外面（列表與明細）由 apiHandlers 涵蓋，
 	// 與本 worker 存不存在無關
 	"systemAlertOutboxWorker": "",
+	// executorHostJobWorkers：專用帳號主機動作的背景工作者，純內部設施，不註冊任何路由
+	"executorHostJobWorkers": "",
 	// metricsRefresher（接替 perfMonitor）：純背景刷新任務。
 	// **對外面填空字串是刻意的**——`/metrics` 端點本身於段 1 即存在且刻意可達
 	// （封印期須能區分「封印中」與「當機」），它不隨本服務出現或消失；

@@ -1,0 +1,39 @@
+# 可用 sudo 的 SSH 靶機（dev only，Debian 系）：供專用帳號在主機上建立、重新佈署與移除的測試。
+# sh 為 dash；建帳號有 useradd；sudo 以 @includedir 引入規則目錄；sshd 經 PAM。
+# 四種登入帳號：root、免密碼 sudo、需要密碼 sudo、不能 sudo。另預先放一個與專用帳號預設名稱
+# 相同的帳號 custodexa-exec（不是平台建立的：註解欄沒有標記，已有一把公鑰），供「帳號已存在」
+# 與接管的情境。帳密只用於開發環境，記在 docs/dev/testing.md。
+# 還原：target-restore（回到建置時的基準並逐列比對）；狀態：target-state。
+FROM debian:12-slim
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server sudo procps && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /run/sshd && \
+    echo 'root:rootpass123' | chpasswd && \
+    sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
+    grep -Eq '^[@#]includedir /etc/sudoers\.d' /etc/sudoers && \
+    useradd -m -s /bin/sh prov-nopass && echo 'prov-nopass:nopass123' | chpasswd && \
+    useradd -m -s /bin/sh prov-pass && echo 'prov-pass:sudopass123' | chpasswd && \
+    useradd -m -s /bin/sh prov-nosudo && echo 'prov-nosudo:nosudo123' | chpasswd && \
+    printf '%s\n' \
+      'prov-nopass ALL=(ALL) NOPASSWD: ALL' \
+      'prov-pass ALL=(ALL) ALL' \
+      > /etc/sudoers.d/50-provision-logins && \
+    chmod 0440 /etc/sudoers.d/50-provision-logins && \
+    visudo -c
+
+# 預放的同名帳號：公鑰取自建置時產生的一把金鑰，私鑰即刻丟棄（只需要一行合法的公鑰）
+RUN useradd -m -s /bin/sh -c 'preexisting test account' custodexa-exec && \
+    install -d -m 0700 -o custodexa-exec -g custodexa-exec /home/custodexa-exec/.ssh && \
+    ssh-keygen -q -t ed25519 -N '' -C 'preexisting-key' -f /tmp/preexisting && \
+    install -m 0600 -o custodexa-exec -g custodexa-exec /tmp/preexisting.pub /home/custodexa-exec/.ssh/authorized_keys && \
+    rm -f /tmp/preexisting /tmp/preexisting.pub
+
+COPY docker/ssh-sudo-target/target-state docker/ssh-sudo-target/target-restore docker/ssh-sudo-target/target-snapshot /usr/local/sbin/
+RUN target-snapshot
+
+EXPOSE 22
+
+CMD ["/usr/sbin/sshd", "-D", "-e"]

@@ -59,6 +59,7 @@ SH
 }
 @test "restore engine: revert interrupted during a rename carries on with its own journal" {
   export RS_E_CUT=db_checked
+  bk_state_set previous.version 1.15.0
   rs_engine_run
   [ "$status" = 1 ] || { echo "$output"; return 1; }
   unset RS_E_CUT
@@ -75,8 +76,11 @@ cx_rs_journal_apply() {
 SH
   run bash "$ROOT/custodexa.sh" restore --revert --yes --lang en
   [ "$status" = 1 ] && [ -e "$DB/revert-cut" ] || { echo "$status $output"; return 1; }
+  bk_state_set previous.version 1.16.2
+  bk_state_set previous.release_dir releases/1.16.2
   run bash "$ROOT/custodexa.sh" restore --revert --yes --lang en
   [ "$status" = 0 ] && [ "$(rs_engine_result)" = reverted ] || { echo "$status $output"; return 1; }
+  [ "$(jq -c 'with_entries(select(.key | startswith("previous.")))' "$ROOT/state.json")" = '{"previous.version":"1.15.0"}' ]
 }
 @test "restore engine: a completed restore refuses revert and names a new restore from its safety file" {
   rs_engine_run

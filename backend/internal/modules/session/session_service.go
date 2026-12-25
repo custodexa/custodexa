@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -271,6 +272,14 @@ func (s *SessionService) IsActive(id uint) bool {
 	err := database.DB.Model(&model.Session{}).
 		Select("status").Where("id = ?", id).Scan(&status).Error
 	return err == nil && status == model.SessionStatusActive
+}
+
+// HasEnded 會話是否確定已經結束：不是 active，或已經沒有這一筆。查不到結果時回錯，不當成已結束。
+func (s *SessionService) HasEnded(ctx context.Context, id uint) (bool, error) {
+	var n int64
+	err := database.DB.WithContext(ctx).Model(&model.Session{}).
+		Where("id = ? AND status = ?", id, model.SessionStatusActive).Count(&n).Error
+	return err == nil && n == 0, err
 }
 
 // Close 關閉 Session

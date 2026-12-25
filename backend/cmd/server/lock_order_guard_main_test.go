@@ -21,6 +21,7 @@ func TestMain(m *testing.M) {
 	})
 	fmt.Println("EVIDENCE lockorder-probe=installed")
 	code := m.Run()
+	removeVaultWizardChild()
 	restore()
 	mu.Lock()
 	defer mu.Unlock()

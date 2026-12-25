@@ -867,6 +867,17 @@ describe('MainLayout 角色頁頂列', () => {
     expect(crumbs).not.toContain('首頁')
   })
 
+  it('專用帳號部署的清單與單一工作：頂列都是「專用帳號部署」，側欄維持選取', async () => {
+    setUser(['admin'])
+    for (const path of ['/executor-host-jobs', '/executor-host-jobs/1293']) {
+      routeState.path = path
+      const wrapper = mountLayout()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.current-path').text()).toContain('專用帳號部署')
+      expect(wrapper.findComponent({ name: 'ElMenu' }).props('defaultActive')).toBe('/executor-host-jobs')
+    }
+  })
+
   it('告警頁頂列是「稽核 › 告警」，群組名不可點', async () => {
     setUser(['admin'])
     routeState.path = '/alerts'

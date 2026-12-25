@@ -31,7 +31,9 @@ const (
 	EventSystemAlertHostKeyMismatch              Event = "host_key_mismatch"
 	EventSystemAlertHostKeyRecordChanged         Event = "host_key_record_changed"
 	EventSystemAlertNotificationChannelChanged   Event = "notification_channel_changed"
+	EventSystemAlertSeverityChanged              Event = "system_alert_severity_changed"
 	EventSystemAlertConcurrentInstanceDetected   Event = "concurrent_instance_detected"
+	EventSystemAlertSharedDriveLowSpace          Event = "shared_drive_low_space"
 	EventSystemAlertUnmanagedPrivilegedAccount   Event = "unmanaged_privileged_account"
 	EventSystemAlertPrivilegedAPITokenCreated    Event = "privileged_api_token_created"
 	EventSystemAlertAPITokenCredentialAttached   Event = "api_token_credential_attached"
@@ -160,7 +162,7 @@ func systemAlertEventSpecs() map[Event]EventSpec {
 		EventSystemAlertHostKeyMismatch: {Params: []ParamSpec{
 			{Name: "actor", Kind: KindOpaque, Required: true},
 			{Name: "severity", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeverity, WireOnly: true},
-			{Name: "path", Kind: KindEnum, Required: true, Enum: []string{"terminal", "agent_terminal", "file_transfer", "connection_test", "credential_change", "credential_rotation", "account_inventory", "executor_login_check"}, Lexicon: LexiconHostKeyPath},
+			{Name: "path", Kind: KindEnum, Required: true, Enum: []string{"terminal", "agent_terminal", "file_transfer", "connection_test", "credential_change", "credential_rotation", "account_inventory", "executor_login_check", "executor_host_provision", "graphics_file_download"}, Lexicon: LexiconHostKeyPath},
 			{Name: "outcome", Kind: KindEnum, Required: true, Enum: []string{"allowed", "refused"}, Lexicon: LexiconHostKeyOutcome},
 			{Name: "record_source", Kind: KindEnum, Required: true, Enum: []string{"own", "address"}, Lexicon: LexiconHostKeyRecordSource},
 			{Name: "recorded_fingerprint", Kind: KindOpaque, Required: true},
@@ -176,6 +178,13 @@ func systemAlertEventSpecs() map[Event]EventSpec {
 			{Name: "previous_fingerprint", Kind: KindOpaque, Required: true},
 			{Name: "adopted_fingerprint", Kind: KindOpaque, Required: true},
 			{Name: "asset_name", Kind: KindOpaque, NameOf: IDKindAsset},
+		}},
+		EventSystemAlertSeverityChanged: {Params: []ParamSpec{
+			{Name: "actor", Kind: KindOpaque, Required: true},
+			{Name: "severity", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeverity, WireOnly: true},
+			{Name: "alert_type", Kind: KindOpaque, Required: true},
+			{Name: "severity_before", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeveritySetting},
+			{Name: "severity_after", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeveritySetting},
 		}},
 		EventSystemAlertNotificationChannelChanged: {Params: []ParamSpec{
 			{Name: "actor", Kind: KindOpaque, Required: true},
@@ -199,6 +208,14 @@ func systemAlertEventSpecs() map[Event]EventSpec {
 			{Name: "confirm_source", Kind: KindEnum, Enum: []string{"env", "page"}, Lexicon: LexiconConfirmSource},
 			{Name: "confirmed_by", Kind: KindOpaque},
 		}, VariantParam: "signal"},
+		// 由週期檢查以系統主體產生：句子不帶操作者；解除限制的量只給 webhook
+		EventSystemAlertSharedDriveLowSpace: {Params: []ParamSpec{
+			{Name: "actor", Kind: KindOpaque, Required: true, WireOnly: true},
+			{Name: "severity", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeverity, WireOnly: true},
+			{Name: "free_bytes", Kind: KindInt, Required: true, Bytes: true},
+			{Name: "min_free_bytes", Kind: KindInt, Required: true, Bytes: true},
+			{Name: "resume_bytes", Kind: KindInt, Required: true, Bytes: true, WireOnly: true},
+		}},
 		EventSystemAlertUnmanagedPrivilegedAccount: {Params: []ParamSpec{
 			{Name: "actor", Kind: KindOpaque, Required: true},
 			{Name: "severity", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeverity, WireOnly: true},

@@ -33,6 +33,7 @@
 | `${DATA_PATH}/recordings` | `/var/lib/custodexa/recordings` | 會話錄影檔 | backend、guacd（共掛） |
 | `${DATA_PATH}/audit` | `/var/log/custodexa/audit` | 稽核降級檔案、封存期留痕 journal、鍵盤紀錄（`keystrokes/`，密文檔案；無法從備份排除） | backend |
 | `${DATA_PATH}/exports` | `/var/lib/custodexa/exports` | 非同步匯出的產物（證據包、輪替證據報告、合規報告）。**跨容器重建保留，但不在備份指令範圍內**（見下文） | backend |
+| `${DATA_PATH}/rdp-shared` | `/var/lib/custodexa/rdp-shared` | 進行中 RDP 連線的 Shared 檔案，內容為明文。平台會在連線結束時嘗試刪除；異常結束或刪除失敗時可能留下，稍後會再嘗試。**不在備份指令範圍內**（見下文） | backend、guacd（共掛） |
 | **物件儲存**（可選） | 不在容器檔案系統內 | **離機證據副本**：錄影與證據包的上傳副本 | 由離機儲存功能上傳；**落在資料根之外** |
 
 > **最後一列不是資料根的一部分，備份程序也不涵蓋它。** 離機儲存功能一旦啟用，
@@ -44,14 +45,21 @@
 
 > **內建資料庫的資料放在哪裡，依版本而定。** 1.22.x 與更早的版本使用 `${DATA_PATH}/postgres`，掛載到 `/var/lib/postgresql/data`，如上表所示。自 1.23.0 起資料庫是 PostgreSQL 18，資料夾是 `${DATA_PATH}/postgresql`，掛載到 `/var/lib/postgresql`，資料在其下的 `18/docker`。升級把部署換到 1.23.0 時，會把舊的 `postgres` 資料夾留在原處。第 5 節與 §5.1 的手動還原指令中，寫到 `postgres` 資料夾的部分是依第一種配置寫的；1.23.0 或更新版的部署請使用 `restore` 與 `rollback`，它們知道各版本使用哪個資料夾。
 
-**上表前四列全部為 bind mount，無 named volume**。兩個直接後果：
+**預設情況下，上表除最後一列外全部為 bind mount，沒有 named volume**。唯一的例外是 `RDP_SHARED_PATH=rdp-shared-memory`，
+它以 named volume 把 Shared 的檔案放在主機記憶體，裡面沒有平台的持久資料，但可能有使用者還沒取回的檔案。兩個直接後果：
 
-- `docker compose down -v` **不會**清掉資料（`-v` 只清 named volume）。
+- `docker compose down -v` **不會**清掉資料（`-v` 只清 named volume，最多清掉放在記憶體的 Shared 檔案）。
 - 反過來說，刪除或覆蓋 `DATA_PATH` 目錄本身，就是刪除全部資料，沒有第二份。
 
 資產的改密通道設定（含 WinRM 通道上傳的 CA 憑證）存在資料庫的資產表內，隨上表第一列一起備份，沒有另外的落點。
 
 **1.21.0 新增的資料**全部在資料庫內，§3.2 的備份與 §3.8 的備份檔都會一併帶走，備份指令沒有變動。資產的堡壘機專用帳號是 `asset_accounts` 中以用途標記的一列，它的秘密（密碼或私鑰，含平台產生的金鑰）與其他資產帳號的秘密一樣存成憑證的密文版本，以信封加密保護。主機帳號盤點結果（`host_account_scans`、`host_account_findings`）與每個堡壘機專用帳號最近一次的測試登入結果（`executor_login_checks`）是新表，改密紀錄另加了記錄每次改密執行方式的欄位。還原的前提與先前相同：備份當時的版本，以及第 4 節的 KEK。沒有 KEK，堡壘機專用帳號的秘密就無法解密，與其他資產憑證同一條件。盤點與測試登入的資料表不存任何秘密。
+
+**Shared 目錄不是備份對象**：`${DATA_PATH}/rdp-shared` 放的是使用者在 RDP 連線中傳輸的檔案。
+`custodexa.sh backup` 與 §3 的指令都不含它。把整個 `DATA_PATH` 一起複製的備份（例如檔案系統快照）會把它帶進去，
+請把 `rdp-shared` 與 `exports` 一起排除。整台主機的快照也可能含有這些明文檔案。`RDP_SHARED_PATH` 指向其他目錄時，請排除那個目錄。
+那個目錄只能給 Shared 使用，也不能放在備份來源裡面：放在 `audit` 或 `recordings` 底下時，備份那個目錄就會一起複製。
+還原後不需要準備這個目錄，先前連線的檔案也不會回來。
 
 **有保留、但不屬備份對象的目錄**：非同步匯出的產物落於 `/var/lib/custodexa/exports`
 （`EXPORT_ARTIFACT_PATH`，容器內路徑），證據包、輪替證據報告與合規報告共用這一個目錄。
@@ -333,10 +341,12 @@ tar -tzf "custodexa-files-${STAMP}.tar.gz" | head
 ### 3.6 `DATA_PATH` 的檔案權限（部署方責任）
 
 **bind mount 情境下，映像內設定的目錄權限不會生效**，實際權限由主機端目錄決定。
-部署方須自行確保 `DATA_PATH` 及其下四個子目錄**不是世界可讀**。
+部署方須自行確保 `DATA_PATH` 及其下的子目錄**不是世界可讀**。
 
 錄影檔中含使用者在目標主機上鍵入的完整內容（包含他們在目標端輸入的密碼）。
 文字（SSH）錄影是 root 擁有的 `0600` 檔，放在後端建立並維持為 `0700` 的日期目錄內。圖形（RDP 與 VNC）錄影是擁有者 `1000:0` 的 `0640` 檔，位於錄影目錄根層，由以 uid 1000 執行的 guacd 寫入。錄影目錄本身為 `1000:0`、模式 `2770`（[部署與升級 SOP §1.3](./upgrade-sop.md#13-檢查-data_path-的檔案權限)）：guacd 以擁有者身分寫入；後端以 root 執行但沒有繞過檔案權限的 capability，經由群組 0 讀取、改名與依保留期刪除圖形錄影。這組擁有者、群組與模式不要更動。由此可知，主機上 uid 1000 的帳號不經產品就能讀取圖形錄影，也能改名或搬走錄影目錄根層的任何項目；這個 uid 只留給管理本系統的人。檔案權限只是其中一層，目錄權限是必要的第二層。
+
+Shared 目錄（`${DATA_PATH}/rdp-shared`）不需要事先準備。設定 `RDP_SHARED_PATH` 時，必須是新建、只給 Shared 使用的目錄。後端每次啟動都會把這個目錄設為 `1000:1000`、模式 `0700`。其中的檔案是明文，主機上 uid 1000 的帳號讀得到。
 
 匯出目錄不需要事先準備：後端每次啟動都會把 `${DATA_PATH}/exports` 設為 `0700`，每個產物都寫成 `0600` 檔，從容器內看兩者都由 root 擁有。其中的證據包產物含解密後的明文（§4）。
 

@@ -5,15 +5,17 @@
 # shellcheck source=lib/restore_recordings.sh
 . "${BASH_SOURCE[0]%/*}/restore_recordings.sh"
 
+# A completed restore keeps the displaced deployment. A completed revert
+# restores the exact previous record, including the absence of any keys.
 cx_rs_previous() {
-  local key
+  local key source=$1
   local -A before=()
   local -a keys=()
   [ "$CX_RS_FLOW" = same ] || return 0
-  cx_flat_parse "$CX_RS_DIR/state-before.json" before keys || return 1
+  [ -f "$CX_RS_DIR/state-before.json" ] && cx_flat_parse "$CX_RS_DIR/state-before.json" before keys || return 1
   for key in "${CX_STATE_KEYS[@]}"; do [[ $key != previous.* ]] || cx_state_unset "$key"; done
   for key in "${keys[@]}"; do
-    [[ $key != current.* ]] || cx_state_set "previous.${key#current.}" "${before[$key]}" || return 1
+    [[ $key != "$source".* ]] || cx_state_set "previous.${key#*.}" "${before[$key]}" || return 1
   done
 }
 cx_rs_kept_number() {
@@ -30,7 +32,8 @@ cx_rs_finish_screen() {
   local at url provider file path count=0 first=""
   at=$(cx_rs_get created_at); at="${at:0:10} ${at:11:5}"
   file=${CX_RS_FILE##*/} url=$(cx_env_get "$CX_ROOT/.env" PUBLIC_BASE_URL) provider=$(cx_rs_get kek.provider)
-  [ "$CX_RS_WAS_AWAITING" = 1 ] || cx_line OK "$(cx_msg "${1:-rs_finish_title}" "$CX_RS_VERSION")"
+  if [ "$CX_RS_WAS_AWAITING" = 1 ] && [ "${1:-}" != rs_revert_done ]; then cx_line OK "$(cx_msg rs_restore_done "$CX_RS_VERSION")"
+  else cx_line OK "$(cx_msg "${1:-rs_finish_title}" "$CX_RS_VERSION")"; fi
   cx_rs_par "$(cx_msg rs_finish_from "$file" "$at")"
   if [ "$CX_RS_FLOW" = same ]; then
     while IFS= read -r path; do count=$((count + 1)); [ -n "$first" ] || first=$path; done < <(cx_rs_kept_paths)
@@ -97,7 +100,12 @@ cx_rs_upgrade_offer() {
     cx_cmd "sudo $CX_ROOT/custodexa.sh upgrade"
   else cx_line OK "$(cx_msg rs_upgrade_current "$CX_RS_VERSION")"; fi
 }
-cx_rs_finish() {
+# The key check records done before the SQL checks. Only a published
+# list proves they finished, even if plaintext cleanup was interrupted.
+cx_rs_recordings_checked() {
+  [ "$(cx_rs_phase_value)" = "done" ] && [ -f "$CX_RS_DIR/$CX_RS_REC_LIST_NAME" ]
+}
+cx_rs_finish_recordings() {
   local CX_DB_RELEASE=$CX_ROOT/releases/$CX_RS_VERSION line
   CX_RS_REC_PUT=0
   cx_rs_journal_load || return 1
@@ -107,12 +115,33 @@ cx_rs_finish() {
       CX_RS_REC_PUT=$((CX_RS_REC_PUT + 1))
     fi
   done
+  cx_rs_require_client || return 1
+  cx_rs_recordings_missing "$CX_RS_DIR" || return 1
+  # Render while the inputs are available, but report success only after
+  # cleanup and settlement. A retry can still show the complete result.
+  local screen=$CX_RS_DIR/finish-screen
+  (umask 077; cx_rs_finish_screen "$1" >"$screen.tmp") && sync -f "$screen.tmp" &&
+    mv -f -- "$screen.tmp" "$screen" && sync -f "$CX_RS_DIR"
+}
+cx_rs_finish_show() {
+  local screen=$1/finish-screen
+  if [ -s "$screen" ]; then
+    cat -- "$screen"
+    rm -f -- "$screen"
+  else
+    # An older engine could finish the SQL checks without saving a screen.
+    cx_line OK "$(cx_msg "$2" "$3")"
+  fi
+}
+cx_rs_finish() {
   [ "$(cx_rs_phase_value)" = "done" ] && [ "$(cx_state_get last_restore.kek_evidence)" = runtime-id ] || return 1
-  # An external database: a run that carries on after the database check chose no client yet.
-  if cx_rs_ext && [ -z "${CX_DB_EXT_ID:-}" ] && ! cx_rs_ext_with cx_rs_ext_ready; then return 1; fi
-  cx_rs_recordings_missing "$CX_RS_DIR" && cx_rs_previous && cx_rs_plaintext_clear "$CX_RS_DIR" &&
-    cx_run_upgrade_restored && cx_rs_settle succeeded || return 1
-  cx_rs_finish_screen rs_finish_title
+  cx_rs_previous current || return 1
+  local cleanup_only=0
+  if cx_rs_recordings_checked; then cleanup_only=1
+  else cx_rs_finish_recordings rs_finish_title || return 1; fi
+  cx_rs_plaintext_clear "$CX_RS_DIR" && cx_run_upgrade_restored && cx_rs_settle succeeded || return 1
+  cx_rs_finish_show "$CX_RS_DIR" rs_restore_done "$CX_RS_VERSION"
   cx_log END 'result=succeeded'
+  [ "$cleanup_only" = 0 ] || return 0
   cx_rs_upgrade_offer
 }

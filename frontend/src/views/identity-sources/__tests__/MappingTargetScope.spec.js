@@ -357,7 +357,7 @@ describe('選定目標後的說明', () => {
     expect(q('[data-test="summary-go-group-roles"]')).not.toBeNull()
   })
 
-  it('管理類通知與外部目錄提示的文字與改動前相同，每次選定只讀一次用途', async () => {
+  it('選定目標後顯示系統告警與外部目錄提示，每次選定只讀一次用途', async () => {
     const wrapper = await open()
     wrapper.vm.openCreate()
     api.usage.mockClear()

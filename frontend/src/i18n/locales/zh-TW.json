@@ -135,7 +135,8 @@
     "policyGroups": "政策組",
     "myAgents": "我的 agent",
     "agentPrincipals": "AI agent 主體",
-    "hostAccountInventory": "主機帳號盤點"
+    "hostAccountInventory": "主機帳號盤點",
+    "executorHostJobs": "專用帳號部署"
   },
   "login": {
     "bannerRegionLabel": "登入告示",
@@ -402,7 +403,8 @@
       "schedule": "排程時刻預覽",
       "unclassified": "未分類",
       "credential": "憑證",
-      "api_token": "API token"
+      "api_token": "API token",
+      "executor_host_job": "專用帳號部署"
     },
     "mechanism": {
       "audit_write": "稽核寫入",
@@ -500,7 +502,8 @@
     "auditStatus": {
       "success": "成功",
       "failure": "失敗",
-      "denied": "拒絕"
+      "denied": "拒絕",
+      "unknown": "結果不確定"
     },
     "alertLevel": {
       "high": "高",
@@ -759,6 +762,10 @@
       "offsite": {
         "title": "本機副本",
         "hint": "離機儲存啟用後，本機錄影副本可提前清除以節省磁碟；錄影仍可自離機副本播放。功能未啟用時本設定無作用。"
+      },
+      "executor_host": {
+        "title": "主機上的專用帳號",
+        "hint": "平台代為在主機上建立專用帳號時使用；不影響平台使用者的登入"
       }
     },
     "offsite": "離機儲存"
@@ -2019,7 +2026,83 @@
     "viaTokenDeleted": "名稱為當時紀錄；帳號已刪除",
     "viaSession": "畫面操作（登入工作階段）",
     "resourceApiToken": "API token · {user}／{name}",
-    "resourceApiTokenOwn": "API token · {name}"
+    "resourceApiTokenOwn": "API token · {name}",
+    "downloadPhase": {
+      "label": "下載階段",
+      "registeredStatus": "已登記",
+      "tag": {
+        "started": "準備下載",
+        "completed": "下載完成",
+        "incomplete": "下載未完成",
+        "unknown": "下載結果不確定"
+      },
+      "hint": {
+        "started": "已登記這次下載。內容是否送出，請看傳輸識別相同的結果紀錄；還沒有結果時，下載可能仍在進行。",
+        "completed": "內容已全部送往瀏覽器，大小與 SHA-256 依實際送出的內容計算。使用者是否存檔、遠端當時是否已寫完，平台不會知道。",
+        "incomplete": "下載沒有做完。「已送出」可能多於瀏覽器實際收到的量；不是 0 時，這部分內容已經離開遠端。",
+        "unknown": "服務重新啟動後，查不到這次下載的結果，因此補上這一筆。內容可能沒有送出，也可能已送出一部分或全部。",
+        "denied": "登記之後、送出之前的最後核對沒有通過，內容沒有送出。",
+        "grew": "檔案在下載期間變大，已依開始時的大小送出。讀取期間原有內容是否改寫，平台無法確認。",
+        "gap": "已登記的下載會有一筆結果。登記前被拒的要求只記拒絕，不會有「準備下載」；服務異常終止時，這種拒絕可能沒有紀錄。"
+      }
+    },
+    "fileSummary": {
+      "withSize": "{name}，{size}",
+      "incomplete": "{name}，已送出 {size}，{reason}",
+      "unknown": "{name}，重新啟動後查無結果，已送出多少不確定",
+      "globalPolicy": "{name}，安全政策不允許",
+      "userInactive": "{name}，帳號已停用",
+      "sourceNotAllowed": "{name}，來源位址不在允許範圍",
+      "lowSpace": "{name}，伺服器空間不足",
+      "transferLine": "{asset}，連線 #{sid} 的第 {n} 次傳輸",
+      "connectionLine": "{asset}，連線 #{sid}",
+      "sharedLowSpace": "Shared 沒有提供，伺服器空間不足",
+      "sharedUnavailable": "Shared 沒有提供，伺服器的檔案傳輸目錄無法使用",
+      "accountLocked": "{name}，帳號已鎖定",
+      "driveUnavailable": "{name}，伺服器的檔案傳輸目錄無法使用",
+      "denied": "{name}，{reason}"
+    },
+    "fileDetail": {
+      "asset": "資產",
+      "connection": "連線",
+      "transfer": "傳輸識別",
+      "size": "大小",
+      "sent": "已送出",
+      "realPath": "實際路徑",
+      "transferId": "連線 #{sid} 的第 {n} 次傳輸。",
+      "transferIdPair": "同一次下載的「準備下載」與結果，識別相同。",
+      "sentUnknown": "不確定",
+      "lowSpaceHint": "檔案沒有上傳。伺服器當時正在限制上傳，以保留 Shared 所在磁碟的空間，與安全政策無關。",
+      "sharedDrive": "Shared",
+      "shared": {
+        "available": "已提供",
+        "low_space": "沒有提供，伺服器空間不足",
+        "unavailable": "沒有提供，伺服器的檔案傳輸目錄無法使用"
+      },
+      "note": "說明"
+    },
+    "fileReason": {
+      "cancelled": "使用者取消",
+      "source_changed": "檔案在下載時有變動或正在被寫入",
+      "read_error": "讀取檔案失敗",
+      "stalled": "30 秒讀不到檔案內容",
+      "client_aborted": "瀏覽器停止接收",
+      "connection_closed": "連線中斷或已結束",
+      "interrupted": "重新啟動後查無結果",
+      "shared_low_space": "伺服器空間不足",
+      "shared_unavailable": "伺服器的檔案傳輸目錄無法使用",
+      "global_policy": "安全政策不允許",
+      "user_inactive": "帳號已停用",
+      "account_locked": "帳號已鎖定",
+      "source_not_allowed": "來源位址不在允許範圍",
+      "server_error": "伺服器暫時無法處理",
+      "channel_unsupported": "這個通道不支援檔案傳輸",
+      "ticket_missing": "沒有帶下載憑證",
+      "ticket_invalid": "下載憑證不存在或已用過",
+      "ticket_expired": "下載憑證已過期",
+      "ticket_purpose_mismatch": "下載憑證不屬於這次下載",
+      "ticket_browser_mismatch": "不是要求下載的瀏覽器"
+    }
   },
   "commands": {
     "headerDesc": "跨連線搜尋指令與語句記錄。命令列的內容重組自按鍵流，以錄影回放為準；查詢主控台的語句於送出時登記。",
@@ -2065,7 +2148,7 @@
     "sensitiveRevealKeystrokeDescription": "有人查看了這段連線的鍵盤紀錄；查看者、理由與時間見操作日誌。",
     "title": "告警",
     "headerDesc": "危險指令與系統安全事件的告警記錄",
-    "channelsHeaderDesc": "告警會送到這些通道。任何通道的新增、修改、停用或刪除，都會通知安全人員。",
+    "channelsHeaderDesc": "告警依各通道的「推送」設定送到這些通道。新增、修改、啟用、停用或刪除通道，都會產生系統告警「通知通道變更」，並記在告警頁。",
     "tabAlerts": "告警記錄",
     "severity": "嚴重程度",
     "reviewStatus": "審閱狀態",
@@ -2154,7 +2237,8 @@
       "high": "只有高等級"
     },
     "channelMinSeverityLowHint": "高、中、低等級都推送（預設）",
-    "channelMinSeverityScopeHint": "被略過的中、低等級告警仍記在告警頁。啟用中的通道仍會收到系統事件（例如申請核准、稽核失效）、「測試發送」與無法判定等級的告警，不受此設定影響。",
+    "channelMinSeverityScopeHint": "一般告警與系統告警都依此設定篩選，被略過的仍記在告警頁。",
+    "channelMinSeverityExceptionHint": "以下不受此設定限制：系統事件（例如申請核准、稽核失效）、「測試發送」、無法判定等級的告警、系統告警「告警分級調整」，以及這個通道新增、修改、啟用、停用或刪除時的「通知通道變更」。",
     "channelEnabledToggle": "啟用通道「{name}」",
     "blockedTag": "已阻斷",
     "languageColumn": "語言",
@@ -2202,11 +2286,12 @@
       "selectedSelf": "已選 {n} 筆（{k} 類，其中你觸發的 {s} 筆）"
     },
     "kindSystemSecurity": "系統告警",
-    "channelChangeNotice": "修改網址時，舊的與新的目的地都會各收到一則「通道已變更」通知，並通知安全人員。",
+    "channelChangeNotice": "修改網址會產生「通知通道變更」告警，排入舊的與新的目的地發送（目的地設定讀不出來的除外）；其他通道依各自的「推送哪些告警」設定。",
     "channelOldUrl": "舊網址",
     "channelNewUrl": "新網址",
-    "channelDeleteNotice": "刪除後仍會送一則通知到這個通道，並通知安全人員。",
-    "channelPushSystemHint": "「推送」只篩選一般告警（例如規則告警、指令稽核降級）；系統告警一律推送到每一個啟用中的通道。",
+    "channelDeleteNotice": "刪除會產生「通知通道變更」告警，排入這個通道原本的目的地發送（目的地設定讀不出來時除外）；其他通道依各自的「推送」設定。",
+    "channelPushSystemHint": "「推送」決定這個通道收哪些等級的告警，一般告警與系統告警都依此篩選；沒有推送的告警仍記在告警頁。",
+    "channelPushExceptionHint": "例外：「告警分級調整」會排入每一個啟用中的通道發送，「通知通道變更」會排入被變更的通道變更前與變更後的目的地發送（目的地設定讀不出來的除外），兩者都不受此設定限制。系統事件與測試發送也不受此設定影響。",
     "tabSystemAlerts": "系統告警",
     "channelTypeWebhookShort": "Webhook",
     "channelTypeSlackShort": "Slack",
@@ -2268,7 +2353,7 @@
     "botTokenRequired": "請輸入機器人 token",
     "targetChannelError": "請填頻道 ID（英文字母與數字，例如 C0123456789），不是 # 開頭的頻道名稱。",
     "urlChangedNeedToken": "改了 Slack 位址，請重新輸入機器人 token。",
-    "urlChangedNeedTokenBody": "已保存的 token 只會送往保存它時的位址，所以改位址時要同時填入 token。舊的與新的目的地都會各收到一則「通道已變更」通知，並通知安全人員。",
+    "urlChangedNeedTokenBody": "已保存的 token 只會送往保存它時的位址，所以改位址時要同時填入 token。這次修改會產生「通知通道變更」告警，排入舊的與新的目的地發送（目的地設定讀不出來的除外）；其他通道依各自的「推送哪些告警」設定。",
     "urlChangedTokenThisTime": "改了位址，這一次必須填入 token。",
     "urlChangedTokenError": "改了 Slack 位址，必須重新輸入 token 才能儲存。",
     "typeToSlackApp": "改成 Slack 應用程式：原本的簽名密鑰會清除，不會沿用。",
@@ -2280,10 +2365,11 @@
     "typeToSlackFromWebhook": "改成 Slack（Incoming Webhook）：原本的簽名密鑰會清除，不會沿用。",
     "typeToSlackFromSlackApp": "改成 Slack（Incoming Webhook）：原本的 token 會清除，不會沿用。",
     "typeToSlackBody": "改類型要重新填網址：網址欄已清空，請貼上 Slack 給的 webhook 網址。",
+    "typeChangedAlertNotice": "改類型會產生「通知通道變更」告警，排入舊的與新的目的地發送（目的地設定讀不出來的除外）；其他通道依各自的「推送哪些告警」設定。",
     "typeChangeSlackUrlHint": "已帶入 Slack 官方位址，一般不用改。",
     "typeChangeUrlRequired": "改了類型，請填入網址才能儲存。",
     "secretOptionalAfterTypeChange": "留空即不簽名。",
-    "targetChangedNotice": "改了目標頻道：舊頻道與新頻道都會各收到一則「通道已變更」通知，並通知安全人員。token 不用重填。記得先把機器人加入新頻道。",
+    "targetChangedNotice": "改了目標頻道：這次修改會產生「通知通道變更」告警，排入舊頻道與新頻道發送（目的地設定讀不出來的除外）；其他通道依各自的「推送哪些告警」設定。只改目標頻道時不必重填 token；若同時改 Slack 位址，請重新輸入 token。記得先把機器人加入新頻道。",
     "pendingStillOldDest": "還沒送到的 {n_general} 則通知，下一次重送就會用新網址；{n_snapshot} 則系統安全告警仍依排入當時的設定，送往舊網址。",
     "pendingNewUrlOnly": "還沒送到的 {n_general} 則通知，下一次重送就會用新網址。",
     "pendingStillOldDestBody": "系統安全告警在產生時就記下要送去哪裡，改設定不會改變它的去向。舊網址修不好的話，這 {n_snapshot} 則最後會放棄，屆時其他通道會收到提醒。列表的送達狀況會從這次變更之後重新計算。",
@@ -2470,9 +2556,11 @@
       "introExtraDm": "已放棄與已取消的通知不會再送。這裡只列狀態，不顯示通知內容、目的地網址與電子郵件。上方三格只統計頻道訊息；「個人」是以 Slack 私訊送給審核人的訊息。"
     },
     "disableChannelTitle": "停用通道",
-    "disableChannelConfirm": "停用通道「{name}」？停用後不再送一般告警與系統事件到這個通道，尚未送出的一般告警與系統事件會取消。系統安全告警（包括已排入的）仍會送出。這個通道會收到一則「通道已停用」通知，並通知安全人員。",
+    "disableChannelConfirm": "停用通道「{name}」？停用後，除了這個通道本身的變更告警，新的告警與系統事件都不再排入這個通道。\n尚未送出的一般告警與系統事件會取消；已排入的系統安全告警仍會發送。\n這次停用會產生「通知通道變更」告警，仍排入這個通道發送（目的地設定讀不出來時除外），停用期間再修改或刪除這個通道時也一樣；其他通道依各自的「推送」設定。",
+    "disableInFormTitle": "儲存後會停用這個通道。",
+    "disableInFormBody": "除了這個通道本身的變更告警，新的告警與系統事件都不再排入這個通道。\n尚未送出的一般告警與系統事件會取消；已排入的系統安全告警仍會發送。\n這次儲存會產生「通知通道變更」告警，排入這個通道變更前與變更後的目的地發送（目的地設定讀不出來的除外），停用期間再修改或刪除這個通道時也一樣；其他通道依各自的「推送哪些告警」設定。",
     "disableChannelButton": "停用",
-    "channelDeleteCancelNotice": "尚未送出的一般告警與系統事件會取消，系統安全告警仍會送出。",
+    "channelDeleteCancelNotice": "尚未送出的一般告警與系統事件會取消；已排入的系統安全告警仍會發送。",
     "channelDeleteLogNotice": "刪除後看不到這個通道的投遞紀錄（系統安全告警的仍可從告警明細看到）。",
     "pendingSnapshotOnly": "{n_snapshot} 則系統安全告警仍依排入當時的設定，送往舊網址。",
     "test": {
@@ -2510,19 +2598,19 @@
       "mapBody": "用審核人在本系統的電子郵件，查同一個電子郵件的 Slack 帳號。兩邊的電子郵件要一致；沒有填電子郵件或查不到的人，在投遞紀錄裡會寫明原因。",
       "scopeTitle": "需要的權限",
       "scopeBody": "除了送訊息的 chat:write，還要 users:read 與 users:read.email（以電子郵件查 Slack 帳號；Slack 要求兩項一起申請）。加了權限要把應用程式重新安裝到工作區。開啟前可以先按「測試發送」選「傳給我自己」，確認對得到你的 Slack 帳號。",
-      "channelNote": "上面的頻道照常收到每一則通知，私訊是另外多送的。關閉這個設定時，尚未送出的私訊會取消。同一時間只能有一個通道開啟。",
+      "channelNote": "私訊是審核類通知另外多送的一份，不改變頻道原有的推送設定。關閉這個設定時，尚未送出的私訊會取消。同一時間只能有一個通道開啟。",
       "docsLabel": "Slack 官方說明：",
       "docsLookup": "以電子郵件查詢使用者",
       "docsPost": "送訊息的權限",
       "conflict": "已有通道「{name}」開啟對個人派送。同一時間只能有一個通道開啟；要改用這個通道，請先到「{name}」關閉這個設定。",
       "offTitle": "關閉對個人派送",
-      "offBody": "關閉「{name}」的對個人派送？尚未送出的私訊會取消，之後的審核類通知只送到頻道。頻道訊息不受影響。之後重新開啟，已取消的私訊不會補送。這項變更會通知安全人員。",
+      "offBody": "關閉「{name}」的對個人派送？尚未送出的私訊會取消，之後重新開啟也不會補送。只關閉私訊不影響頻道通知。這次變更會產生「通知通道變更」告警，排入這個通道變更前與變更後的目的地發送（目的地設定讀不出來的除外，兩者相同時只排一次）；其他通道依各自的「推送哪些告警」設定。",
       "offConfirm": "關閉並儲存",
       "notAllowed": "這個網址不能用於對個人派送，需由部署者設定允許。私訊會用審核人的電子郵件向這個位址查詢帳號，所以只開放給 Slack 官方位址與部署者另外允許的位址。",
       "autoOffWarn": "儲存後會關閉對個人派送並取消尚未送出的私訊。",
       "autoOffWarnHost": "儲存後可能會關閉對個人派送並取消尚未送出的私訊。",
-      "autoOffReasonHost": "新位址若不在對個人派送的允許清單內，儲存後會關閉這個設定並取消尚未送出的私訊。頻道訊息不受影響；這項變更會通知安全人員。",
-      "autoOffReasonType": "Webhook 不能送私訊給個人，這個通道原本開啟的對個人派送會跟著關閉。頻道訊息不受影響；這項變更會通知安全人員。",
+      "autoOffReasonHost": "新位址若不在對個人派送的允許清單內，儲存後會關閉這個設定並取消尚未送出的私訊。關閉私訊本身不影響頻道通知；關閉時會一併寫進這次的「通知通道變更」告警。",
+      "autoOffReasonType": "Webhook 不能送私訊給個人，這個通道原本開啟的對個人派送會跟著關閉。關閉私訊本身不影響頻道通知；關閉時會一併寫進這次的「通知通道變更」告警。",
       "tag": "對個人派送"
     },
     "bulk": {
@@ -2920,7 +3008,7 @@
     "item3": "會話分享的觀看者繼承會話當下的連線參數，不另判其個人授權——被允許貼上者把會話分享出去，觀看端同樣能貼上。",
     "item4": "K8s 檔案端點目前只檢核資產更新權限，不經連線授權與存取政策段位；本區塊只補資料傳輸判定。",
     "item5": "使用者在終端內以 scp、curl、base64 等指令帶走資料不在本區塊範圍，那是指令阻斷的職責——關閉檔案下載不等於資料出不去。",
-    "item6": "圖形通道的下載被擋時是靜默丟棄，客戶端不會收到任何錯誤回應，畫面上只會像是沒有反應；上傳被擋則會回一則明確的拒絕。",
+    "item6": "圖形會話的下載稽核以送往瀏覽器的內容為準。使用者是否存檔、遠端當時是否已寫完，平台不會知道。已送出的量可能多於瀏覽器實際收到的量。",
     "item7": "資料庫查詢主控台的結果表呈現在瀏覽器畫面上，可被選取複製或以開發者工具讀取，伺服端無強制點；本區塊管得到的只有匯出端點——它是結果離開系統的唯一受控出口。"
   },
   "bannerText": {
@@ -2943,7 +3031,8 @@
     "k8s_list_timeout_seconds": "挑選容器時，向叢集要一份執行中項目清單，最多等這麼久。等不到就顯示錯誤。調大：忙碌或距離遠的叢集有更多時間，但真的故障時要等更久才看到錯誤。調小：故障更快浮現，但正常叢集可能被誤判。下限 3 秒——一次查詢光是建立加密連線就可能花上一兩秒；低於這個值，連正常的叢集也會全部連不上，而資產列表上仍看得到它們。",
     "login_banner_body": "純文字顯示，不支援 HTML 與連結；換行會保留。內文留空即不顯示告示，標題也不會單獨出現。登入前任何人都讀得到，勿寫入內部資訊。",
     "asset_secret_max_age_days": "輪替證據報告的全域適用天數；改密計劃可各自覆蓋。0＝不設定，報告會把該帳號列為無政策。",
-    "host_privileged_groups_posix": "以逗號分隔的群組名稱，最多 32 個；屬於這些群組（含主要群組）的帳號在盤點時判為特權。留空表示不以群組判定。"
+    "host_privileged_groups_posix": "以逗號分隔的群組名稱，最多 32 個；屬於這些群組（含主要群組）的帳號在盤點時判為特權。留空表示不以群組判定。",
+    "executor_source_addresses": "平台連到主機的位址如果改變（例如換了網路設備或多了一個出口），而這份清單沒有先更新並重新部署，所有限定來源的主機會同時拒絕專用帳號登入，改密與盤點跟著停擺。\n救回方式：更新這份清單，再用原本的登入帳號對那些主機重新部署，選「套用現在的清單」。所以開了來源限定，就不要把那些登入帳號從主機或平台拿掉。\n哪些主機的清單與現在的不同，在該台資產的堡壘機專用帳號區塊看得到。"
   },
   "fileManager": {
     "mkdir": "新增目錄",
@@ -3607,7 +3696,7 @@
         "alerts": "告警記錄與「操作日誌」讀的是同一份稽核資料，選唯讀或管理時會一併加上稽核檢視權限。",
         "access_reviews": "複審清單讀的是稽核資料，選管理時會一併加上稽核檢視權限。",
         "audit_logs": "同一個稽核檢視權限也開啟調查工作台、指令稽核、下載中心、AI agent 任務與輪替證據的報告。",
-        "asset_executor": "設定卡在資產編輯畫面內。持有者可以設定、更換、清除平台自用的帳號並取得其公鑰；這個帳號不能拿來連線。",
+        "asset_executor": "設定卡在資產編輯畫面內。持有者可以設定、更換、清除平台自用的帳號並取得其公鑰；這個帳號不能拿來連線。這個權限也開啟「專用帳號部署」頁。",
         "keystroke_investigation": "在連線詳情頁的頁首多一顆「調查：鍵盤紀錄」按鈕，可以看到使用者鍵入的原始內容（包括密碼）。每次查看都要填寫理由並留下紀錄。只在全系統指派時生效。"
       },
       "placementTag": {
@@ -6237,6 +6326,15 @@
     "RULE_EXECUTOR_SHARED_HOST_COUNT": "這組秘密設定後將在 {count} 台主機上作為堡壘機專用帳號，請確認台數後再送出",
     "RULE_EXECUTOR_STATE_CHANGED": "堡壘機專用帳號已被變更，請重新載入後再試",
     "RULE_EXECUTOR_CONVERT_CANDIDATE_PENDING": "此帳號仍有未驗證的候選秘密，請先收斂後再轉換",
+    "VALIDATION_EXECUTOR_HOST_JOB_FIELD": "有一項內容沒有填、值無效，或不適用於這個動作，所以沒有送出。請重新整理頁面後再選一次。",
+    "VALIDATION_EXECUTOR_HOST_JOB_SIZE": "一次最多 {max} 台，這次選了 {count} 台。請減少後再送出。",
+    "RULE_EXECUTOR_HOST_SOURCE_LIST_EMPTY": "安全政策的來源位址清單是空的，不能套用。先到安全政策設定，再試一次。",
+    "NOTFOUND_EXECUTOR_HOST_JOB": "找不到這個工作，或你目前沒有權限查看它。",
+    "RULE_EXECUTOR_HOST_REMOVE_COUNT": "要移除的內容變了。現在是由平台建立 {created} 台、接管而來 {adopted} 台，請重新確認。",
+    "RULE_EXECUTOR_HOST_JOB_NOTHING_QUEUED": "這個工作已經沒有排隊中的主機，沒有可以取消的。",
+    "RULE_EXECUTOR_HOST_JOB_NOT_ENDED": "這個工作還沒結束，結束後才能重試。",
+    "RULE_EXECUTOR_HOST_RETRY_EMPTY": "這個工作沒有可以直接重試的主機。請在「重試…」裡選要重試哪幾類。",
+    "INTERNAL_EXECUTOR_HOST_JOB": "伺服器發生錯誤，沒有完成。請稍後再試；持續發生請通知管理員。",
     "NOTFOUND_ASSET_EXECUTOR": "此資產尚未設定堡壘機專用帳號",
     "NOTFOUND_ASSET_EXECUTOR_PUBLIC_KEY": "此堡壘機專用帳號沒有可匯出的公鑰",
     "VALIDATION_EXECUTOR_SOURCE_INVALID": "堡壘機專用帳號的設定內容不完整或來源不正確",
@@ -6275,7 +6373,20 @@
     "VALIDATION_PASSKEY_CONFIRM_PURPOSE": "確認的用途不正確。",
     "RULE_PASSKEY_ADMIN_REQUIRED": "這個帳號目前沒有可用的驗證方式，請聯絡管理員停用多因素驗證後重新設定。",
     "RULE_PASSKEY_TOTP_REQUIRED": "具帳號管理權限的帳號須先啟用驗證器 App，才能新增 passkey。",
-    "RULE_PASSKEY_DELETE_FIRST": "具帳號管理權限的帳號有 passkey 時，須先刪除 passkey，才能停用或重設驗證器 App。"
+    "RULE_PASSKEY_DELETE_FIRST": "具帳號管理權限的帳號有 passkey 時，須先刪除 passkey，才能停用或重設驗證器 App。",
+    "VALIDATION_SESSION_FILE_PATH": "檔案路徑不正確。請重新整理清單後再試。",
+    "NOTFOUND_SESSION_FILE": "找不到這個檔案或資料夾。請重新整理清單後再試。",
+    "RULE_SESSION_FILE_UNAVAILABLE": "這次連線不能取得檔案（狀態：{status}）。",
+    "RULE_SESSION_FILE_ASSET_CHANGED": "這個資產的連線設定已變更。請重新連線後再下載。",
+    "RULE_SESSION_FILE_TARGET_UNREACHABLE": "檔案傳輸帳號連不上目標主機。請洽管理員。",
+    "INTERNAL_SESSION_FILE_READ": "讀不到檔案。請稍後再試；持續發生時，請洽管理員。",
+    "INTERNAL_SESSION_FILE_TIMEOUT": "讀取檔案逾時。請稍後再試。",
+    "RULE_SESSION_FILE_BUSY": "這個檔案還在寫入，或在遠端還開著。請等寫入完成並關閉檔案後再試。",
+    "RULE_SESSION_FILE_CHANGED": "檔案已變更或移走。請重新整理清單後再下載。",
+    "RULE_SESSION_DOWNLOAD_ACTIVE": "這次連線已有一個下載在進行。請等它結束後再試。",
+    "RULE_SESSION_DOWNLOAD_LIMIT": "等待開始的下載太多。請稍後再試。",
+    "INTERNAL_SESSION_DOWNLOAD": "下載沒有開始（伺服器內部錯誤）。請稍後再試。",
+    "AUTH_DOWNLOAD_TICKET_INVALID": "下載連結已失效。請回到連線頁面重新下載。"
   },
   "warnings": {
     "MAPPING_GROUPS_SCOPE_MISSING": "此提供者設定了群組 claim 名稱，但授權範圍不含 groups。多數提供者因此不會發出群組宣告，映射規則將無人命中，已依規則取得的角色也會被撤回。",
@@ -6328,6 +6439,7 @@
     "password_max_age_days": "密碼最長使用天數",
     "asset_secret_max_age_days": "資產帳號憑證最長使用天數",
     "host_privileged_groups_posix": "主機特權群組（POSIX）",
+    "executor_source_addresses": "平台連到主機時的來源位址",
     "password_min_length": "密碼最小長度",
     "password_require_alnum": "密碼須含字母與數字",
     "recording_failclose_enabled": "錄影失敗擋新連線",
@@ -6753,10 +6865,10 @@
     "targetNoRoles": "沒有角色",
     "protectedRow": "只有超級管理者能修改",
     "protectedOption": "只有超級管理者能設定",
-    "managementTarget": "這個群組帶有管理角色「{role}」。儲存後會通知安全人員。",
-    "managementRoleTarget": "這個角色是管理角色「{role}」。儲存後會通知安全人員。",
+    "managementTarget": "這個群組帶有管理角色「{role}」。把它設為啟用中規則的目標時會產生系統告警，是否推送依各通知通道的設定。",
+    "managementRoleTarget": "這個角色是管理角色「{role}」。把它設為啟用中規則的目標時會產生系統告警，是否推送依各通知通道的設定。",
     "protectedTarget": "這個群組帶有「{role}」角色。",
-    "externalDirectoryDecides": "這個外部群組的成員由外部目錄的管理者決定。在目錄裡被加入的人，下次登入就會取得「{role}」，不需要經過這裡。",
+    "externalDirectoryDecides": "這個外部群組的成員由外部目錄的管理者決定，加入成員不需要經過這裡。規則啟用時，登入時屬於這個群組的人會取得「{role}」。",
     "footerRule": "會讓人取得「超級管理者」或「系統安全管理員」的映射，只有超級管理者能新增、修改、停用或刪除。",
     "rolesTabHint": "{roles}與自訂角色可以限定管理範圍，要經使用者群組取得：",
     "directMapHint": "這些角色可以限定管理範圍，不能直接對應。先把角色連同範圍給一個使用者群組，再用「群組 → 使用者群組」對應。",
@@ -8556,11 +8668,12 @@
     "access_revoke_disconnect": "下一次收回權限時才起作用，先前收回時留下的連線不會回頭斷。",
     "clipboard_send_enabled": "連線建立時決定，已建立的連線需重新連線才會套用。",
     "clipboard_recv_enabled": "連線建立時決定，已建立的連線需重新連線才會套用。",
-    "file_upload_enabled": "檔案管理與容器操作立即生效，RDP／VNC 需重新連線。",
-    "file_download_enabled": "檔案管理與容器操作立即生效，RDP／VNC 需重新連線。",
+    "file_upload_enabled": "檔案管理與容器操作立即生效。RDP／VNC 關閉後立即擋下新的上傳；連線時是關閉的，開放後要重新連線。",
+    "file_download_enabled": "立即生效，不需要重新連線。已經開始的下載會繼續。",
     "file_delete_enabled": "立即生效，不需要重新連線。",
     "login_banner_title": "下一個打開登入頁的人就看到新的。",
-    "login_banner_body": "下一個打開登入頁的人就看到新的，內文留空整段告示就不顯示。"
+    "login_banner_body": "下一個打開登入頁的人就看到新的，內文留空整段告示就不顯示。",
+    "executor_source_addresses": "儲存後，之後的部署才會用到。已經部署的主機仍是部署當時的清單，要重新部署並選「套用現在的清單」才會換。"
   },
   "policyPlain": {
     "alert_on_sensitive_reveal": "預設關閉；開啟後每次調閱原文都會產生一筆告警，適用於高機敏環境。",
@@ -8585,7 +8698,8 @@
     "access_policy_default": "連線前要不要填理由或等人核准。",
     "break_glass_enabled": "開啟後，緊急時可以先連線再補審。",
     "break_glass_duration_minutes": "緊急連線的權限能用多久。",
-    "break_glass_review_timeout_hours": "緊急連線後多久沒補審就告警。"
+    "break_glass_review_timeout_hours": "緊急連線後多久沒補審就告警。",
+    "executor_source_addresses": "這份清單決定：限定來源的主機只接受從哪些位址用專用帳號登入。沒有限定來源的主機不受影響。"
   },
   "policyClause": {
     "pci_dss_4_0_1": {
@@ -9553,6 +9667,10 @@
         "name": "通知通道變更",
         "description": "新增、修改、停用或刪除通知通道"
       },
+      "system_alert_severity_changed": {
+        "name": "告警分級調整",
+        "description": "調整了某一類系統告警的分級"
+      },
       "concurrent_instance_detected": {
         "name": "並行實例偵測",
         "description": "啟動時偵測到可能有其他實例連到同一資料庫（確認覆寫啟動，或查得其他守衛版實例的連線）"
@@ -9568,6 +9686,10 @@
       "api_token_credential_attached": {
         "name": "API token 掛載既有憑證",
         "description": "以 API token 把系統已保存的憑證掛到資產"
+      },
+      "shared_drive_low_space": {
+        "name": "Shared 磁碟空間不足",
+        "description": "Shared 所在磁碟的剩餘空間低於設定值"
       }
     },
     "groups": {
@@ -9579,7 +9701,7 @@
     },
     "catalog": {
       "title": "系統告警",
-      "intro": "這些告警由系統內建，發生時會產生並送到每一個啟用中的通知通道，不能刪除或停用。你可以調整分級，決定它們在列表與通知上的優先順序。",
+      "intro": "這些告警由系統內建，發生時一律會產生並記在告警頁，不能刪除或停用。你可以調整分級：分級決定它們在列表與通知上的優先順序，也決定推送到哪些通知通道（依各通道的「推送哪些告警」設定）。",
       "columnType": "告警類型",
       "columnDefault": "預設分級",
       "columnEffective": "分級",
@@ -9593,16 +9715,45 @@
       "empty": "目前沒有系統告警類型",
       "dialogTitle": "調整一種告警的分級",
       "dialogLevelLabel": "分級",
-      "optionHigh": "列在最前面，通知標示為「高」（預設）",
+      "optionHigh": "列在最前面，通知標示為「高」",
       "optionMedium": "通知標示為「中」",
       "optionLow": "通知標示為「低」",
-      "dialogNote": "調整後，這類告警照樣會產生並送到每一個啟用中的通知通道，不受通道的「推送哪些告警」設定影響。這次調整會記入操作日誌。",
-      "saved": "分級已調整"
+      "dialogNote": "調整後，這類告警照樣會產生並記在告警頁；推送到哪些通道，依各通道的「推送哪些告警」設定。",
+      "saved": "分級已調整",
+      "dialogNoteChannelChanged": "調整後，這類告警照樣會產生並記在告警頁。被變更的那個通道不受分級影響，照樣排入它變更前與變更後的目的地發送（目的地設定讀不出來的除外）；其他通道依各自的「推送哪些告警」設定。",
+      "dialogNoteAlwaysPushed": "調整後，這類告警照樣會產生並記在告警頁，也照樣排入每一個啟用中的通道發送，不受「推送哪些告警」設定限制；分級只改變它在列表與通知上的優先順序。",
+      "dialogNoteRecorded": "這次調整會記入操作日誌，並產生一則系統告警「告警分級調整」，排入每一個啟用中的通道發送。",
+      "optionDefault": "（預設）",
+      "pushChannelChanged": "推送：排入被變更的通道變更前與變更後的目的地，不受設定限制（目的地設定讀不出來的除外）；其他通道依各自的設定",
+      "pushAlways": "推送：排入每一個啟用中的通道，不受設定限制",
+      "saveFailed": "分級沒有調整，請稍後再試",
+      "impact": {
+        "head": "依各通道目前的設定，改為「{level}」之後：",
+        "lose": "不再推送（{count} 個）",
+        "gain": "會開始推送（{count} 個）",
+        "never": "原本就沒有推送（{count} 個）",
+        "keep": "仍會推送（{count} 個）",
+        "keepNone": "沒有任何通道。告警仍會記在告警頁。",
+        "group": "{threshold}：{names}",
+        "same": "依各通道目前的設定，改為「{level}」之後推送的通道不變。",
+        "noChannel": "目前沒有啟用中的通知通道，不論哪一級都不會推送。告警仍會記在告警頁。",
+        "loading": "正在讀取通知通道的設定。",
+        "loadFailed": "讀不到通知通道，無法列出影響。這不影響儲存：推送到哪些通道仍依各通道的設定。",
+        "reload": "重新讀取",
+        "keepNoneLabel": "仍會推送",
+        "channelChanged": {
+          "head": "被變更的通道除外，依各通道目前的設定，改為「{level}」之後：",
+          "keepNone": "沒有其他通道。告警仍會記在告警頁。",
+          "same": "被變更的通道除外，依各通道目前的設定，改為「{level}」之後推送的通道不變。",
+          "noChannel": "目前沒有啟用中的通知通道。除了被變更的通道，不論哪一級都不會推送。告警仍會記在告警頁。",
+          "loadFailed": "讀不到通知通道，無法列出影響。這不影響儲存：被變更的通道不受分級影響，其他通道仍依各自的設定。"
+        }
+      }
     },
     "detail": {
       "title": "系統告警",
       "happened": "發生了什麼",
-      "notice": "系統告警由系統內建，一律會產生，並送到每一個啟用中的通知通道。請確認這項操作是否經過核准。",
+      "notice": "系統告警由系統內建，一律會產生並記錄在這裡。請確認這項操作是否經過核准。",
       "privilegeTitle": "{actor} 的權限變化",
       "columnBefore": "之前",
       "columnAfter": "之後",
@@ -9681,7 +9832,21 @@
       "position": "這一組第 {i}／{n} 筆",
       "prev": "上一筆",
       "next": "下一筆",
-      "reviewTitle": "處置這一筆"
+      "reviewTitle": "處置這一筆",
+      "skippedLabel": "沒有推送",
+      "skippedIntro": "這些通道當時設定的「推送哪些告警」不含「{level}」等級，所以沒有推送：",
+      "skippedGroup": "{threshold}（{count}）",
+      "skippedFoot": "名稱與設定是告警產生當時的值。要讓之後的這類告警也推送到這些通道，可以改通道的「推送哪些告警」，或調高這類告警的分級。",
+      "exceptChannelUpdated": "被變更的通道不受「推送哪些告警」設定限制：變更前與變更後的目的地，只要設定讀得出來就排入發送（兩者相同時只送一筆）。其他通道依各自的設定。",
+      "exceptChannelCreated": "這則告警不受「推送哪些告警」設定限制，排入新增的通道發送；其他通道依各自的設定。",
+      "exceptChannelDeleted": "被刪除的通道不受「推送哪些告警」設定限制：原本的目的地只要設定讀得出來就排入發送。其他通道依各自的設定。",
+      "exceptSeverityChanged": "「告警分級調整」不受「推送哪些告警」設定限制，排入每一個啟用中的通道發送；它的分級只影響列表與通知上的優先順序。",
+      "linkChannels": "前往通知通道",
+      "linkSeverity": "前往系統告警分級",
+      "sharedDriveSummary": "Shared 所在磁碟剩餘 {free}，低於設定的 {min}。新的 RDP 連線沒有 Shared；已有 Shared 的連線暫停新的上傳，原本能下載的仍可下載。",
+      "sharedDriveWarnTitle": "已有 Shared 的連線，仍能從遠端複製檔案進去",
+      "sharedDriveWarnBody": "資料庫也在這個磁碟時，寫滿可能使整個平台停止運作。請清出空間，剩餘 {back} 以上就解除限制；連線時沒有 Shared 的人要重新連線。也可以處理使用中的連線：先請使用者確認檔案已存妥，再從遠端刪掉 Shared 裡的副本（不是原檔）或斷線；必要時請超級管理員到「連線管理」強制斷線。斷線後無法取回該次連線在 Shared 的檔案。",
+      "sharedDriveAuditLog": "系統檢查磁碟空間時產生，沒有對應的操作日誌。"
     },
     "targetKinds": {
       "asset": "資產",
@@ -9713,7 +9878,8 @@
         "rateLimited": "因 Slack 限制送出頻率一直被延後，72 小時都沒送出（因限流延後超過上限）。",
         "type": "沒有嘗試：這個通道的類型在目前的版本已不支援（通道型別已不支援）。",
         "render": "沒有嘗試：內容無法產生，也無法改用簡化的內容（內容無法產生）。"
-      }
+      },
+      "allSkipped": "這則告警沒有推送到任何通道：啟用中的通道當時都設定為不收「{level}」等級的告警。告警本身照常記錄在這裡。"
     }
   },
   "accessPolicyDowngrade": {
@@ -9740,15 +9906,15 @@
     "holdersCount": "{n} 人",
     "newlyAdded": "（新加入）",
     "evaluatedPartial": "這條規則影響 {total} 人，這次只檢查了其中 {evaluated} 人（含你自己）；上面的組合人數只來自這 {evaluated} 人。",
-    "notifyUnaffectedByCap": "會不會通知安全人員，不受這個上限影響。",
+    "notifyUnaffectedByCap": "會不會產生系統告警，不受這個上限影響。",
     "notify": {
-      "title": "儲存後會通知安全人員",
+      "title": "儲存後會產生系統告警，是否推送依各通知通道的設定",
       "roleDefinition": "這次修改讓角色多了管理功能。",
-      "roleDefinitionSelf": "這次修改讓角色多了管理功能。你自己也持有這個角色，對自己的權限變更，不論增加或減少都會通知。",
+      "roleDefinitionSelf": "這次修改讓角色多了管理功能。你自己也持有這個角色，對自己的權限變更，不論增加或減少都會產生系統告警。",
       "roleDefinitionHeld": "這次修改讓「{role}」多了管理功能，持有這個角色的人會新增這些頁面：{routes}。",
       "roleDefinitionUnheld": "目前沒有人持有「{role}」，但有使用者群組或外部群組映射規則用到它（停用的規則也算）。之後經這些設定取得角色的人，會一併拿到新增的管理功能。",
       "directGrant": "這次指派讓對方取得管理功能（{roles}），新增頁面：{routes}。",
-      "selfChange": "這次變更的是你自己的權限。對自己的權限變更，不論增加或減少都會通知。",
+      "selfChange": "這次變更的是你自己的權限。對自己的權限變更，不論增加或減少都會產生系統告警。",
       "groupRoles": "這個群組帶有管理角色「{role}」，群組的成員都會取得它。",
       "groupEmpty": "「{group}」目前沒有成員，但這次加入了管理角色「{role}」；之後加入這個群組的人都會取得它。",
       "groupMembers": "這個群組帶有管理角色「{role}」，新加入的 {n} 位成員會取得它。",
@@ -9758,8 +9924,8 @@
     "oldTargetRevoked": "舊目標「{target}」的權限在儲存當下收回。",
     "previewFailed": {
       "title": "無法預覽這次儲存的影響",
-      "body": "暫時無法確認這次儲存會影響哪些人、會不會通知安全人員。",
-      "hint": "仍可儲存。儲存後是否通知，照常由系統判定並記入操作日誌。"
+      "body": "暫時無法確認這次儲存會影響哪些人、會不會產生系統告警。",
+      "hint": "仍可儲存。會不會產生系統告警，照常由系統在儲存時判定；這次儲存會記入操作日誌。"
     },
     "comboHint": {
       "authz_rules_with_asset_or_credential": "持有這個角色的人可以替自己開連線權限。",
@@ -9877,8 +10043,8 @@
       "routesGained": "新增入口",
       "routesLost": "失去入口",
       "none": "無",
-      "notify": "通知",
-      "notifyValue": "儲存後會通知安全人員",
+      "notify": "系統告警",
+      "notifyValue": "儲存後會產生，是否推送依各通知通道的設定",
       "connection": "可連線主機",
       "connectionFixed": "一般管理能力不會自動帶來連線權；能連哪些主機由資產授權決定，超級管理者另依既有的保留身分",
       "connectionUnchanged": "不變",
@@ -10254,7 +10420,9 @@
     },
     "clearConfirm": {
       "title": "清除這台的堡壘機專用帳號？",
-      "body": "平台之後不再用 {account} 登入這台。平台不會刪除目標機上的 {account} 帳號或金鑰，要停用請到主機上自行移除。",
+      "body": "平台之後不再用 {account} 登入這台。清除不會變更主機。",
+      "hostAccessKey": "要停用主機上的存取，清除前先請主機管理者核對，只收回確認屬於平台的公鑰與 sudo 規則，保留帳號與家目錄。",
+      "hostAccessPassword": "要停用主機上的存取，清除前先請主機管理者確認這個帳號的用途，再決定怎麼處理。",
       "endGenerate": "這把平台產生的金鑰會從平台刪除，無法復原。",
       "endShared": "共用憑證本身保留，其他 {count} 台不受影響。",
       "endSharedOutOfScope": "共用憑證本身保留，其他主機不受影響。",
@@ -10262,7 +10430,7 @@
       "cancel": "取消",
       "confirm": "清除"
     },
-    "clearDone": "已清除。目標機上的 {account} 帳號與金鑰仍在，需要時請到主機上移除。",
+    "clearDone": "已清除 {account} 的平台設定。這次清除沒有變更主機。",
     "clearFailed": "尚未清除，請稍後再試。",
     "stateChanged": {
       "replaced": "尚未{action}：這台的堡壘機專用帳號剛被其他管理員換成 {account}。下方已更新為目前的設定，確認後再操作。",
@@ -10307,7 +10475,7 @@
       "back": "返回其他設定方式",
       "recommended": "建議",
       "sourceGenerate": "平台產生金鑰",
-      "sourceGenerateDesc": "平台產生一組新金鑰，私鑰只存在平台，沒有人拿得到。你只需要把公鑰加到這台主機。",
+      "sourceGenerateDesc": "平台產生一組新金鑰，私鑰由平台加密保存。請把公鑰加到這台主機，並確認所需的 sudo 權限。",
       "sourceShared": "使用憑證庫的共用憑證",
       "sourceSharedDesc": "同一組秘密也會用在其他主機，選定後會告訴你一共幾台。",
       "sourceInline": "直接輸入密碼或私鑰",
@@ -10357,8 +10525,9 @@
     },
     "sharedConfirm": {
       "titlePassword": "這組密碼將在 {count} 台主機上作為堡壘機專用帳號（含這台）。",
-      "titleKey": "這把金鑰將在 {count} 台主機上作為堡壘機專用帳號（含這台）。",
-      "leak": "任一台外洩，等於 {count} 台都外洩。",
+      "titleKey": "預計有 {count} 台主機的堡壘機專用帳號使用這把金鑰（含這台）。",
+      "leakPassword": "任一台外洩，等於 {count} 台都外洩。",
+      "leakKey": "若共用私鑰外洩，這 {count} 台主機都可能受影響。",
       "rotateSend": "之後平台每一次用它代為改其他帳號的密碼，都會把這組密碼送到這 {count} 台的每一台；任一台被入侵，就可能在下一次代改時拿到這組密碼。",
       "adviceKey": "要共用時，建議改用平台產生的金鑰。",
       "checkPassword": "我了解這組密碼會用在 {count} 台主機",
@@ -10450,6 +10619,1149 @@
         "body": "想讓主機帳號盤點讀到完整的 sudo 規則，非 root 的專用帳號要另加一條唯讀規則。參數必須逐字照抄，路徑以主機上 command -v tar 的結果為準：",
         "warning": "參數必須逐字照抄：不可省略參數、不可使用萬用字元、不可加上 SETENV，也不可以 env_keep 保留 TAR_OPTIONS 或關閉 env_reset。任一種寫法都會讓這個帳號能以任意選項執行 tar，等同交出 root 權限。",
         "passwordNote": "密碼型專用帳號把規則中的 NOPASSWD: 拿掉即可，其餘照抄。"
+      }
+    }
+  },
+  "executorHost": {
+    "entry": {
+      "create": "由平台在主機上建立",
+      "difference": "「由平台在主機上建立」會用這台既有的登入帳號連上主機，幫你建好帳號、sudo 規則與金鑰。主機上已經準備好帳號時，用「設定」，平台不會連到主機。",
+      "unsupported": "由平台建立目前只支援以 SSH 管理的 Linux 主機。這台請在主機上準備好帳號後按「設定」。",
+      "noLogin": "這台還沒有能用來登入的帳號。先在上方帳號表新增一個能取得 root 權限的帳號（root，或可以用 sudo 的帳號），再回來建立。",
+      "activeJob": "這台有一個部署工作還沒結束。",
+      "viewJob": "查看工作 #{id}",
+      "queuedJob": "這台有一個部署工作還沒結束，正在排隊。"
+    },
+    "provision": {
+      "title": "由平台在主機上建立專用帳號",
+      "host": "主機 {host}",
+      "hostNamed": "{name}（{host}）",
+      "footNote": "送出後在這一區看進度；關掉抽屜也沒關係，會在背景繼續。",
+      "submit": "開始建立",
+      "stateChangedTitle": "尚未建立：這台剛被其他管理員設定了堡壘機專用帳號",
+      "stateChangedBody": "抽屜裡的區塊已更新為目前的設定，請關閉這個對話框後確認。",
+      "noPermissionTitle": "尚未建立：你目前沒有這台的專用帳號管理權限。",
+      "noPermissionBody": "請重新整理後再試。",
+      "failedTitle": "尚未建立"
+    },
+    "login": {
+      "label": "用哪個帳號登入主機",
+      "hint": "平台用它登入，再取得 root 權限來建立。不是 root 時，這個帳號要能用 sudo（免密碼，或用它自己的密碼）。平台不會更動這個帳號：密碼、金鑰與它在主機上的設定都不變。",
+      "hintShort": "平台用它登入並取得 root 權限。平台不會更動這個帳號。",
+      "optDefault": "{account}（預設帳號 · {type}）",
+      "opt": "{account}（{type}）",
+      "noSecret": "平台沒有這個帳號的密碼或金鑰",
+      "typePassword": "密碼",
+      "typeKey": "金鑰",
+      "loadFailed": "讀不到這台的帳號，請關閉後重新開啟。",
+      "batch": "每台用各自的預設帳號",
+      "batchHint": "一次多台時固定用各台的預設帳號；要指定其他帳號，請到該台資產單獨操作。平台不會更動這些帳號。",
+      "available": "有可用的登入帳號"
+    },
+    "key": {
+      "label": "金鑰從哪裡來",
+      "generate": {
+        "title": "為這台產生一把金鑰",
+        "desc": "平台產生一把只給這台用的新金鑰，私鑰由平台加密保存。"
+      },
+      "generateBatch": {
+        "title": "各台各自產生一把金鑰",
+        "desc": "平台為每台產生一把新金鑰，私鑰由平台加密保存。一台外洩不影響其他台。"
+      },
+      "sharedNewBatch": {
+        "title": "產生一把共用的金鑰",
+        "desc": "平台產生一把新金鑰存進憑證庫，這批會執行的每一台都用同一把，之後其他主機也能選用；送出前會列出總台數並請你確認。這把外洩，用它的每一台都受影響。"
+      },
+      "sharedNew": {
+        "title": "產生一把共用的金鑰",
+        "desc": "平台產生一把新金鑰存進憑證庫。完成後只有這一台使用，之後其他主機也能選用。這把外洩，用它的每一台都受影響。"
+      },
+      "shared": {
+        "title": "使用憑證庫既有的共用金鑰",
+        "desc": "選一把用途為堡壘機專用帳號的共用金鑰，例如貴單位自己提供的那一把。帳號名稱沿用那把金鑰上的名稱。",
+        "meta": "帳號 {account}，目前用在 {n} 台。只列出用途為堡壘機專用帳號、而且有公鑰的金鑰。",
+        "placeholder": "選擇共用金鑰",
+        "empty": "沒有可用的共用金鑰。",
+        "loadFailed": "讀不到共用金鑰的清單，請重新開啟。",
+        "option": "{name}（{account} · {n} 台）"
+      }
+    },
+    "owner": {
+      "required": "先選這把新金鑰歸屬哪個節點，才能繼續。",
+      "loading": "正在讀取可以選的節點。",
+      "loadFailed": "還沒讀到可以選的節點，暫時不能繼續。",
+      "none": "沒有可以選的節點，不能用這一種金鑰。"
+    },
+    "account": {
+      "hint": "只能用小寫英文字母、數字、底線與連字號，以字母或底線開頭，最多 32 個字。主機上已有同名帳號時，這台會停下，不動那個帳號。",
+      "rule": "只能用小寫英文字母、數字、底線與連字號，以字母或底線開頭，最多 32 個字。",
+      "batchNote": "批次不接管既有帳號。",
+      "fromShared": "沿用共用金鑰上的帳號名稱 {account}，不能另外指定。",
+      "pickKeyFirst": "選好共用金鑰後，沿用那把金鑰上的帳號名稱。"
+    },
+    "restrict": {
+      "check": "只允許從平台的來源位址登入",
+      "hint": "使用安全政策中「平台連到主機時的來源位址」（目前 {n} 項）。不勾時，這把金鑰從哪裡都能登入。",
+      "hintBatch": "使用安全政策中「平台連到主機時的來源位址」（目前 {n} 項）。不勾時，這些金鑰從哪裡都能登入。",
+      "empty": "安全政策還沒有設定平台的來源位址，所以不能勾選。",
+      "goPolicy": "到安全政策設定",
+      "checking": "正在讀取安全政策的來源位址項數。",
+      "unknown": "讀不到安全政策的來源位址項數，所以暫時不能選。",
+      "riskTitle": "開了之後要注意",
+      "risk": "平台連到主機的位址如果改變（例如換了網路設備或多了一個出口），而安全政策的清單沒有先更新並重新部署，所有限定來源的主機會同時拒絕專用帳號登入，改密與盤點跟著停擺。救回的方式是用這次的登入帳號 {login} 重新部署；開了限定來源，就不要把 {login} 從主機或平台拿掉。",
+      "riskBatch": "平台連到主機的位址如果改變（例如換了網路設備或多了一個出口），而安全政策的清單沒有先更新並重新部署，所有限定來源的主機會同時拒絕專用帳號登入，改密與盤點跟著停擺。救回的方式是用各台的登入帳號重新部署；開了限定來源，就不要把這些帳號從主機或平台拿掉。"
+    },
+    "inventory": {
+      "check": "測試登入通過後，接著盤點這台主機上的帳號",
+      "checkBatch": "測試登入通過後，接著盤點各台主機上的帳號",
+      "hintBatch": "取消勾選時只建立並測試登入；之後可以用「只做測試登入與盤點」再補做。"
+    },
+    "firstContact": {
+      "one": "這台還沒有記錄主機指紋。這次連線會記下目前的指紋，並送出 {login} 的密碼；請確認這台位於可信的網路中。",
+      "oneKey": "這台還沒有記錄主機指紋。這次連線會記下目前的指紋，並以 {login} 的金鑰登入；請確認這台位於可信的網路中。",
+      "verify": "這台還沒有記錄主機指紋。這次連線會記下目前的指紋，並以專用帳號登入；請確認這台位於可信的網路中。"
+    },
+    "plan": {
+      "title": "將在主機上做的事",
+      "show": "查看規則內容",
+      "hide": "收合規則內容",
+      "s1": "以 {login} 登入，取得 root 權限。",
+      "s2": "先檢查、不寫入：sudo 設定是否正常、主機上有沒有同名的 {account}、相關的檔案與目錄是否安全。任何一項沒過就停下，主機上不會有任何改動。",
+      "s3": "建立帳號 {account} 與它的家目錄。這個帳號沒有可用的密碼，只能用平台的金鑰登入。",
+      "s4": "把平台的公鑰放進 {account} 的登入金鑰清單。",
+      "s5": "新增一個 sudo 規則檔，讓 {account} 可以免密碼改其他帳號的密碼、讀取 sudo 規則。主機原有的 sudo 設定不動。",
+      "after": "之後在平台上：以 {account} 測試登入；通過後接著盤點這台的帳號。",
+      "afterNoInventory": "之後在平台上：以 {account} 測試登入。",
+      "ruleFile": "規則檔 /etc/sudoers.d/custodexa-executor 的內容（程式路徑以這台主機上的實際位置為準）：",
+      "ruleNote": "第一條能改主機上任何帳號（含 root）的密碼，等同把 root 交給 {account}；這是平台能代為改密的前提。第二條只讀取 sudo 規則，供盤點判斷誰有特權。",
+      "batchTitle": "每台主機上會做的事",
+      "expand": "展開",
+      "collapse": "收合",
+      "batchLogin": "各台的預設帳號"
+    },
+    "total": {
+      "one": "預計有 {n} 台主機的堡壘機專用帳號使用這把金鑰（含這一台）。",
+      "leak": "若共用私鑰外洩，這 {n} 台主機都可能受影響。",
+      "retrySelected": "本次選擇重試 {m} 台。",
+      "check": "我了解這把金鑰會用在 {n} 台主機",
+      "batch": "預計有 {n} 台主機的堡壘機專用帳號使用這把金鑰（含這批 {m} 台）。",
+      "created": "預計有 {n} 台主機的堡壘機專用帳號使用這把金鑰（這批全部）。",
+      "createdAdvice": "平台產生的金鑰私鑰不會離開平台；要降低影響範圍，改選各台各自產生。",
+      "retry": "預計有 {n} 台主機的堡壘機專用帳號使用這把金鑰。",
+      "changedTitle": "尚未送出",
+      "changedBody": "剛才確認的是 {from} 台，目前預計共 {n} 台。請重新確認。",
+      "retryTitle": "尚未重試",
+      "retryBody": "原工作確認 {from} 台，目前預計共 {n} 台。請重新確認。",
+      "unavailable": "還沒有算出這把金鑰的總台數，所以不能送出。"
+    },
+    "progress": {
+      "queuedTitle": "排隊中",
+      "queuedBody": "前面還有其他部署在進行，輪到時自動開始。現在可以取消。",
+      "cancel": "取消",
+      "runningTitle": {
+        "provision": "正在由平台在主機上建立",
+        "redeploy": "正在重新部署到主機",
+        "remove": "正在從主機上移除",
+        "verify": "正在測試登入與盤點"
+      },
+      "runningBody": "以 {login} 連線中。可以關掉抽屜或離開這一頁，會在背景繼續；回來時這裡顯示最新進度。",
+      "runningBodyNoLogin": "可以關掉抽屜或離開這一頁，會在背景繼續；回來時這裡顯示最新進度。",
+      "viewJob": "在工作進度頁查看",
+      "locked": "部署進行中，結束後才能更換或清除。",
+      "stale": "進度沒有更新：下面是 {time} 讀到的結果。工作仍在背景繼續；平台會繼續嘗試更新。",
+      "cancelled": "已取消排隊，這台沒有連線。",
+      "cancelTooLate": "已經開始執行，不能取消；會做完並記下結果。",
+      "queuedBodyBatch": "前面還有其他部署在進行，輪到時自動開始。這台屬於多台的工作，要取消請到工作進度頁。"
+    },
+    "step": {
+      "register": "平台登錄",
+      "registerReverted": "平台登錄（退回）",
+      "connect": "連線並取得 root",
+      "host": {
+        "provision": "在主機上建立",
+        "redeploy": "在主機上部署",
+        "remove": "在主機上移除"
+      },
+      "clear": "清除平台上的設定",
+      "login_check": "測試登入",
+      "inventory": "盤點",
+      "unknown": "{step}（不確定）",
+      "listLabel": "執行步驟",
+      "state": {
+        "done": "已完成",
+        "active": "進行中",
+        "failed": "失敗",
+        "unknown": "結果不確定",
+        "reverted": "已退回",
+        "pending": "還沒做到",
+        "interrupted": "中斷"
+      },
+      "fallback": "執行步驟"
+    },
+    "single": {
+      "created": "已在主機上建立 {account}，測試登入通過，已開始盤點這台的帳號。",
+      "createdLogin": "平台沒有更動用來建立的 {login}：密碼、金鑰與它在主機上的設定都沒變。要不要收回它的權限或改密碼，由你決定。",
+      "createdNoInventory": "已在主機上建立 {account}，測試登入通過。",
+      "adopted": "已接管主機上的 {account}，測試登入通過，已開始盤點這台的帳號。",
+      "adoptedNoInventory": "已接管主機上的 {account}，測試登入通過。",
+      "redeployed": "已重新部署 {account}，測試登入通過。",
+      "verified": "{account} 測試登入通過，已開始盤點這台的帳號。",
+      "verifiedNoInventory": "{account} 測試登入通過。",
+      "justCreated": "剛建立",
+      "inventoryStarted": "盤點已開始。",
+      "viewInventory": "查看這台的盤點結果",
+      "removed": "已從主機移除 {account}，並清除了平台上的設定。",
+      "removedDetail": "帳號、它的家目錄與 sudo 規則檔已從主機刪除；這把平台產生的金鑰已從平台刪除。",
+      "removedKeptDetail": "帳號與它的家目錄已從主機刪除；這把平台產生的金鑰已從平台刪除。",
+      "removedSharedDetail": "帳號、它的家目錄與 sudo 規則檔已從主機刪除；共用的金鑰留在憑證庫。",
+      "removedAdopted": "已從主機上的 {account} 拿掉平台加上的 sudo 規則與公鑰，並清除了平台上的設定。",
+      "removedAdoptedKept": "已清除 {account} 的平台設定，並拿掉可辨識的平台公鑰。sudo 規則檔因內容不符，仍留在主機上，請主機管理者確認。",
+      "removedAdoptedDetail": "帳號本身、它的家目錄與其他金鑰都還在。",
+      "removedUnknown": "已在主機上完成移除，並清除了平台上的設定。",
+      "removedUnknownDetail": "帳號與家目錄是否仍在，請到主機確認。",
+      "notCreated": "沒有建立：{reason}",
+      "notDeployed": "沒有部署：{reason}",
+      "notRemoved": "沒有移除：{reason}",
+      "notVerified": "沒有完成：{reason}",
+      "revertedNote": "主機上沒有任何改動；這台維持沒有專用帳號，原本的改密與盤點照常。",
+      "notReadyTitle": "主機上還沒建好：停在{step}",
+      "ruleWriteBody": "帳號已經建好、公鑰已經放好，寫入 sudo 規則時失敗。重試會再連上主機接著做，不會重建帳號，也不會換金鑰。",
+      "ruleNotRestoredBody": "帳號已經建好，寫入 sudo 規則時失敗。",
+      "noReportBody": "已經登入並取得 root，但送出要執行的內容之後，主機沒有回報任何結果；可能什麼都沒做，也可能做了一部分。重試會先核對再接著做。",
+      "notDeployedYet": "沒有部署完成：停在{step}",
+      "notRemovedYet": "沒有移除完成：停在{step}",
+      "impact": "在重試成功或清除之前，這台以專用帳號進行的改密與盤點會失敗。",
+      "retry": "重試這一台",
+      "unknownTitle": "中斷：主機上的結果不確定",
+      "unknownBody": "主機上可能什麼都沒做，也可能做了一部分或已經做完。重試會先核對再接著做。",
+      "sourceMaybeChanged": "這次要套用現在的來源位址清單，寫入時失敗。主機上可能還是原本的設定，也可能已經換成新的。",
+      "retryKeepsOptions": "「重試這一台」沿用這次的選項，並重新取用安全政策目前的來源位址清單，再寫入主機。要改選來源限定，按下方的「重新部署」。",
+      "hostReported": "主機回報：{text}",
+      "diagNote": "主機回報的訊息（只有能管理這台專用帳號的人看得到，30 天後清除）",
+      "diagExpired": "主機回報的訊息已滿 30 天，已清除。",
+      "diagShow": "展開主機回報的訊息",
+      "diagHide": "收合主機回報的訊息",
+      "checkSource": "這台限定了來源位址：也可能是安全政策的來源位址清單，和平台實際連到主機的位址不符。「再測一次」只再登入一次，不會改主機。清單改過之後要按「重新部署」並選「套用現在的清單」，主機上才會換成新的清單。",
+      "checkImpact": "在能登入或清除之前，這台以專用帳號進行的改密與盤點會失敗。",
+      "takeOver": "接管這個帳號",
+      "takeOverAgain": "重新選擇接管",
+      "existsTitle": "沒有建立：主機上已經有 {account}",
+      "existsBody": "這個帳號不是平台建立的，平台沒有動它，主機上沒有任何改動。這台維持沒有專用帳號。",
+      "existsNext": "下一步：要讓平台使用這個帳號，按「接管這個帳號」；或換一個帳號名稱，再按「由平台在主機上建立」。",
+      "mismatchTitle": "沒有移除：主機上的 {account} 不是平台當初建立的那一個",
+      "mismatchBody": "它可能被刪掉後又以同名重建過。主機上什麼都沒刪，平台上的專用帳號也還在。",
+      "mismatchNext": "下一步：請主機管理者確認這個帳號的用途，並比對公鑰與 sudo 規則，只收回確認屬於平台的存取。確認之後，才用標題列的「清除」移除平台上的設定。",
+      "adoptedMismatchTitle": "沒有部署：主機上的 {account} 已不是當初接管的那一個",
+      "adoptedMismatchBody": "它可能被刪掉後又以同名重建過。平台沒有寫入任何東西，平台上的專用帳號與設定照舊。",
+      "adoptedMismatchNext": "下一步：到主機上確認這個帳號的用途。確定要讓平台使用現在這一個，按「重新選擇接管」，會再請你確認接管的後果。",
+      "retryFailed": "沒有送出重試，請稍後再試。",
+      "stage": {
+        "EXECUTOR_HOST_CREATE_ACCOUNT_FAILED": "建立帳號",
+        "EXECUTOR_HOST_KEY_WRITE_FAILED": "寫入公鑰",
+        "EXECUTOR_HOST_RULE_SYNTAX_FAILED": "寫入 sudo 規則",
+        "EXECUTOR_HOST_RULE_WRITE_FAILED": "寫入 sudo 規則"
+      },
+      "stageFallback": "「{step}」",
+      "removedHostDetail": "帳號、它的家目錄與 sudo 規則檔已從主機刪除。",
+      "removedHostKeptDetail": "帳號與它的家目錄已從主機刪除。",
+      "sharedKeyStays": "共用的金鑰留在憑證庫。",
+      "resultUnread": "這個工作已經結束，但讀不到這台的結果。上面顯示的是目前的設定。",
+      "takeOverUnavailable": "讀不到上一次用的金鑰設定，不能從這裡接管。請由看得到那把共用金鑰的管理員操作，或換一個帳號名稱重新建立。"
+    },
+    "deployment": {
+      "title": "主機上的帳號",
+      "origin": {
+        "created": "由平台建立",
+        "adopted": "接管既有帳號",
+        "none": "無平台部署紀錄"
+      },
+      "state": {
+        "deployed": "已部署",
+        "pending": "尚未就緒"
+      },
+      "lastDeployed": "最近一次部署 {time}",
+      "source": {
+        "label": "來源限定",
+        "unrestricted": "不限定",
+        "restricted": "只允許平台的來源位址（{n} 項）",
+        "outdated": "與目前設定不同",
+        "uncertain": "不確定",
+        "uncertainNote": "上一次重新部署要改變來源限定，但沒有收到確定的結果。下次重新部署時會請你指定。",
+        "outdatedNote": "安全政策的來源位址在這次部署之後改過，主機上仍是部署當時的清單。要套用現在的清單（{n} 項），請重新部署。",
+        "outdatedNoteNoCount": "安全政策的來源位址在這次部署之後改過，主機上仍是部署當時的清單。要套用現在的清單，請重新部署。"
+      },
+      "redeploy": "重新部署",
+      "remove": "在主機上移除",
+      "deploy": "部署到主機",
+      "noneNote": "沒有此帳號的部署紀錄，所以平台不知道它是誰準備的、有沒有限定來源，也不能在主機上移除它。不再需要時，先請主機管理者比對公鑰與 sudo 規則，只收回確認屬於平台的存取，保留帳號與家目錄，最後才按「清除」。",
+      "noneUntested": "主機上還沒有這個帳號時，「部署到主機」會由平台建立。",
+      "lastCheck": {
+        "label": "最近一次測試登入",
+        "passed": "通過 {time}",
+        "failed": "沒有通過 {time}",
+        "untested": "還沒有測試過",
+        "unknown": "讀不到最近一次的結果"
+      },
+      "blockedPassword": "這個專用帳號用的是密碼。平台只能部署金鑰型的帳號；要由平台部署，先用「更換」改成金鑰。",
+      "blockedNoKey": "平台沒有保存這把金鑰的公鑰，寫不到主機上，所以不能由平台部署。先在帳號憑證庫重新存入這把金鑰，或用「更換」改用其他金鑰。",
+      "untestedBody": "在主機上準備好這個帳號後，按「測試登入」確認。"
+    },
+    "clear": {
+      "created": "這個帳號是平台在主機上建立的。清除只動平台上的設定：主機上的 {account}、它的 sudo 規則與金鑰都會留著，之後平台不再認得它，也不能再用「在主機上移除」刪掉它。要連主機上的一起刪，請改用「在主機上移除」。",
+      "adopted": "平台曾在主機上的 {account} 加上 sudo 規則與公鑰。清除只動平台上的設定，這些會留在主機上，之後平台不再認得它們。要一併拿掉，請改用「在主機上移除」；執行前會列出要移除的內容。",
+      "useRemove": "改用在主機上移除"
+    },
+    "redeploy": {
+      "title": "重新部署到主機",
+      "titleFirst": "部署到主機",
+      "account": "專用帳號 {account}",
+      "desc": "用目前的金鑰重新寫入主機上的 sudo 規則與公鑰，金鑰不會更換。主機上沒有這個帳號時，會由平台重新建立。完成後自動測試登入一次。",
+      "descFirst": "用目前的金鑰寫入主機上的 sudo 規則與公鑰，金鑰不會更換。主機上沒有這個帳號時，會由平台建立。完成後自動測試登入一次。",
+      "existingLabel": "主機上已有同名帳號、而且不是平台建立的時候",
+      "stop": "停下，不動那個帳號",
+      "stopDesc": "這台會失敗，主機上沒有任何改動。",
+      "takeOver": "接管這個帳號",
+      "takeOverDesc": "保留帳號原有的密碼、金鑰與家目錄，只加上平台的 sudo 規則與公鑰。送出前會再請你確認後果。",
+      "existingNote": "平台沒有這台的部署紀錄，送出前無法知道主機上有沒有這個帳號；沒有時會由平台建立。",
+      "submit": "開始部署",
+      "failedTitle": "尚未部署",
+      "skippedTitle": "尚未部署：{reason}"
+    },
+    "source": {
+      "label": "從哪裡可以登入",
+      "keep": "維持目前的設定",
+      "keepRestricted": "只允許平台的來源位址（{n} 項），部署當時的清單。",
+      "keepOutdated": "與現在的清單不同。",
+      "keepUnrestricted": "目前不限定。",
+      "apply": "套用現在的清單（{n} 項）",
+      "applyEmpty": "套用現在的清單",
+      "applyDesc": "使用安全政策中「平台連到主機時的來源位址」。不在清單內的位址不能用這把金鑰登入。",
+      "none": "不限定",
+      "noneDesc": "主機上原有的來源限定會被拿掉，這把金鑰從哪裡都能登入。",
+      "unknownFirst": "平台沒有這台的部署紀錄，不知道主機上目前有沒有限定來源。選一個才能開始部署。",
+      "unknownUncertain": "上一次重新部署沒有收到確定的結果，不知道主機上目前有沒有限定來源。選一個才能開始部署。",
+      "applyRiskTitle": "套用之後要注意",
+      "keepBatch": "各台維持目前的設定（預設）",
+      "keepBatchDesc": "有限定的照各台部署當時的清單，沒有限定的維持不限定。不知道目前設定的台數，下一步會另外列出。",
+      "batchNote": "金鑰不會更換。主機上沒有這個帳號的會由平台建立；已有同名帳號而且不是平台建立的那台會停下。要接管請到該台資產單獨操作。"
+    },
+    "adopt": {
+      "title": "接管主機上既有的 {account}？",
+      "p1": "平台會在這個帳號加上兩條免密碼的 sudo 規則，其中改密那一條等同 root 權限，並把平台的公鑰放進它的登入金鑰清單。",
+      "p2": "這個帳號原有的密碼與金鑰都會保留。原本能登入 {account} 的每一個人、每一把金鑰，從此都能不經平台取得 root，平台的錄影與稽核看不到。",
+      "p3": "帳號是 root 或系統帳號時同樣適用。平台不會改它的密碼、家目錄與其他金鑰；之後「在主機上移除」也只會拿掉平台加上的規則與公鑰。例外：帳號若之後由平台重新建立，移除時會連同家目錄一起刪除。",
+      "check": "我了解 {account} 原有的登入方式都會取得等同 root 的權限",
+      "submit": "接管並部署"
+    },
+    "remove": {
+      "title": "在主機上移除 {account}？",
+      "intro": "平台會登入 {host}，刪除下列內容，之後清除平台上的專用帳號與這把金鑰。",
+      "introShared": "平台會登入 {host}，刪除下列內容，之後清除平台上的專用帳號。共用的金鑰留在憑證庫，不會刪除。",
+      "deleted": "會刪除",
+      "del1": "帳號 {account}",
+      "del2": "它的家目錄，以及家目錄裡的全部內容，無法復原",
+      "del3": "平台寫入的 sudo 規則檔",
+      "kept": "不會刪除",
+      "keep1": "家目錄以外屬於 {account} 的檔案",
+      "keep2": "它的排程工作（例如 crontab）",
+      "keep3": "用來登入的 {login} 與主機上其他帳號",
+      "check": "刪除前，平台會先拿可用的紀錄比對主機上的帳號；發現不符就停止，什麼都不刪，平台上的設定也保留。",
+      "adoptedTitle": "從主機上的 {account} 拿掉平台加上的部分？",
+      "adoptedIntro": "這個帳號是接管而來的，平台只拿掉自己加上的東西，之後清除平台上的專用帳號。",
+      "taken": "會拿掉",
+      "take2": "{account} 登入金鑰清單中平台的那一行公鑰",
+      "untouched": "保持不動",
+      "stay1": "帳號 {account} 本身、它的密碼與家目錄",
+      "stay2": "登入金鑰清單中的其他金鑰",
+      "adoptedException": "例外：接管後，如果帳號曾從主機上消失、再由平台重新建立，會連同家目錄一起刪除，無法復原。不確定時，請先到主機確認並備份。",
+      "submit": "在主機上移除",
+      "adoptedSubmit": "拿掉平台加上的部分",
+      "batchTitle": "在 {n} 台主機上移除專用帳號",
+      "batchIntro": "各台分別處理。移除成功後，清除該台在平台上的專用帳號與它專用的金鑰；共用的金鑰留在憑證庫，不會刪除。",
+      "batchKind": "這批的情形",
+      "batchCreated": "由平台建立",
+      "batchCreatedDesc": "刪除帳號、它的家目錄與家目錄裡的全部內容（無法復原）、平台寫入的 sudo 規則檔。家目錄以外屬於它的檔案與排程工作不會刪除。",
+      "batchAdopted": "接管而來",
+      "batchAdoptedDesc": "只拿掉平台寫入的 sudo 規則檔與平台的那一行公鑰；帳號、家目錄與其他金鑰不動。接管後曾由平台重新建立的帳號例外，會連同家目錄一起刪除。",
+      "batchCheck": "由平台建立的，刪除前會先拿可用的紀錄比對主機上的帳號；發現不符的那台什麼都不刪，結果會標為失敗。",
+      "batchType": "請輸入台數 {n} 以確認",
+      "batchSubmit": "在 {n} 台主機上移除",
+      "batchPlaceholder": "輸入 {n}",
+      "failedTitle": "尚未移除",
+      "skippedTitle": "尚未移除：{reason}",
+      "keep3Plain": "用來登入的帳號與主機上其他帳號"
+    },
+    "verify": {
+      "title": "測試登入與盤點這台主機？",
+      "body": "不會寫入主機。平台以 {account} 測試登入，通過後接著盤點這台主機上的帳號。",
+      "submit": "開始",
+      "failedTitle": "尚未開始"
+    },
+    "batch": {
+      "button": "堡壘機專用帳號",
+      "selectFirst": "先在下方勾選資產，才能使用「堡壘機專用帳號」。",
+      "clearScope": "清除範圍",
+      "menu": {
+        "provision": "由平台在主機上建立",
+        "redeploy": "重新部署",
+        "remove": "在主機上移除",
+        "verify": "測試登入與盤點",
+        "has": "這台已有專用帳號",
+        "hasNot": "這台還沒有專用帳號",
+        "unsupported": "目前只支援以 SSH 管理的 Linux 主機",
+        "loading": "正在讀取這台的狀態",
+        "loadFailed": "讀不到這台的狀態"
+      },
+      "pageAll": "已選本頁全部 {n} 台。",
+      "selectAll": "選取目前篩選結果全部 {total} 台",
+      "selectAllNote": "只用於堡壘機專用帳號",
+      "allSelected": "已選目前篩選結果全部 {total} 台（跨頁）。",
+      "onlyPage": "只選本頁",
+      "othersDisabled": "搬移、加標籤、刪除只能用於本頁勾選的資產",
+      "overLimit": "目前篩選結果共 {total} 台，超過一次 500 台的上限，不能全部選取。請先縮小篩選範圍（例如選擇節點或標籤）。",
+      "selecting": "正在讀取全部 {total} 台…",
+      "selectFailed": "沒有選成：清單沒有完整讀完，目前仍只選本頁。請再試一次。",
+      "selectChanged": "沒有選成：讀取期間清單有變動，目前仍只選本頁。請再試一次。"
+    },
+    "wizard": {
+      "title": "堡壘機專用帳號：{n} 台",
+      "step1": "選動作與選項",
+      "step2": "送出前檢查",
+      "step3": "確認並送出",
+      "actionLabel": "要做什麼",
+      "actionDesc": {
+        "provision": "還沒有專用帳號的主機：平台登入主機建立帳號、sudo 規則與金鑰，再測試登入、盤點。",
+        "redeploy": "已有金鑰型專用帳號的主機：用現有金鑰重寫主機上的規則與公鑰，來源限定預設維持各台目前的設定。",
+        "remove": "平台建立或接管的專用帳號：從主機上移除，再清除平台上的設定。",
+        "verify": "已有專用帳號的主機：不寫入主機，只確認登得進去，接著盤點。"
+      },
+      "removeNote": "由平台建立的帳號會連同家目錄與其中全部內容一起刪除。接管而來的通常只拿掉平台加上的規則與公鑰，但也可能連同帳號與家目錄一起刪除，請先核對並備份。第 3 步會請你輸入台數確認。",
+      "verifyNote": "不會寫入主機，也不會用到各台的預設帳號。",
+      "nextNote": "下一步只檢查平台上的資料，不會連到任何主機。",
+      "toCheck": "下一步：送出前檢查",
+      "toConfirm": "下一步：確認並送出",
+      "back": "上一步",
+      "backPlain": "返回",
+      "willRun": "會執行",
+      "willSkip": "會略過",
+      "firstContact": "其中第一次連線",
+      "skipReason": "略過的原因",
+      "hosts": "台數",
+      "firstTitle": "{n} 台平台還沒有記錄主機指紋",
+      "firstBody": "這次的第一次連線會記下各台目前的指紋，並送出各台預設帳號的密碼或金鑰。請確認這些主機位於可信的網路中。",
+      "laterTitle": "有些事要連上主機才知道",
+      "laterBody": "例如預設帳號能不能取得 root、主機上有沒有同名帳號。這些在執行時逐台判定，沒過的那台會停下並寫明原因，不影響其他台。",
+      "src": {
+        "title": "各台目前的來源限定",
+        "restricted": "有限定",
+        "restrictedDesc": "照部署當時的清單重寫。",
+        "outdatedDesc": "其中 {d} 台的清單與安全政策現在的不同；要換成現在的清單，回上一步改選「套用現在的清單」。",
+        "unrestricted": "沒有限定",
+        "unrestrictedDesc": "維持不限定。",
+        "unknown": "不知道",
+        "unknownDesc": "平台沒有部署紀錄，或上一次部署沒有收到確定的結果。"
+      },
+      "unk": {
+        "title": "這 {c} 台要怎麼處理",
+        "skip": "這次先不做",
+        "default": "預設",
+        "skipDesc": "這 {c} 台列為略過，其餘照做。",
+        "applyDesc": "只對這 {c} 台。",
+        "noneDesc": "主機上原本若有限定會被拿掉。"
+      },
+      "res": {
+        "run": "會執行",
+        "skip": "略過",
+        "keepRestricted": "維持：限定 {n} 項",
+        "keepOutdated": "維持：限定 {n} 項，與現在的清單不同",
+        "keepNone": "維持：不限定",
+        "apply": "套用現在的清單（{n} 項）",
+        "none": "不限定",
+        "pending": "結果待主機判定：主機上沒有這個帳號時會建立；已有同名帳號時這台會失敗。",
+        "first": "第一次連線"
+      },
+      "filter": {
+        "all": "全部 {n}",
+        "run": "會執行 {n}",
+        "skip": "會略過 {n}"
+      },
+      "col": {
+        "login": "登入帳號",
+        "result": "結果",
+        "asset": "資產"
+      },
+      "unavailableTitle": "有 {n} 台無法送出",
+      "unavailableBody": "這 {n} 台已不存在，或已不在你的管理範圍內（可能剛被刪除或移出你的節點）。整批因此無法送出：請回資產列表重新整理後再選一次。下面的數字只算其餘 {m} 台。",
+      "backToAssets": "回資產列表",
+      "sum": {
+        "action": "動作",
+        "hosts": "台數",
+        "hostsValue": "執行 {n} 台；另外 {m} 台略過，會列在工作裡並寫明原因",
+        "hostsAll": "執行 {n} 台",
+        "login": "登入帳號",
+        "key": "金鑰",
+        "account": "帳號名稱",
+        "source": "來源限定",
+        "after": "完成後",
+        "afterBoth": "測試登入，接著盤點",
+        "afterCheck": "測試登入",
+        "owner": "新金鑰的歸屬",
+        "keyGenerate": "各台各自產生一把金鑰",
+        "keyShared": "使用憑證庫既有的共用金鑰「{name}」",
+        "keySharedNew": "產生一把共用的金鑰，這批 {n} 台都用同一把",
+        "keyExisting": "沿用各台現有的金鑰",
+        "unknownSource": "其中不知道目前設定的 {c} 台"
+      },
+      "submitNote": "送出後會開啟工作進度頁。可以離開那一頁，工作會在背景繼續；一次 400 多台大約要一到兩個小時。",
+      "submit": "送出 {total} 台，其中執行 {n} 台",
+      "submitFailed": "尚未送出",
+      "checking": "正在檢查這 {n} 台…",
+      "checkFailed": "沒有完成檢查",
+      "recheck": "重新檢查",
+      "nothingToRun": "這批沒有會執行的主機，不能送出。",
+      "pickKey": "先選一把共用金鑰，才能繼續。",
+      "tooMany": "一次最多 {max} 台，這次選了 {n} 台。請縮小範圍後再選。",
+      "noneSelected": "還沒有選主機。",
+      "firstBodyVerify": "這次的第一次連線會記下各台目前的指紋，並以各台的專用帳號登入。請確認這些主機位於可信的網路中。",
+      "unavailableOnSubmit": "這 {n} 台已不存在，或已不在你的管理範圍內（可能剛被刪除或移出你的節點）。整批因此沒有送出：請回資產列表重新整理後再選一次。"
+    },
+    "action": {
+      "provision": "在主機上建立",
+      "redeploy": "重新部署",
+      "remove": "在主機上移除",
+      "verify": "只做測試登入與盤點",
+      "unknown": "其他動作"
+    },
+    "jobs": {
+      "title": "專用帳號部署",
+      "desc": "平台在主機上建立、重新部署、移除堡壘機專用帳號，或批次測試登入與盤點的紀錄。每台的進度與結果在工作裡看。",
+      "col": {
+        "job": "工作",
+        "action": "動作",
+        "hosts": "台數",
+        "results": "結果",
+        "by": "發起者",
+        "submitted": "送出時間",
+        "ended": "結束時間",
+        "actions": "操作"
+      },
+      "view": "查看",
+      "retryOf": "重試自 #{id}",
+      "loading": "正在讀取工作",
+      "failedTitle": "讀不到工作清單",
+      "failedBody": "這不代表沒有工作。進行中的部署不受影響，會在背景繼續。",
+      "reload": "重新讀取",
+      "emptyTitle": "還沒有部署工作",
+      "emptyBody": "到資產管理勾選主機，按「堡壘機專用帳號」開始；單台也可以從資產的編輯抽屜操作。",
+      "goAssets": "前往資產管理",
+      "count": "{status} {n}"
+    },
+    "jobStatus": {
+      "running": "進行中",
+      "completed": "已完成",
+      "ended": "已結束",
+      "stopped": "已自動停下",
+      "cancelled": "已取消",
+      "unknown": "狀態不明"
+    },
+    "itemStatus": {
+      "queued": "排隊中",
+      "running": "執行中",
+      "succeeded": "成功",
+      "failed": "失敗",
+      "skipped": "略過",
+      "cancelled": "已取消",
+      "interrupted": "中斷",
+      "unknown": "狀態不明"
+    },
+    "range": "第 {from}–{to} 筆，共 {total} 筆",
+    "deletedAsset": "資產已刪除",
+    "job": {
+      "title": "工作 #{id}　{action}",
+      "meta": {
+        "by": "發起者",
+        "submitted": "送出",
+        "ended": "結束",
+        "login": "登入帳號",
+        "key": "金鑰",
+        "account": "帳號名稱",
+        "source": "來源限定",
+        "after": "完成後",
+        "confirmed": "確認的總台數",
+        "keyHidden": "一把共用金鑰",
+        "keyShared": "共用金鑰「{name}」",
+        "keySharedNew": "產生一把共用的金鑰",
+        "sourceKeep": "各台維持目前的設定",
+        "sourceApply": "只允許平台的來源位址（{n} 項）",
+        "adopt": "接管既有帳號"
+      },
+      "progress": "已有結果 {done} 台，還有 {left} 台",
+      "autoUpdate": "畫面會自動更新。可以離開這一頁，工作會在背景繼續。",
+      "cancelButton": "取消排隊中的 {n} 台",
+      "cancelTitle": "取消排隊中的 {n} 台？",
+      "cancelBody1": "還沒開始的 {n} 台不會連線。正在進行的 {m} 台會做完並照常記下結果。",
+      "cancelBody2": "工作結束後，可以用「重試…」重新處理已取消的主機，不必重新勾選資產。",
+      "cancelNo": "不取消",
+      "cancelYes": "取消 {n} 台",
+      "cancelDone": "已取消排隊中的 {n} 台；正在進行的 {m} 台做完後，工作就會結束。",
+      "cancelDoneEnded": "已取消排隊中的 {n} 台，工作已結束。",
+      "retryDone": "已開出新的工作 #{id}（{n} 台），正在開啟。",
+      "retryNone": "這個工作現在沒有可以重試的台數。重新整理後再看一次。",
+      "cancelNothing": "已經沒有排隊中的主機可以取消，畫面已更新。",
+      "col": {
+        "asset": "資產",
+        "login": "登入帳號",
+        "status": "狀態",
+        "progress": "進度、停在哪一步與原因",
+        "time": "開始／結束"
+      },
+      "sorted": "依狀態排序：執行中、失敗與中斷、成功、排隊中、略過、已取消；同一組內依結束時間新到舊",
+      "filterAll": "全部",
+      "reason": "原因",
+      "reasonAll": "所有原因",
+      "loadFailedTitle": "讀不到這個工作",
+      "loadFailedBody": "工作仍在背景繼續，不受影響。",
+      "notFoundTitle": "找不到這個工作",
+      "notFoundBody": "它可能不存在，或這個工作的主機都不在你的管理範圍內。",
+      "itemsFailed": "讀不到逐台結果",
+      "loading": "正在讀取這個工作",
+      "staleTitle": "進度沒有更新",
+      "staleBody": "下面是 {time} 讀到的結果。工作仍在背景繼續；平台會繼續嘗試更新。",
+      "updateNow": "現在更新",
+      "noMatch": "沒有符合的主機",
+      "noMatchFilters": "目前的篩選：{filters}。",
+      "clearFilters": "清除篩選",
+      "filterJoin": "、",
+      "filterCategory": {
+        "ready": "排除原因後可重試",
+        "credential_check": "要先確認帳號與密碼",
+        "host_check": "要先請主機管理者檢查",
+        "not_started": "還沒開始就被取消"
+      },
+      "end": {
+        "ok": "工作已結束：{ok} 台全部成功",
+        "title": "工作已結束：{parts}",
+        "part": {
+          "succeeded": "{n} 台成功",
+          "failed": "{n} 台失敗",
+          "interrupted": "{n} 台中斷",
+          "skipped": "{n} 台略過",
+          "cancelled": "{n} 台已取消"
+        },
+        "loginUntouched": "平台沒有更動各台用來建立的登入帳號：密碼、金鑰與它們在主機上的設定都沒變。要不要收回這些帳號的權限或改密碼，由你決定。"
+      },
+      "notReady": {
+        "title": "{n} 台已設定專用帳號，但還不能用",
+        "part": {
+          "host": "{n} 台寫入失敗",
+          "interrupted": "{n} 台中斷",
+          "check": "{n} 台測試登入沒通過"
+        },
+        "body": "{parts}。在重試成功或清除之前，這 {n} 台以專用帳號進行的改密與盤點會失敗。"
+      },
+      "restore": {
+        "title": "{n} 台的 sudo 規則檔沒能回到原本的內容，請先檢查",
+        "body": "這 {n} 台寫入失敗後，平台沒能把主機上的 sudo 規則檔還原，sudo 規則可能一半新、一半舊。請主機管理者先檢查這幾台的 /etc/sudoers.d/custodexa-executor，再重試或在主機上移除。"
+      },
+      "kept": {
+        "title": "{n} 台的 sudo 規則檔仍留在主機上",
+        "body": "這 {n} 台移除時，規則檔的內容不是平台為這個帳號寫的，平台沒有動它。要不要刪這個檔，由主機管理者決定。"
+      },
+      "more": "{names} 等 {n} 台",
+      "retry": "重試…",
+      "retryNote": "{n} 台沒有完成，其中 {a} 台排除原因後可重試、{b} 台要先確認密碼或檢查主機。按下後選要重試哪幾類。",
+      "retryNoteReady": "{n} 台沒有完成，排除原因後可重試。按下後選要重試哪幾類。",
+      "retryNoteCheck": "{n} 台沒有完成，都要先確認密碼或檢查主機。按下後選要重試哪幾類。",
+      "notStartedNote": "{n} 台已取消，沒有連線過。",
+      "group": {
+        "title": "沒有完成的原因與下一步",
+        "hosts": "台數",
+        "only": "只看這 {n} 台",
+        "notAdvised": "不建議直接重試",
+        "unavailable": "改密與盤點暫時不可用",
+        "hostCheckTitle": "寫入主機時失敗，而且 sudo 規則檔沒能還原",
+        "hostCheckBody": "先請主機管理者檢查規則檔，確認後再重試或在主機上移除。",
+        "revertedNote": "已退回，平台上沒有留下專用帳號，原本的改密與盤點照常。"
+      },
+      "stop": {
+        "title": "工作已自動停下：最近完成的 {t} 台都因為登入被拒或 sudo 密碼不被接受而失敗",
+        "rest": "其餘 {n} 台沒有連線、已取消。",
+        "flightAll": "停下時正在進行的 {m} 台已做完，也都失敗。",
+        "flight": "停下時正在進行的 {m} 台已做完，其中 {f} 台失敗。",
+        "guess": "很可能是這批主機的預設帳號密碼不對。",
+        "why": "為了不讓同一組錯的密碼在幾百台主機上各試一次、把帳號鎖住，平台先停下。先到帳號憑證庫確認密碼，再按「重試…」選要重試哪些。",
+        "back": "沒有連線過的 {n} 台也可以選回來，不必重新勾選資產。",
+        "openCredentials": "在新分頁開啟帳號憑證庫"
+      },
+      "outOfScope": "這個工作另有 {n} 台不在你的管理範圍內，不列出，也不計入上方的台數。",
+      "cancelNoResponse": "沒有收到伺服器的回應，不確定有沒有取消。畫面更新後，再看還有沒有排隊中的主機。",
+      "cancelFailed": "沒有取消"
+    },
+    "item": {
+      "queued": "輪到時自動開始",
+      "done": {
+        "provision": "已建立、測試登入通過，已開始盤點。",
+        "provisionNoInventory": "已建立、測試登入通過。",
+        "redeploy": "已重新部署、測試登入通過。",
+        "remove": "已從主機移除，並清除了平台上的設定。",
+        "verify": "測試登入通過，已開始盤點。",
+        "verifyNoInventory": "測試登入通過。",
+        "unknown": "已完成。"
+      },
+      "skipped": "略過：{reason}",
+      "skippedNote": "送出時就判定略過，沒有連線。",
+      "cancelled": "已取消，沒有連線",
+      "cancelledNote": "主機與平台上的專用帳號都維持原樣。",
+      "notReady": "平台上已設定專用帳號，但專用帳號還不能用。",
+      "defaultChanged": "送出時用的是 {old}，現在的預設帳號是 {now}。平台不會自動改用新的帳號；要用 {now}，請重新送出。",
+      "checkSource": "這批有限定來源：也可能是安全政策的來源位址清單和平台實際連到主機的位址不符。先確認清單；重試這一台會以安全政策現在的清單重新寫入主機，再測試登入。",
+      "checkSourceKeep": "這台有限定來源：也可能是主機上的來源位址清單和平台實際連到主機的位址不符。"
+    },
+    "reasonFallback": {
+      "title": "沒有完成，原因還沒有對應的說明",
+      "detail": "請重新整理頁面再看一次；仍看到這句時，把工作編號與代碼 {code} 提供給管理員。",
+      "detailNoCode": "請重新整理頁面再看一次；仍看到這句時，把工作編號提供給管理員。"
+    },
+    "retry": {
+      "title": "重試工作 #{id}",
+      "cat": {
+        "ready": "排除原因後可重試",
+        "credential_check": "先確認帳號與密碼：再送一次會再記一次密碼錯誤，主機可能鎖住帳號",
+        "host_check": "先請主機管理者檢查：這幾台的 sudo 規則檔可能一半新、一半舊",
+        "not_started": "還沒開始就被取消",
+        "other": "其他"
+      },
+      "submit": "重試 {n} 台",
+      "submitNone": "重試",
+      "intro": "會開一個新的工作，選項沿用這一次。",
+      "introApply": "會開一個新的工作，選項沿用這一次，來源限定是「套用現在的清單」。",
+      "introKey": "會開一個新的工作，選項沿用這一次，金鑰是「{key}」。",
+      "introKeyHidden": "會沿用原選項和同一把共用金鑰，建立新工作。",
+      "introKeyApply": "會開一個新的工作，選項沿用這一次，金鑰是「{key}」，來源限定是「套用現在的清單」。",
+      "introKeyHiddenApply": "會沿用原選項和同一把共用金鑰，建立新工作，來源限定是「套用現在的清單」。",
+      "write": {
+        "provision": "{n} 台會接續執行在主機上建立帳號的步驟，可能寫入主機。",
+        "redeploy": "{n} 台會接續執行重新部署的步驟，可能寫入主機。",
+        "remove": "{n} 台會接續執行在主機上移除的步驟，可能寫入主機。"
+      },
+      "rewrite": "{n} 台因測試登入被拒，也會重新寫入主機，再測試登入。",
+      "useCurrentList": "寫入時都用安全政策現在的清單。",
+      "checkOnly": "{n} 台只重做測試登入與盤點。",
+      "clearOnly": "{n} 台主機上已移除，只清除平台上的設定。",
+      "fresh": {
+        "provision": "{n} 台都還沒有連線過，會從頭執行在主機上建立帳號的步驟，可能寫入主機。",
+        "redeploy": "{n} 台都還沒有連線過，會從頭執行重新部署的步驟，可能寫入主機。",
+        "remove": "{n} 台都還沒有連線過，會從頭執行在主機上移除的步驟，可能寫入主機。"
+      },
+      "pick": "選了才能送出。",
+      "pickCredential": "先確認帳號憑證庫裡的密碼，再選要重試的台數。",
+      "autoStopped": "自動停下，沒有開始",
+      "failed": "尚未重試",
+      "invalidGroups": "尚未重試。請重新開啟「重試…」，選擇至少一組有效的重試原因。",
+      "unavailable": "要重試的主機中有 {n} 台已不存在，或已不在你的管理範圍內，所以整批沒有送出。請重新整理這一頁，再改選其他原因。"
+    },
+    "policySource": {
+      "usage": "部署時選擇限定來源才會用到。IP 位址或網段，以逗號分隔，最多 16 項。",
+      "risk": "平台的位址改變、卻沒有先更新這裡並重新部署，限定來源的主機會拒絕專用帳號登入。",
+      "learnMore": "查看說明",
+      "checked": "逐項檢查：",
+      "empty": "目前沒有設定，部署時不能選擇限定來源。",
+      "err": {
+        "hostBits": "網段寫法有誤，/{p} 的網段應寫成 {canonical}",
+        "prefixZero": "等於不限定任何來源，不能使用；要不限定，部署時不選限定來源即可",
+        "hostName": "只能填 IP 位址或網段，不能填主機名稱",
+        "wildcard": "不能用萬用字元，請改用網段，例如 {example}",
+        "overLimit": "超過 16 項上限",
+        "invalid": "不是有效的 IP 位址或網段"
+      },
+      "errLine": "{item}：{reason}",
+      "rejected": "存檔會被拒絕，請先修正標成警示的項目。"
+    },
+    "audit": {
+      "submit": "送出工作 #{id}：{action}，{n} 台（{key}）",
+      "submitOne": "送出工作 #{id}：{action}，{asset}",
+      "submitPlain": "送出工作 #{id}：{action}，{n} 台",
+      "keyGenerate": "各台各自產生金鑰",
+      "keySharedNew": "產生一把共用的金鑰",
+      "keyShared": "共用金鑰",
+      "cancel": "取消工作 #{id}：排隊中的 {n} 台不再執行",
+      "retry": "重試工作 #{id} 的 {n} 台，開出工作 #{new}",
+      "start": {
+        "provision": "主機部署開始（工作 #{id}）：{asset}，以 {login} 建立 {account}",
+        "redeploy": "主機部署開始（工作 #{id}）：{asset}，以 {login} 重新部署 {account}",
+        "remove": "主機移除開始（工作 #{id}）：{asset}，以 {login} 移除 {account}",
+        "plain": "主機部署開始（工作 #{id}）：{asset}"
+      },
+      "end": {
+        "done": "主機部署結束（工作 #{id}）：{asset}，完成",
+        "stopped": "主機部署結束（工作 #{id}）：{asset}，停在{step}：{reason}",
+        "unknown": "主機部署結束（工作 #{id}）：{asset}，{reason}",
+        "unknownReason": "主機上的結果不確定",
+        "unknownWith": "{reason}，{note}"
+      },
+      "ipBackground": "—（由工作在背景執行）",
+      "field": {
+        "job": "工作",
+        "asset": "資產",
+        "login": "登入帳號",
+        "account": "專用帳號",
+        "key": "金鑰",
+        "source": "來源限定",
+        "adopt": "接管既有帳號",
+        "result": "結果",
+        "stoppedAt": "停在",
+        "reason": "原因",
+        "confirmed": "確認的總台數",
+        "action": "動作",
+        "count": "台數",
+        "accountName": "帳號名稱",
+        "after": "完成後",
+        "retryOf": "重試的工作",
+        "cancelled": "取消的台數"
+      },
+      "resultDone": "完成",
+      "resultFailed": "失敗",
+      "yes": "是",
+      "no": "否",
+      "assetId": "資產 #{id}",
+      "sourceKeep": "維持各台目前的設定",
+      "afterInventory": "測試登入，接著盤點",
+      "afterCheck": "測試登入",
+      "keyWithRef": "{key}（共用憑證 #{id}）",
+      "items": "{n} 項"
+    },
+    "requestFailedTitle": "不確定有沒有送出",
+    "requestFailed": "沒有收到伺服器的回應。請先到「專用帳號部署」看有沒有新的工作，再決定要不要重送。",
+    "requestRejected": "伺服器沒有接受這次的要求。請重新整理後再試；持續發生請通知管理員。",
+    "noPermission": "你目前沒有這台的專用帳號管理權限。請重新整理後再試。",
+    "noPermissionBatch": "你目前沒有這個動作需要的權限。請重新整理後再試。",
+    "checkNoResponse": "沒有收到伺服器的回應。這一步沒有寫入任何東西，可以重新檢查。",
+    "reason": {
+      "EXECUTOR_HOST_SKIP_PLATFORM_UNSUPPORTED": {
+        "title": "不是以 SSH 管理的 Linux 主機",
+        "detail": "由平台建立目前只支援 Linux；其他主機請在主機上準備好帳號後用「設定」。"
+      },
+      "EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS": {
+        "title": "這台已有專用帳號",
+        "detail": "已經部署過的，要重寫主機上的規則與公鑰，改用「重新部署」。上次還沒做完的，到這台的資產頁按「重試這一台」接著做；要換帳號名稱或金鑰，先用「在主機上移除」拿掉目前的，再重新建立。"
+      },
+      "EXECUTOR_HOST_SKIP_NO_EXECUTOR": {
+        "title": "這台還沒有專用帳號",
+        "detail": "先用「在主機上建立」。"
+      },
+      "EXECUTOR_HOST_SKIP_NOT_KEY_EXECUTOR": {
+        "title": "這台的專用帳號是密碼型",
+        "detail": "重新部署只適用金鑰型；要改用金鑰，先在資產上「更換」。"
+      },
+      "EXECUTOR_HOST_SKIP_PUBLIC_KEY_MISSING": {
+        "title": "取不到這把金鑰的公鑰",
+        "detail": "所選的共用憑證是密碼型或沒有保存公鑰，改選其他金鑰。"
+      },
+      "EXECUTOR_HOST_SKIP_NO_PROVISION_RECORD": {
+        "title": "沒有此帳號的部署紀錄",
+        "detail": "不能由平台在主機上移除。不再需要時，先請主機管理者比對公鑰與 sudo 規則，只收回確認屬於平台的存取，保留帳號與家目錄，最後才按「清除」。"
+      },
+      "EXECUTOR_HOST_SKIP_SOURCE_UNKNOWN": {
+        "title": "不知道目前的來源限定",
+        "detail": "選了「各台維持目前的設定」，這台沒有部署紀錄或上一次結果不確定；在送出前檢查替它選一種，或到該台單獨重新部署。"
+      },
+      "EXECUTOR_HOST_SKIP_NO_LOGIN_ACCOUNT": {
+        "title": "沒有可用的登入帳號",
+        "detail": "這台沒有預設帳號，或平台沒有它的密碼或金鑰；先到資產的帳號表補上。"
+      },
+      "EXECUTOR_HOST_SKIP_LOGIN_IS_EXECUTOR": {
+        "title": "指定的登入帳號就是這台的專用帳號",
+        "detail": "不能用專用帳號來部署或移除它自己；改選另一個能取得 root 的登入帳號。"
+      },
+      "EXECUTOR_HOST_SKIP_ACCOUNT_NAME_TAKEN": {
+        "title": "這台在平台上已有同名的登入帳號",
+        "detail": "專用帳號不能和它同名；換一個帳號名稱再送。用既有的共用金鑰時名稱不能改，請改選其他金鑰。"
+      },
+      "EXECUTOR_HOST_SKIP_CREDENTIAL_ROTATING": {
+        "title": "相關的帳號正在改密",
+        "detail": "改密結束後再送。"
+      },
+      "EXECUTOR_HOST_SKIP_ITEM_ACTIVE": {
+        "title": "有部署工作還沒結束",
+        "detail": "等那個工作結束後再送。"
+      },
+      "EXECUTOR_HOST_CONNECTION_FAILED": {
+        "title": "連不到主機",
+        "detail": "確認位址、通訊埠與網路後重試。"
+      },
+      "EXECUTOR_HOST_LOGIN_FAILED": {
+        "title": "登入被拒",
+        "detail": "主機拒絕了登入帳號的密碼或金鑰；到帳號憑證庫確認後重試。"
+      },
+      "EXECUTOR_HOST_HOST_KEY_MISMATCH": {
+        "title": "主機的身分指紋和記錄不同",
+        "detail": "平台沒有送出登入帳號的秘密；確認主機後採用新指紋或重置，再重試。"
+      },
+      "EXECUTOR_HOST_HOST_KEY_CHECK_FAILED": {
+        "title": "無法核對主機的身分指紋",
+        "detail": "平台沒有登入；稍後重試。"
+      },
+      "EXECUTOR_HOST_LOGIN_SECRET_INVALID": {
+        "title": "登入帳號的密碼含有不允許的字元",
+        "detail": "密碼含換行等控制字元，平台不會送出；到帳號憑證庫更新密碼。"
+      },
+      "EXECUTOR_HOST_LOGIN_SECRET_UNAVAILABLE": {
+        "title": "平台取不到登入帳號的憑證",
+        "detail": "沒有連到主機。到帳號憑證庫確認這個帳號的憑證還在、可以使用，再重試；持續發生請聯絡管理員。"
+      },
+      "EXECUTOR_HOST_TIMEOUT": {
+        "title": "執行超過時限，主機上的結果不確定",
+        "detail": "主機上可能做了一部分，也可能已經做完；重試時會先核對再接著做。"
+      },
+      "EXECUTOR_HOST_SCRIPT_TIMEOUT": {
+        "title": "主機處理得太慢，已自行停下",
+        "detail": "停在檢查時，主機上沒有任何改動；停在寫入時，可能做了一部分。請主機管理者確認主機是否忙碌，再重試，會先核對再接著做。"
+      },
+      "EXECUTOR_HOST_SCRIPT_STOPPED": {
+        "title": "執行到一半被主機要求停下",
+        "detail": "多見於主機關機、重新啟動，或有人結束了這個程式。停在檢查時，主機上沒有任何改動；停在寫入時，可能做了一部分。主機恢復後重試，會先核對再接著做。"
+      },
+      "EXECUTOR_HOST_ESCALATION_DENIED": {
+        "title": "登得進去，但不能取得 root",
+        "detail": "登入帳號沒有 sudo 權限，或 sudo 不允許它以 root 執行指令（包括設了 noexec）；到主機為它加上 sudo 權限，或改用其他登入帳號。"
+      },
+      "EXECUTOR_HOST_ESCALATION_NEEDS_PASSWORD": {
+        "title": "sudo 要密碼，但平台只有這個帳號的金鑰",
+        "detail": "到帳號憑證庫為登入帳號補上密碼，或在主機上改成免密碼 sudo。"
+      },
+      "EXECUTOR_HOST_ESCALATION_PASSWORD_REJECTED": {
+        "title": "登入帳號的 sudo 密碼不被接受",
+        "detail": "可能是平台存的密碼不對，也可能是主機要求第二因素，或帳號已被鎖定。直接重試會再記一次失敗（有些主機一次記成兩次），可能讓主機鎖住這個帳號。先到帳號憑證庫確認密碼；密碼沒錯時請主機管理者檢查。sudo 要求第二因素的帳號不支援，請改用其他登入帳號或免密碼 sudo。"
+      },
+      "EXECUTOR_HOST_ESCALATION_UNAVAILABLE": {
+        "title": "無法用免密碼的 sudo 取得 root，原因無法判斷",
+        "detail": "確認登入帳號在主機上的 sudo 設定（例如是否設了 noexec），或在帳號憑證庫補上它的密碼。"
+      },
+      "EXECUTOR_HOST_ROOT_NOT_READY": {
+        "title": "登得進去，但一直等不到 root 權限",
+        "detail": "這次的內容還沒送出，主機上沒有任何改動。可能是登入帳號的啟動檔（例如 .bashrc）在等輸入、這個帳號不能執行指令，或主機的驗證服務太慢；請主機管理者確認後重試，或改用其他登入帳號。"
+      },
+      "EXECUTOR_HOST_SUDO_MISSING": {
+        "title": "在主機上找不到 sudo",
+        "detail": "可能沒有安裝，或登入帳號的殼層限制了可執行的程式。請主機管理者確認，或改用 root 登入。"
+      },
+      "EXECUTOR_HOST_SUDO_REQUIRES_TTY": {
+        "title": "主機的 sudo 要求終端機",
+        "detail": "請主機管理者為登入帳號取消這項設定（requiretty）。"
+      },
+      "EXECUTOR_HOST_NOT_ROOT": {
+        "title": "提權之後仍不是 root",
+        "detail": "確認主機的 sudo 規則讓登入帳號能以 root 執行。"
+      },
+      "EXECUTOR_HOST_TOOL_MISSING": {
+        "title": "主機缺少必要的程式",
+        "detail": "需要建帳號的程式、visudo 與 sudo；請主機管理者安裝後重試。"
+      },
+      "EXECUTOR_HOST_SUDOERS_DIR_NOT_INCLUDED": {
+        "title": "主機的 sudo 設定沒有引入規則目錄",
+        "detail": "主機上沒有任何改動；請主機管理者在 sudo 主設定檔引入 /etc/sudoers.d 後重試。"
+      },
+      "EXECUTOR_HOST_SUDOERS_INVALID": {
+        "title": "主機現有的 sudo 設定有語法錯誤",
+        "detail": "平台不動有錯的設定；請主機管理者修正後重試。"
+      },
+      "EXECUTOR_HOST_TOOL_PATH_UNSAFE": {
+        "title": "主機上的程式放在不安全的位置",
+        "detail": "改密或封存程式所在的目錄可以被 root 以外的人寫入，寫進免密碼規則等於讓那個人取得 root；主機上沒有任何改動。請主機管理者修正目錄權限後重試。"
+      },
+      "EXECUTOR_HOST_ACCOUNT_EXISTS": {
+        "title": "主機上已有同名帳號",
+        "detail": "平台沒有動它；要讓平台使用，到該台資產選「接管這個帳號」，或換一個名稱。"
+      },
+      "EXECUTOR_HOST_HOME_PATH_OCCUPIED": {
+        "title": "這個帳號的家目錄位置已經有東西",
+        "detail": "可能是先前同名帳號留下的；請主機管理者確認處理後重試，或換一個名稱。"
+      },
+      "EXECUTOR_HOST_ACCOUNT_FILES_UNSAFE": {
+        "title": "帳號的家目錄或金鑰檔不安全",
+        "detail": "家目錄、.ssh 與登入金鑰檔要屬於這個帳號、不能被其他人寫入、不能是連結；修正後重試。"
+      },
+      "EXECUTOR_HOST_RULE_FILE_CONFLICT": {
+        "title": "主機上的 sudo 規則檔屬於另一個帳號或被改過",
+        "detail": "平台沒有動它；常見於兩筆資產指向同一台主機而帳號名稱不同，或專用帳號部署後改過名稱。移除時遇到，原來的帳號、公鑰與 sudo 規則可能仍有效，平台上的設定也還在：請先改回原來的名稱再移除，或請主機管理者處理。"
+      },
+      "EXECUTOR_HOST_BUSY": {
+        "title": "主機上另一次部署正在進行",
+        "detail": "等前一次結束後重試。"
+      },
+      "EXECUTOR_HOST_SOURCE_NOT_IN_LIST": {
+        "title": "平台連到這台的位址不在來源位址清單內",
+        "detail": "沒有寫入來源限定；到安全政策更新清單後重試，或這次改為不限定。"
+      },
+      "EXECUTOR_HOST_SOURCE_UNKNOWN": {
+        "title": "這台主機讀不到平台連過來的位址",
+        "detail": "沒有寫入來源限定，主機上沒有任何改動。改清單沒有用：這次改為不限定，或請主機管理者確認後重試（多見於受限制的容器或加固過的主機）。"
+      },
+      "EXECUTOR_HOST_HOME_PARENT_NOT_WRITABLE": {
+        "title": "主機上放家目錄的位置現在不能寫入",
+        "detail": "主機上沒有任何改動；多見於唯讀或由網路提供的 /home。請主機管理者處理後重試。"
+      },
+      "EXECUTOR_HOST_GROUP_EXISTS": {
+        "title": "主機上已有同名的群組",
+        "detail": "主機上沒有任何改動；請主機管理者確認這個群組是否還需要，刪除後重試，或換一個帳號名稱。"
+      },
+      "EXECUTOR_HOST_ACCOUNT_TOOL_LEFTOVER": {
+        "title": "主機的帳號檔旁邊留有未完成的暫存檔",
+        "detail": "這次沒有改動主機。這個檔留著時，整台主機都改不了密碼、建不了帳號。請主機管理者先確認沒有其他程式正在修改帳號，再刪除主機回報的訊息裡指出的那個檔，然後重試。"
+      },
+      "EXECUTOR_HOST_REMOVE_RESIDUE": {
+        "title": "主機上找不到目前名稱的帳號，但還有東西留著",
+        "detail": "家目錄或同名群組仍在，平台沒能刪除，或無法確認可以安全刪除（是哪一個見主機回報的訊息）。帳號可能改過名稱，平台上的設定沒有清除。請主機管理者先核對原來的名稱與留下的檔案，處理後重試。不再由平台移除時，請對方比對公鑰與 sudo 規則，只收回確認屬於平台的存取；確認之後，才用「清除」移除平台上的設定。"
+      },
+      "EXECUTOR_HOST_REMOVE_ENTRIES_SHARED": {
+        "title": "這個帳號的群組還有其他成員，或帳號檔裡有重複的同名帳號",
+        "detail": "什麼都沒刪；這台主機的刪帳號工具會把它們一起刪掉。請主機管理者處理後重試。"
+      },
+      "EXECUTOR_HOST_CREATE_ACCOUNT_FAILED": {
+        "title": "寫入主機時失敗：建立帳號沒有成功",
+        "detail": "展開看主機回報的訊息，排除後重試；重試仍停在這裡時，先用「在主機上移除」清掉建到一半的帳號，再重新建立。"
+      },
+      "EXECUTOR_HOST_RULE_SYNTAX_FAILED": {
+        "title": "寫入主機時失敗：新的 sudo 規則沒有通過語法檢查",
+        "detail": "規則沒有生效，主機的 sudo 設定維持原樣；帳號與公鑰已經就緒。展開看主機回報的訊息，排除後重試會接著做。"
+      },
+      "EXECUTOR_HOST_RULE_WRITE_FAILED": {
+        "title": "寫入主機時失敗：sudo 規則沒有寫好",
+        "detail": "主機的 sudo 設定已還原；帳號與公鑰已經就緒。展開看主機回報的訊息，排除後重試會接著做。"
+      },
+      "EXECUTOR_HOST_KEY_WRITE_FAILED": {
+        "title": "寫入主機時失敗：公鑰沒有放好",
+        "detail": "免密碼規則還沒有寫入，這個帳號沒有多出任何權限。展開看主機回報的訊息，排除後重試。"
+      },
+      "EXECUTOR_HOST_REMOVE_MARKER_MISMATCH": {
+        "title": "主機上的帳號不是平台當初建立的那一個",
+        "detail": "什麼都沒刪；帳號可能被刪掉後以同名重建。先請主機管理者比對公鑰與 sudo 規則，只收回確認屬於平台的存取；確認之後，才用「清除」移除平台上的設定。"
+      },
+      "EXECUTOR_HOST_REMOVE_UID_MISMATCH": {
+        "title": "主機上的帳號和當初建立的不是同一個（識別碼不同）",
+        "detail": "什麼都沒刪。先請主機管理者比對公鑰與 sudo 規則，只收回確認屬於平台的存取；確認之後，才用「清除」移除平台上的設定。"
+      },
+      "EXECUTOR_HOST_REMOVE_HOME_MISMATCH": {
+        "title": "帳號的家目錄和當初不同",
+        "detail": "什麼都沒刪；請主機管理者確認。"
+      },
+      "EXECUTOR_HOST_REMOVE_HOME_UNSAFE": {
+        "title": "帳號的家目錄位置不安全，不能刪",
+        "detail": "家目錄被改成系統目錄、連結或不屬於這個帳號；什麼都沒刪。"
+      },
+      "EXECUTOR_HOST_REMOVE_SHARED": {
+        "title": "還有其他帳號使用同一個家目錄或識別碼",
+        "detail": "什麼都沒刪；請主機管理者確認。"
+      },
+      "EXECUTOR_HOST_REMOVE_MOUNT_POINT": {
+        "title": "家目錄底下有掛載的磁碟",
+        "detail": "什麼都沒刪；卸載後重試。"
+      },
+      "EXECUTOR_HOST_REMOVE_PROCESSES_RUNNING": {
+        "title": "這個帳號還有程式在執行",
+        "detail": "帳號沒有刪除；等程式結束後重試，移除會接著做完。"
+      },
+      "EXECUTOR_HOST_REMOVE_ACCOUNT_FAILED": {
+        "title": "刪除帳號沒有成功",
+        "detail": "sudo 規則已移除；展開看主機回報的訊息。"
+      },
+      "EXECUTOR_HOST_PARAM_INVALID": {
+        "title": "這次的設定值不符合規則",
+        "detail": "沒有連線；重新送出，持續發生請聯絡管理員。"
+      },
+      "EXECUTOR_HOST_OUTPUT_MALFORMED": {
+        "title": "看不懂主機回報的結果",
+        "detail": "主機上的結果不確定；重試，持續發生請聯絡管理員。"
+      },
+      "EXECUTOR_HOST_OUTPUT_LIMIT": {
+        "title": "主機回傳的內容超過上限",
+        "detail": "主機上的結果不確定；重試，持續發生請聯絡管理員。"
+      },
+      "EXECUTOR_HOST_HOST_VALUE_INVALID": {
+        "title": "主機回報的帳號資訊格式不對",
+        "detail": "平台沒有保存；重試，持續發生請聯絡管理員。"
+      },
+      "EXECUTOR_HOST_REGISTER_FAILED": {
+        "title": "在平台登錄專用帳號沒有成功",
+        "detail": "沒有連線；重試。"
+      },
+      "EXECUTOR_HOST_LOGIN_CHECK_FAILED": {
+        "title": "主機上建好了，測試登入沒通過",
+        "detail": "見測試登入的結果；有限定來源時也可能是清單不符。在重試成功或清除之前，這台以專用帳號進行的改密與盤點會失敗。調整後重試，只重做測試登入與盤點；原工作選了「套用現在的清單」而登入被拒時，重試會以安全政策現在的清單重新寫入這台，再測試登入。"
+      },
+      "EXECUTOR_HOST_ADOPTED_UID_MISMATCH": {
+        "title": "主機上的帳號已不是當初接管的那一個",
+        "detail": "平台沒有寫入任何東西；到主機上確認後，到該台資產按「重新選擇接管」。"
+      },
+      "EXECUTOR_HOST_INVENTORY_NOT_ACCEPTED": {
+        "title": "盤點沒有開始",
+        "detail": "測試登入已完成；重試只重新發起盤點。剛對這台重複操作過時，請等幾分鐘再重試。"
+      },
+      "EXECUTOR_HOST_CLEAR_FAILED": {
+        "title": "主機上已移除，清除平台上的設定沒有成功",
+        "detail": "重試，或用「清除」。"
+      },
+      "EXECUTOR_HOST_AUTHORIZATION_REVOKED": {
+        "title": "發起者已沒有這台的管理權限",
+        "detail": "已取消的沒有連線；失敗的，主機上可能已移除一部分。由有權限的人重新送出。"
+      },
+      "EXECUTOR_HOST_DEFAULT_ACCOUNT_CHANGED": {
+        "title": "這台的預設帳號在送出後換了",
+        "detail": "平台不會自動改用新的帳號；要用新的預設帳號，請重新送出。"
+      },
+      "EXECUTOR_HOST_LOGIN_ACCOUNT_ROTATING": {
+        "title": "用來登入的帳號正在改密",
+        "detail": "沒有連線；改密結束後重試。"
+      },
+      "EXECUTOR_HOST_ACCOUNT_BUSY": {
+        "title": "這個帳號正在進行其他操作（例如測試登入或改密），或短時間內操作太多次",
+        "detail": "等幾分鐘再重試。"
+      },
+      "EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED": {
+        "title": "排隊期間，這台的專用帳號或部署紀錄變了",
+        "detail": "沒有連線到主機，也沒有改動。請先確認這台目前的狀態；要繼續時，請重新送出這項操作。"
+      },
+      "EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES": {
+        "title": "自動停下，沒有連線",
+        "detail": "前面連續 5 台都因登入被拒或 sudo 密碼不被接受而失敗；先確認密碼再重試。"
+      },
+      "EXECUTOR_HOST_CANCELLED_BY_USER": {
+        "title": "已取消",
+        "detail": "工作結束後可以在「重試…」裡選回來。"
+      },
+      "EXECUTOR_HOST_INTERRUPTED": {
+        "title": "中斷：主機上的結果不確定",
+        "detail": "執行期間逾時或服務重新啟動，主機上可能做了一部分，也可能已經做完；重試時會先核對再接著做。"
+      },
+      "EXECUTOR_HOST_UNEXPECTED": {
+        "title": "發生非預期的錯誤",
+        "detail": "重試；持續發生請把工作編號提供給管理員。"
+      }
+    },
+    "flag": {
+      "rule_restore_failed": {
+        "title": "sudo 規則檔沒能回到原本的內容",
+        "detail": "寫入失敗後，平台沒能把主機上的 /etc/sudoers.d/custodexa-executor 還原成動手前的樣子，這台的 sudo 規則可能一半新、一半舊。請主機管理者到這台檢查這個檔：內容是否只有平台的兩條規則或已不存在，並用 visudo -c 確認 sudo 設定沒有語法錯誤。確認後再重試，或用「在主機上移除」拿掉平台寫入的部分。"
+      },
+      "rule_file_kept": {
+        "title": "sudo 規則檔仍留在主機上",
+        "detail": "移除時發現 /etc/sudoers.d/custodexa-executor 的內容不是平台為這個帳號寫的，平台沒有動它。這個檔要不要刪，由主機管理者決定。"
+      },
+      "external_name_service": {
+        "title": "請確認目錄裡沒有同名帳號",
+        "detail": "這台主機的帳號也來自目錄服務。建立時查不到同名帳號，但目錄服務當下若連不上，查不到不代表沒有。請確認目錄裡沒有同名的 {account}。"
+      },
+      "sudoers_file_mode": {
+        "title": "規則目錄裡有檔案的權限不是 0440",
+        "detail": "這台主機的檢查工具會因此判為不通過。檔名見主機回報的訊息；請主機管理者把它們改成 0440 後重試。"
+      },
+      "shadow_entry_left": {
+        "title": "主機的密碼檔裡還留著這個帳號名的一列",
+        "detail": "它不帶可用的密碼，平台沒有手動修改密碼檔。要不要清掉由主機管理者決定。"
+      },
+      "script_head_lost": {
+        "title": "登入帳號的啟動檔可能讀走了這次要執行的內容",
+        "detail": "主機上的結果不確定。請主機管理者檢查這個登入帳號的啟動檔（例如 .bashrc）在非互動連線時是否會讀取輸入，或改用另一個登入帳號。"
       }
     }
   },
@@ -10667,7 +11979,7 @@
       "INVENTORY_ASSET_CHANGED": "開始執行時，這台已被刪除或已不是 Linux／Unix 主機。",
       "INVENTORY_PERSIST_FAILED": "結果寫入失敗，先前的結果不變。",
       "INVENTORY_INTERRUPTED": "服務重新啟動，這次盤點中斷，先前的結果不變。",
-      "INVENTORY_EXECUTOR_CHANGED": "開始執行時，這台的堡壘機專用帳號已被清除或更換，平台沒有登入，也沒有改用其他帳號。",
+      "INVENTORY_EXECUTOR_CHANGED": "開始執行時，這台的堡壘機專用帳號已被清除、更換或改名，平台沒有登入，也沒有改用其他帳號。",
       "INVENTORY_EXECUTOR_BUSY": "開始執行時，這台的堡壘機專用帳號正在改密，或等不到改密結束，平台沒有登入。改密完成後再試。",
       "INVENTORY_EXECUTOR_UNAVAILABLE": "開始執行時，這台的堡壘機專用帳號沒有可用的秘密，平台沒有登入，也沒有改用其他帳號。請重新設定專用帳號。"
     },
@@ -11101,15 +12413,15 @@
         "server": "沒有建立 API token。你填的內容還在，可以直接再按一次。"
       },
       "privSuper": {
-        "body": "用它可以做你能做的所有管理與設定。授權角色含超級管理者，建立後會發出系統告警「建立高權限 API token」，送到每一個啟用中的通知通道，並記入操作日誌。",
+        "body": "用它可以做你能做的所有管理與設定。授權角色含超級管理者，建立後會發出系統告警「建立高權限 API token」，並記入操作日誌。",
         "titleRead": "這把 API token 授權了超級管理者角色（唯讀）",
-        "bodyRead": "設為唯讀時不能改變任何資料，但讀得到你看得到的所有管理與設定資料。授權角色含超級管理者，建立後會發出系統告警「建立高權限 API token」，送到每一個啟用中的通知通道，並記入操作日誌。",
+        "bodyRead": "設為唯讀時不能改變任何資料，但讀得到你看得到的所有管理與設定資料。授權角色含超級管理者，建立後會發出系統告警「建立高權限 API token」，並記入操作日誌。",
         "titleWrite": "這把 API token 授權了超級管理者角色，並設為讀寫"
       },
       "privSec": {
-        "body": "用它可以變更全系統安全政策、通知與告警設定。授權角色含系統安全管理員，建立後會發出系統告警「建立高權限 API token」，送到每一個啟用中的通知通道，並記入操作日誌。",
+        "body": "用它可以變更全系統安全政策、通知與告警設定。授權角色含系統安全管理員，建立後會發出系統告警「建立高權限 API token」，並記入操作日誌。",
         "titleRead": "這把 API token 授權了系統安全管理員角色（唯讀）",
-        "bodyRead": "設為唯讀時不能改變任何資料，但讀得到全系統安全政策、通知與告警設定。授權角色含系統安全管理員，建立後會發出系統告警「建立高權限 API token」，送到每一個啟用中的通知通道，並記入操作日誌。",
+        "bodyRead": "設為唯讀時不能改變任何資料，但讀得到全系統安全政策、通知與告警設定。授權角色含系統安全管理員，建立後會發出系統告警「建立高權限 API token」，並記入操作日誌。",
         "titleWrite": "這把 API token 授權了系統安全管理員角色，並設為讀寫"
       }
     },
@@ -11404,5 +12716,65 @@
         "noUsable": "沒有可用的驗證方式"
       }
     }
+  },
+  "graphicsFiles": {
+    "title": "下載檔案",
+    "buttonTip": "從遠端取回檔案到這台電腦",
+    "guideRdp": "在遠端把檔案複製到 Shared，等複製完成再下載。斷線後無法從這裡取回。",
+    "spaceTitle": "Shared 空間不足時怎麼辦",
+    "spaceBody": "先到瀏覽器確認檔案已存妥，再從遠端刪掉 Shared 裡已取回的副本，不要刪原檔。仍放不下，請洽管理員。",
+    "guideVnc": "檔案傳輸帳號 {username} 的家目錄。寫入中的檔案請等寫完再下載。",
+    "rootRdp": "Shared 磁碟",
+    "rootVnc": "家目錄",
+    "emptyRootTitle": "Shared 磁碟裡沒有檔案",
+    "emptyRootBody": "在遠端把檔案複製到 Shared，再按「重新整理」。",
+    "emptyFolder": "這個資料夾是空的",
+    "loading": "讀取中…",
+    "listErrorTitle": "讀不到這個資料夾",
+    "listErrorBody": "資料夾可能已經移走。請按「重新整理」；持續發生時，請洽管理員。",
+    "capped": "只列出前 5,000 項。找不到檔案時，請在遠端把它複製到清單裡項目較少的資料夾，按「重新整理」後再從那裡下載。",
+    "skipped": "沒有列出 {n} 個無法下載的項目。",
+    "allSkipped": "沒有可以下載的檔案",
+    "badName": "檔名無法辨識。請在遠端重新命名後再下載。",
+    "vncErrorTitle": "無法讀取遠端檔案",
+    "statusLoading": "正在取得檔案傳輸狀態…",
+    "statusErrorTitle": "還沒取得檔案傳輸狀態",
+    "statusErrorBody": "系統會自動再試，也可以按「重新整理」。持續發生時，請洽管理員。",
+    "targetUnreachable": "檔案傳輸帳號連不上目標主機。請洽管理員。",
+    "hostKeyMismatch": "目標主機的金鑰與紀錄不符，已停止檔案連線。請洽管理員。",
+    "assetChanged": "這個資產的連線設定已變更。請重新連線後再下載。",
+    "userInactive": "帳號已停用，請洽管理員。",
+    "transfers": "傳輸",
+    "clearFinished": "清除紀錄",
+    "stale": "還沒取得最新進度，以下是 {time} 的狀態。系統會自動再查。",
+    "savedHint": "沒有存到檔案時，請先看瀏覽器是否封鎖下載，再從清單下載一次。",
+    "notStartedPrefix": "沒有開始：",
+    "queued": "排隊中",
+    "waiting": "等待瀏覽器開始下載。瀏覽器詢問時，請允許下載多個檔案。",
+    "sending": "{pct}%，已送出 {size}／{total}",
+    "sent": "已送出 {size}。請到瀏覽器確認已存檔。",
+    "sentGrew": "檔案在下載期間變大，已依開始時的大小送出 {size}。請到瀏覽器確認已存檔。",
+    "fileBusy": "沒有開始：這個檔案還在寫入，或在遠端還開著。請等寫入完成並關閉檔案，再按「重試」；持續發生時，請在遠端另存一份再下載。",
+    "fileChanged": "沒有開始：檔案已變更或移走。請按「重新整理」，再重新下載。",
+    "browserDeclined": "沒有開始：瀏覽器沒有接收。若瀏覽器封鎖多檔下載，請先改為允許，再按「重試」。",
+    "policyDenied": "沒有開始：安全政策不允許下載。需要開放時，請洽管理員。",
+    "serverError": "沒有開始：伺服器暫時無法處理。請按「重試」；持續發生時，請洽管理員。",
+    "canceled": "已取消。瀏覽器若留下不完整的檔案，請刪除。",
+    "sourceChanged": "沒有完成：檔案在下載時有變動，或正在被寫入。請等寫入完成，再按「重試」。瀏覽器若留下不完整的檔案，請刪除。",
+    "readError": "沒有完成：讀不到檔案內容。請按「重試」；持續發生時，請洽管理員。瀏覽器若留下不完整的檔案，請刪除。",
+    "clientAborted": "沒有完成：瀏覽器停止接收。可能是在瀏覽器取消、封鎖（要先改為允許）、暫停太久，或這台電腦空間不足。瀏覽器若留下不完整的檔案，請刪除。",
+    "retry": "重試",
+    "policyClosedTitle": "安全政策已關閉下載",
+    "policyClosedBody": "已經開始的下載會繼續，新的下載不會開始。需要開放時，請洽管理員。",
+    "capabilitiesStale": "還沒取得最新的傳輸權限，目前依上次的結果顯示。",
+    "disconnectTitle": "現在要斷線嗎？",
+    "disconnectBody": "還有 {n} 個檔案沒有下載完，斷線會停止下載。",
+    "stay": "繼續使用",
+    "noSharedLowSpace": "伺服器空間不足，這次連線沒有 Shared 磁碟，不能上傳或下載檔案。",
+    "noSharedLowSpaceAction": "請洽管理員，空間恢復後重新連線。",
+    "noSharedUnavailable": "伺服器的檔案傳輸目錄無法使用，這次連線沒有 Shared 磁碟，不能上傳或下載檔案。",
+    "noSharedUnavailableAction": "請洽管理員，修復後重新連線。",
+    "notConfigured": "這個部署沒有啟用檔案下載，請洽管理員。",
+    "uploadLowSpace": "沒有上傳「{name}」：伺服器空間不足。請稍後再試，或洽管理員。下載不受影響。"
   }
 }

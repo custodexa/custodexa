@@ -59,10 +59,10 @@ describe('DangerComboConfirm', () => {
     expect(text).not.toContain('user 9')
   })
 
-  it('沒有主體但 operation.marks 含 management_grant：判定需確認並顯示會通知安全人員', () => {
+  it('沒有主體但 operation.marks 含 management_grant：判定需確認並顯示會產生系統告警', () => {
     expect(needsDangerConfirm(previewDisabledMapping)).toBe(true)
     const w = mountConfirm({ preview: previewDisabledMapping })
-    expect(w.get('[data-test="danger-notify"]').text()).toContain(t('dangerConfirm.notify.title'))
+    expect(w.get('[data-test="danger-notify"]').text()).toContain('儲存後會產生系統告警，是否推送依各通知通道的設定')
     expect(w.text()).toContain(t('dangerConfirm.notBlockingZero'))
   })
 
@@ -85,11 +85,11 @@ describe('DangerComboConfirm', () => {
     )
   })
 
-  it('自我授權分類：增減皆會通知', () => {
+  it('自我授權分類：增減皆會產生系統告警', () => {
     for (const dir of ['increase', 'decrease']) {
       const p = { total: 1, subjects: [], operation: op({ marks: ['self_authorization'], self_direction: dir }) }
       const w = mountConfirm({ preview: p })
-      expect(w.get('[data-test="danger-notify"]').text()).toContain(t('dangerConfirm.notify.selfChange'))
+      expect(w.get('[data-test="danger-notify"]').text()).toContain('對自己的權限變更，不論增加或減少都會產生系統告警。')
     }
   })
 
@@ -108,7 +108,8 @@ describe('DangerComboConfirm', () => {
     const onConfirm = vi.fn()
     const w = mountConfirm({ unavailable: true, onConfirm })
     expect(w.text()).toContain(t('dangerConfirm.previewFailed.title'))
-    expect(w.text()).toContain(t('dangerConfirm.previewFailed.hint'))
+    expect(w.text()).toContain('暫時無法確認這次儲存會影響哪些人、會不會產生系統告警。')
+    expect(w.text()).toContain('仍可儲存。會不會產生系統告警，照常由系統在儲存時判定；這次儲存會記入操作日誌。')
     await w.get('[data-test="danger-proceed"]').trigger('click')
     expect(onConfirm).toHaveBeenCalledTimes(1)
   })

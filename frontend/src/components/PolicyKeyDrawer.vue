@@ -398,6 +398,7 @@ const auditLink = computed(() => ({
 
 .requirement-empty,
 .drawer-note {
+  white-space: pre-line;
   color: var(--ot-text-secondary);
 }
 

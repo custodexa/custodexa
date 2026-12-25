@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/custodexa/backend/internal/model"
 	"github.com/custodexa/backend/internal/modules/asset"
 )
 
@@ -20,12 +21,26 @@ var _ asset.ExecutorScopePort = (*AssetWriteScope)(nil)
 // errExecutorDecisionInconsistent 判定結果與拒絕值的組合不合法，不放行。
 var errExecutorDecisionInconsistent = errors.New("authz: inconsistent executor manage decision")
 
+// executorManagePrincipal 判定該用的主體：請求路徑取請求主體；背景工作（主機動作的工作）沒有請求主體，
+// 只在帶背景發起者標示時以該帳號當下的完整身分判定。兩者皆無回 nil，判定器據此拒絕。
+func executorManagePrincipal(ctx context.Context) *Principal {
+	if p := PrincipalFromContext(ctx); p != nil {
+		return p
+	}
+	id, ok := model.BackgroundInitiatorFrom(ctx)
+	if !ok {
+		return nil
+	}
+	p, _ := CredentialActorPrincipal(ctx, id)
+	return p
+}
+
 // AuthorizeExecutorManage 對 assetID 判定 asset:executor-manage。
 func (w *AssetWriteScope) AuthorizeExecutorManage(ctx context.Context, db *gorm.DB, assetID uint) error {
 	if w == nil || w.e == nil || w.e.topo == nil {
 		return errAssetWriteScopeUnwired
 	}
-	res, denied, err := w.e.DecideWithDenial(db, PrincipalFromContext(ctx), PermAssetExecutorManage, AssetTarget(assetID))
+	res, denied, err := w.e.DecideWithDenial(db, executorManagePrincipal(ctx), PermAssetExecutorManage, AssetTarget(assetID))
 	if err != nil {
 		return err
 	}

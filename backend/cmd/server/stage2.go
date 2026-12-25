@@ -38,6 +38,7 @@ import (
 	"github.com/custodexa/backend/internal/recorder"
 	"github.com/custodexa/backend/internal/scheduler"
 	"github.com/custodexa/backend/internal/seal"
+	"github.com/custodexa/backend/internal/sessionfiles"
 	"github.com/custodexa/backend/internal/sshproxy"
 	"github.com/custodexa/backend/pkg/crypto"
 )
@@ -82,6 +83,9 @@ var stage2ServiceInventory = []string{
 	"postUnsealMigrations",
 	"authService",
 	"assetService",
+	// sharedDrive：RDP 共用磁碟的目錄、空間檢查與清除。落點在 connectionRegistry 之前是契約，
+	// 釋放為反序：先關閉連線，再刪除連線的目錄
+	"sharedDrive",
 	"connectionRegistry",
 	"sessionService",
 	"reconciliationService",
@@ -115,6 +119,8 @@ var stage2ServiceInventory = []string{
 	// keystrokeService：鍵盤紀錄服務與對帳。落點在 sshHandler 之後（注入其欄位）
 	"keystrokeService",
 	"hostKeyService",
+	// sessionFiles：圖形連線的檔案清單與下載。落點在 hostKeyService 之後（核對目標主機的金鑰）
+	"sessionFiles",
 	// hostAccountInventoryService：主機帳號盤點。建構之後立即做啟動收尾（把殘留的未結束盤點收為中斷），
 	// 收尾須早於任何發起：路由在 apiHandlers 之後才掛載，順序反了，剛發起的新盤點會被當成殘留收掉
 	"hostAccountInventoryService",
@@ -145,6 +151,9 @@ var stage2ServiceInventory = []string{
 	// **排在 starts 末位＝恢復放行之後才啟動**（starts[0] 的恢復封章先於所有 worker），
 	// 也就是還原後備份內未送完的佇列列此刻才續送；停止在最前面，不在關閉資料庫之後送信
 	"systemAlertOutboxWorker",
+	// executorHostJobWorkers：專用帳號主機動作的工作者。
+	// **登記在系統告警投遞之後＝最先停止認領**；啟動時先收掉上次停在執行中的項目才開始認領
+	"executorHostJobWorkers",
 	// metricsRefresher：接替原 perfMonitor 的段 2 末步位置。
 	// 刷新的是查詢成本不對稱的指標（DB 查詢、檔案系統遍歷），故定期刷新而非
 	// 於每次採集時同步查詢——後者會讓外部採集頻率直接放大成本系統的負載
@@ -185,6 +194,9 @@ type appGraph struct {
 	auditService *audit.AuditLogService
 	keyManager   *keyvault.KeyManagerService
 	credentials  *credentialOwner
+
+	// sessionFiles 圖形連線的下載；停止服務時要先中止，才等待進行中的請求
+	sessionFiles *sessionfiles.Hub
 
 	// unsealedAt 本世代的解封時點（清冊 seal_state 的伴隨欄位）。
 	unsealedAt time.Time
@@ -573,6 +585,12 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	assetService.SetAccessPolicyOverrideScopePort(authz.NewAccessPolicyOverrideScope(scopeEvaluator))
 	assetService.SetCoverageSnapshotPort(authz.NewTopologyCoverageReader(asset.NewScopeTopologyReader()))
 
+	// RDP 共用磁碟：目錄準備、空間檢查與清除。登記在 connectionRegistry 之前是契約——
+	// 釋放為反序，先關閉全部連線，才刪除連線的目錄。
+	sharedDrive := newSharedDrive(cfg.SharedDrive)
+	g.bag.AddFunc("sharedDrive", sharedDrive.Shutdown)
+	mark("sharedDrive") // 啟動在系統告警落地面建好之後：空間不足時要發告警
+
 	// 初始化連線註冊表（先創建，供 SessionService 使用）
 	registry := proxy.NewConnectionRegistry()
 	// 釋放 SHALL 全量收線，否則連線 goroutine 續存
@@ -712,6 +730,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	// 檔案上傳審計的投遞面（AP-28）：每條圖形連線的 FileTap 由此取得。
 	// 用 DirectSink 而非 auditService——該點現況不受 AuditLogEnabled 管制
 	connHandler.AuditSink = auditDirectSink
+	connHandler.SetSharedDrive(sharedDrive)
 	mark("connHandler")
 
 	// 使用者服務（頂層建立，供 v1 路由與閒置停用排程器共用）：自助改密端點依賴。
@@ -747,6 +766,8 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 		return fail("systemAlertSink", err)
 	}
 	mark("systemAlertSink")
+	sharedDrive.SetLowSpaceNotifier(sharedDriveLowSpaceNotifier(database.DB, systemAlertSink))
+	sharedDrive.Start(context.Background()) // 由 Shutdown 停止
 	// 啟動時偵測其他實例（確認覆寫啟動，或查得同庫其他守衛版實例的連線）：成立即同交易寫
 	// instance_guard 審計與系統安全告警。**落點必須在系統告警落地面建構與自檢之後、改密排程啟動
 	// 之前**；只告警不阻擋啟動，失敗只記 CRITICAL
@@ -1001,6 +1022,15 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	mark("keystrokeService")
 	mark("hostKeyService")
 
+	// 圖形連線的檔案清單與下載。登記在連線註冊表與審計服務之後是契約——釋放為反序，
+	// 先中止下載並寫完結果，才關閉連線與審計
+	sessionFiles := newSessionFiles(database.DB, auditService, auditFailureService)
+	g.sessionFiles = sessionFiles
+	g.bag.AddFunc("sessionFiles", sessionFiles.Shutdown)
+	connHandler.SetSessionFiles(sessionFiles, hostKeyService)
+	// 結果重試與對帳在人工承接服務的檢查之後才啟動；在那之前沒有連線，也就沒有下載
+	mark("sessionFiles")
+
 	// 主機帳號盤點：登入身分是資產預設帳號，主機金鑰走同一個服務（不符即拒絕）。
 	// 收尾只收「不在本行程工作登記表」的未結束列，必須早於任何發起；失敗只記日誌、不阻擋啟動
 	// （殘留列在下一次發起時由孤兒收尾處理）
@@ -1099,6 +1129,9 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	}
 	if err := hostIdentityTakeoverWiringError(hostIdentityTakeover.WiringGaps()); err != nil {
 		return fail("hostIdentityTakeoverWiring", err)
+	}
+	if stage2BackgroundAllowed("sessionFiles") {
+		sessionFiles.Start(context.Background(), sessionFilesReconciler(database.DB, sessionService)) // 由 Shutdown 停止
 	}
 	if err := seal.CheckCancelStep(ctx, "changeSecretScheduler.Start"); err != nil {
 		return fail("changeSecretScheduler.Start", err)
@@ -1330,6 +1363,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 		exportSigning:              exportSigning,
 		keyManager:                 keyManager,
 		hostKeyService:             hostKeyService,
+		sessionFiles:               sessionFiles,
 		hostAccountInventory:       hostAccountInventory,
 		executorLoginCheck:         executorLoginCheck,
 		syslogForwarder:            syslogForwarder,
@@ -1395,6 +1429,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 		// 先讓建單那一側停下來，打包器才不會在收束途中又領到新件
 		{"rotationReportScheduler", nil, nil, nil},
 		{"systemAlertOutboxWorker", nil, nil, nil},
+		{"executorHostJobWorkers", nil, nil, nil},
 	}
 	retentionService := audit.NewRetentionService(database.DB, policyService, recordingService, auditService)
 	// audit_logs 改走檢查點區間清除（本行是唯一切換點）：
@@ -1584,6 +1619,12 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 		return nil
 	}
 	starts[10].stop = systemAlertOutboxWorker.Stop
+
+	starts[11].start = func() error {
+		deps.executorHostJobs.Start()
+		return nil
+	}
+	starts[11].stop = deps.executorHostJobs.Stop
 
 	for _, s := range starts {
 		if err := seal.CheckCancelStep(ctx, s.name); err != nil {
@@ -1948,6 +1989,7 @@ type routeServices struct {
 	exportSigning         *keyvault.ExportSigningService
 	keyManager            *keyvault.KeyManagerService
 	hostKeyService        *asset.HostKeyService
+	sessionFiles          *sessionfiles.Hub
 	hostAccountInventory  *asset.HostAccountInventoryService
 	executorLoginCheck    *asset.ExecutorLoginCheckService
 	syslogForwarder       *audit.SyslogForwarder
@@ -2127,6 +2169,8 @@ func buildRouteDeps(cfg *config.Config, s routeServices) (routeDeps, error) {
 	assetExecutorHandler.SetAssetManagementVisibility(authz.NewAssetScopeReader(s.scopeEvaluator, database.DB))
 	// 回應的 credential 欄與帳號列表同一個投影器：範圍外共用憑證只帶共用與範圍外標記
 	assetExecutorHandler.SetAccountRowProjector(authz.NewCredentialScopeReader(s.scopeEvaluator, database.DB))
+	executorHostJobs := newExecutorHostJobs(s, assetExecutorService)
+	assetExecutorHandler.SetHostStateReader(executorHostJobs)
 
 	sessionHandler := api.NewSessionHandler(s.sessionService)
 	sessionHandler.SetRecordingProbe(s.recordingService)
@@ -2152,7 +2196,7 @@ func buildRouteDeps(cfg *config.Config, s routeServices) (routeDeps, error) {
 	)
 	notificationChannelHandler := api.NewNotificationChannelHandler(s.notificationChannelService)
 	// 系統告警目錄與明細（分級權限點／稽核檢視）；分級調整與審計同交易。
-	systemAlertHandler := api.NewSystemAlertHandler(audit.NewSystemAlertCatalogService(database.DB, s.auditTxSink), auditReasonNamer)
+	systemAlertHandler := api.NewSystemAlertHandler(audit.NewSystemAlertCatalogService(database.DB, s.auditTxSink).WithSystemAlertSink(s.systemAlertSink), auditReasonNamer)
 
 	// LDAP 目錄設定（admin-only singleton 資源）。
 	// 服務層已於段 2 建構並注入 codec 與傳輸政策閘，handler 只是轉接層
@@ -2377,6 +2421,8 @@ func buildRouteDeps(cfg *config.Config, s routeServices) (routeDeps, error) {
 		hostKey:               hostKeyHandler,
 		hostInventory:         hostInventoryHandler,
 		executorLoginCheck:    executorLoginCheckHandler,
+		executorHostJobs:      executorHostJobs,
+		executorHostJob:       api.NewExecutorHostJobHandler(executorHostJobs, scopeGate),
 		clipboard:             clipboardHandler,
 		keystrokeView:         keystrokeViewHandler,
 		apiToken:              newAPITokenHandler(s.auditTxSink, s.systemAlertSink),
@@ -2386,6 +2432,7 @@ func buildRouteDeps(cfg *config.Config, s routeServices) (routeDeps, error) {
 		rotationReport:        rotationReportHandler,
 		accessRequest:         accessRequestHandler,
 		sftp:                  sftpHandler,
+		sessionFiles:          api.NewSessionFilesHandler(s.sessionFiles, s.authService, s.dataTransferService, refreshCookies),
 
 		conn: s.connHandler,
 		ssh:  s.sshHandler,

@@ -46,9 +46,10 @@ func waitRotationAccountLock(ctx context.Context, accountID uint, maxWait time.D
 	}
 }
 
-// acquireExecutorCredentials 專用帳號身分的取鎖與取密。成功時回憑證與解鎖函式（連線關閉後才呼叫）；
+// acquireExecutorCredentials 專用帳號身分的取鎖與取密。username 是受理時的帳號名，開始稽核寫的就是它；取得互斥之後掛載或
+// 帳號名任一個不同就不撥號。成功時回憑證與解鎖函式（連線關閉後才呼叫）；
 // 失敗回結束原因碼，且此時已釋放互斥、沒有任何秘密留存。呼叫前不得持有資料庫交易。
-func (s *HostAccountInventoryService) acquireExecutorCredentials(ctx context.Context, a *model.Asset, scan *model.HostAccountScan) (*AssetCredentials, func(), string) {
+func (s *HostAccountInventoryService) acquireExecutorCredentials(ctx context.Context, a *model.Asset, scan *model.HostAccountScan, username string) (*AssetCredentials, func(), string) {
 	aware, ok := s.identity.(*executorAwareIdentitySource)
 	if !ok {
 		return nil, nil, model.InventoryExecutorUnavailable
@@ -69,7 +70,7 @@ func (s *HostAccountInventoryService) acquireExecutorCredentials(ctx context.Con
 	case err != nil:
 		unlock()
 		return nil, nil, model.InventoryInterrupted
-	case pin == nil || pin.AccountID != scan.IdentityAccountID:
+	case pin == nil || pin.AccountID != scan.IdentityAccountID || pin.Username != username:
 		unlock()
 		return nil, nil, model.InventoryExecutorChanged
 	}

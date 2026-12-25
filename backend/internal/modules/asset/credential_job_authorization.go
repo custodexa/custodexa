@@ -104,7 +104,7 @@ func loadJobAuthorization(db *gorm.DB, id *uint) (*model.CredentialJobAuthorizat
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("%w: 引用的授權列不存在", ErrJobAuthorizationUnreadable)
 		}
-		return nil, fmt.Errorf("%w: %v", ErrJobAuthorizationUnreadable, err)
+		return nil, fmt.Errorf("%w: %w: %v", ErrJobAuthorizationUnreadable, errJobAuthorizationQuery, err)
 	}
 	if row.SchemaVersion != jobAuthSchemaVersion || row.ActorID == 0 {
 		return nil, ErrJobAuthorizationUnreadable

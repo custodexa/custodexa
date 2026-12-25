@@ -114,6 +114,8 @@ func AgentRouteDecision(method, path string) (allowed, registered bool) {
 		return false, true
 	case "DELETE /api/v1/rotation-report/schedules/:id":
 		return false, true
+	case "DELETE /api/v1/sessions/:id/downloads/:transfer":
+		return false, true
 	case "DELETE /api/v1/sessions/:id/recording":
 		return false, true
 	case "DELETE /api/v1/sessions/:id/share":
@@ -353,6 +355,10 @@ func AgentRouteDecision(method, path string) (allowed, registered bool) {
 		return false, true
 	case "GET /api/v1/sessions/:id/commands":
 		return false, true
+	case "GET /api/v1/sessions/:id/downloads":
+		return false, true
+	case "GET /api/v1/sessions/:id/files":
+		return false, true
 	case "GET /api/v1/sessions/:id/keystrokes":
 		return false, true
 	case "GET /api/v1/sessions/:id/monitor":
@@ -439,6 +445,12 @@ func AgentRouteDecision(method, path string) (allowed, registered bool) {
 	case "GET /api/v1/assets/:id/executor", "PUT /api/v1/assets/:id/executor",
 		"DELETE /api/v1/assets/:id/executor", "GET /api/v1/assets/:id/executor/public-key",
 		"GET /api/v1/assets/:id/executor/login-check", "POST /api/v1/assets/:id/executor/login-check":
+		return false, true
+	// 專用帳號的主機動作：在主機上建立或移除帳號，自動化主體一律不可用
+	case "GET /api/v1/executor-host-jobs", "POST /api/v1/executor-host-jobs",
+		"GET /api/v1/executor-host-jobs/:id", "POST /api/v1/executor-host-jobs/:id/cancel",
+		"GET /api/v1/executor-host-jobs/:id/items", "POST /api/v1/executor-host-jobs/:id/retry",
+		"POST /api/v1/executor-host-jobs/precheck":
 		return false, true
 	case "POST /api/v1/assets/:id/files/mkdir":
 		return false, true
@@ -584,6 +596,10 @@ func AgentRouteDecision(method, path string) (allowed, registered bool) {
 	case "POST /api/v1/security-policies/apply-preview":
 		return false, true
 	case "POST /api/v1/security-policies/compliance/preview":
+		return false, true
+	case "POST /api/v1/sessions/:id/downloads":
+		return false, true
+	case "POST /api/v1/sessions/:id/downloads/:transfer":
 		return false, true
 	case "POST /api/v1/sessions/:id/keystrokes/view":
 		return false, true

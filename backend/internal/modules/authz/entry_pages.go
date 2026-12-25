@@ -53,6 +53,7 @@ func FollowedPagePaths() map[string]string {
 		"/commands":              "audit_logs",
 		"/change-secret-batches": "change_secret",
 		"/access-control":        "security_policies",
+		"/executor-host-jobs":    "asset_executor",
 	}
 }
 

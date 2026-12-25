@@ -66,7 +66,7 @@ func (c *recordingCodec) DecryptFor(_ context.Context, ref crypto.CipherRef, cip
 func seedChannels(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	for _, ch := range []model.NotificationChannel{
-		{Name: "ops", Type: "webhook", URL: "https://hook-a.example.test/x", Secret: "s1", Enabled: true, Language: "zh-TW", MinSeverity: "high"},
+		{Name: "ops", Type: "webhook", URL: "https://hook-a.example.test/x", Secret: "s1", Enabled: true, Language: "zh-TW", MinSeverity: "low"},
 		{Name: "slack", Type: "slack", URL: "https://hook-b.example.test/y", Enabled: true, Language: "en-US", MinSeverity: "low"},
 	} {
 		if err := db.Create(&ch).Error; err != nil {
@@ -104,7 +104,7 @@ func systemAlertRowCount(t *testing.T, db *gorm.DB, table string) int64 {
 }
 
 func TestSystemAlertRaiseInTx(t *testing.T) {
-	t.Run("同交易寫入告警列、明細與每個啟用通道一筆佇列列", func(t *testing.T) {
+	t.Run("同交易寫入告警列、明細與每個符合門檻的啟用通道一筆佇列列", func(t *testing.T) {
 		db := setupSystemAlertDB(t)
 		seedChannels(t, db)
 		codec := &recordingCodec{}
@@ -264,7 +264,7 @@ func TestSystemAlertRaiseInTx(t *testing.T) {
 		}
 		low := raise()
 		if low.Severity != "low" || low.Destinations != 2 {
-			t.Fatalf("覆寫為低仍應產生並排入全部目的地: %+v", low)
+			t.Fatalf("覆寫為低仍應產生並排入全部符合門檻的目的地: %+v", low)
 		}
 		if err := db.Transaction(func(tx *gorm.DB) error {
 			_, err := SetSystemAlertSeverityInTx(tx, port.SystemAlertManagementRoleGranted, "high", 1)

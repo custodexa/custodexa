@@ -68,6 +68,8 @@ type ParamSpec struct {
 	// Duration 僅 KindInt：值是分鐘數，Slack 渲染為該語系的時長（詞庫 LexiconDuration：整小時寫小時、
 	// 不足一小時寫分鐘、其餘寫小時加分鐘）；webhook 照樣輸出整數
 	Duration bool
+	// Bytes 僅 KindInt：值是位元組數，Slack 渲染為易讀的大小（1024 進位、一位小數）；webhook 照樣輸出整數
+	Bytes bool
 	// NameOf 名稱參數對應的識別碼種類（僅 KindOpaque）：產生點可直接給名稱，或只給識別碼由分派解析。
 	// 以 _name 結尾的參數一律要宣告（TestEventSpecNameParamsDeclareKind 守衛）
 	NameOf IDKind

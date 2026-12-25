@@ -588,7 +588,7 @@ describe('ExternalGroupMappings 指派呈現與儲存前預覽', () => {
     expect([api.createRole, api.createGroup, api.updateRole, api.updateGroup].map(f => f.mock.calls.length)).toEqual(writesBefore)
   })
 
-  it('選到管理類目標：出現通知提示與外部目錄提示；一般目標不出現', async () => {
+  it('選到管理類目標（角色規則與群組規則）：出現系統告警提示與外部目錄提示；一般目標不出現', async () => {
     const wrapper = await open()
     wrapper.vm.openCreate()
     wrapper.vm.draft.role = 'user'
@@ -597,14 +597,14 @@ describe('ExternalGroupMappings 指派呈現與儲存前預覽', () => {
     expect(q(wrapper, '[data-test="mapping-directory-hint"]')).toBeNull()
     wrapper.vm.draft.role = 'asset_manager'
     await flushPromises()
-    expect(q(wrapper, '[data-test="mapping-management-hint"]').textContent.trim()).toBe(t('identityGroupMappings.managementRoleTarget', { role: 'asset_manager' }))
-    expect(q(wrapper, '[data-test="mapping-directory-hint"]').textContent).toContain(t('identityGroupMappings.externalDirectoryDecides', { role: 'asset_manager' }))
+    expect(q(wrapper, '[data-test="mapping-management-hint"]').textContent.trim()).toBe('這個角色是管理角色「asset_manager」。把它設為啟用中規則的目標時會產生系統告警，是否推送依各通知通道的設定。')
+    expect(q(wrapper, '[data-test="mapping-directory-hint"]').textContent).toBe('這個外部群組的成員由外部目錄的管理者決定，加入成員不需要經過這裡。規則啟用時，登入時屬於這個群組的人會取得「asset_manager」。')
     wrapper.vm.dialogOpen = false
     wrapper.vm.tab = 'userGroups'
     wrapper.vm.openCreate()
     wrapper.vm.draft.user_group_id = 5
     await flushPromises()
-    expect(q(wrapper, '[data-test="mapping-management-hint"]').textContent.trim()).toBe(t('identityGroupMappings.managementTarget', { role: 'asset_manager' }))
+    expect(q(wrapper, '[data-test="mapping-management-hint"]').textContent.trim()).toBe('這個群組帶有管理角色「asset_manager」。把它設為啟用中規則的目標時會產生系統告警，是否推送依各通知通道的設定。')
   })
 
   it('頁尾規則與時效說明各出現一次', async () => {

@@ -2,6 +2,302 @@
 
 All notable changes to Custodexa will be documented in this file.
 
+## 1.29.0 — bastion service accounts deployed by the platform, and file downloads in RDP and VNC sessions (2026-12-25)
+
+Schema change. 1.29.0 adds six migrations. They add one column to the details of system security
+alerts and three tables for deployment jobs, and extend one check on an existing table; no existing
+row is rewritten. A 1.17.x to 1.28.x package deployment upgrades with `custodexa.sh upgrade 1.29.0`.
+
+- **From 1.27.x or earlier,** the upgrade also runs the migrations of the releases in between. Read
+  "What you need to do" in each of those releases' notes below before you start.
+- **From 1.22.x or earlier with the bundled database,** it also converts the database to PostgreSQL
+  18.
+- **From 1.17.x,** read [Upgrading to 1.18.0][1290-sop-1180] in the upgrade SOP as well.
+
+Going back depends on whether the upgrade converted the bundled database:
+
+- **Not converted:** once the migrations have run, `custodexa.sh rollback` does not switch back.
+  Restore the backup taken before the upgrade ([Upgrading to 1.29.0][1290-sop]).
+- **Converted:** `rollback` goes back on the PostgreSQL 16 data folder the upgrade kept, as
+  described under 1.23.0 below.
+
+Either way, the earlier release does not have what was recorded after the upgrade, and service
+accounts deployed since then stay on the hosts. Read [Going back to a release before
+1.29.0][1290-back] first, and do not start an earlier release on a database that 1.29.0 has
+migrated.
+
+### What you need to do
+
+- **Ask users to save their files outside Shared before the upgrade, and from then on before they
+  end a session.** The upgrade does not move existing files, which are lost, and every new session
+  starts with an empty Shared drive.
+- **Decide where new files in Shared are kept.** The default changes from memory to the host disk,
+  in `${DATA_PATH}/rdp-shared`, and the platform does not encrypt them. To keep them in memory, set
+  `RDP_SHARED_PATH=rdp-shared-memory` in `.env` before you upgrade; to use another disk, set it to
+  the absolute path of a new, empty folder used for nothing else, because the backend changes its
+  owner and mode. Exclude the folder you use from your own backups and snapshots.
+- **Check the free space on that disk.** With less than 5 GiB free, new RDP sessions start without
+  Shared and new uploads to it are refused until 6 GiB is free. `RDP_SHARED_MIN_FREE` changes the
+  value, and `0` turns only this check off. The memory option is not checked.
+- **Decide whether people may download files in RDP and VNC sessions.** They become available where
+  the security policy "Download files from asset" is on, which is the default. If you turn it off
+  before the upgrade, downloads from SFTP and K8s and exports of query results stop as well.
+- **Prepare VNC assets that have file transfer.** Let the backend, and not only guacd, reach the
+  file transfer port of the host. Have the host key recorded and checked before people download:
+  without a record, the platform does not check the identity of the host, and downloads do not
+  create one. To record it, connect over a trusted network through an SSH asset with the same
+  address and port, and compare the fingerprint with the one on the host.
+- **Set "Alerts to push" for each channel** in System Settings → Notification Channels before you
+  upgrade. It now applies to new system security alerts too: "Medium and high" and "High only" skip
+  the ones below that level, and "All alerts", the default, skips none. Changing it later does not
+  queue alerts already skipped.
+- **Review who holds `asset:executor-manage`, and for which assets.** It now also allows changes on
+  the Linux hosts, including the removal of accounts. Super administrators have it, and others only
+  through a custom role. Setting up an account with a new key also requires `credential:create`,
+  with a shared credential `credential:bind`, and with a new shared key both. Redeploying requires
+  neither, and creates the account again if it is missing on the host.
+- **Read [Preparing hosts for the bastion service account][1290-hosts] before the first
+  deployment.** The upgrade changes nothing on any host, and service accounts already set up keep
+  working.
+- **Check `authorized_keys` for the accounts whose SSH keys Custodexa rotated before this upgrade.**
+  Releases before 1.29.0 dropped options such as `from=` from the rotated line. They also lost the
+  end of a file larger than 1 MiB, and could remove the key in use when it was entered again as the
+  new one. Compare the file with a backup or your list of approved keys, and have the host
+  administrator restore only the entries and options that are still approved. Other keys are missing
+  on purpose where you chose the key strategy "Replace all keys". Neither the upgrade nor another
+  rotation repairs the file.
+- **If you maintain your own compose file,** mount the Shared folder at the same path in `guacd` and
+  `backend`, and set `RDP_SHARED_DIR` on `backend` ([compose settings][1290-compose]). If you set
+  `RDP_SHARED_MIN_FREE`, pass it to `backend`; guacd has to run as uid 1000. If you leave
+  `RDP_SHARED_DIR` unset, RDP uploads still go to the temporary storage of guacd, but they are not
+  deleted when the session ends, and RDP downloads are not available.
+- **If you run your own reverse proxy,** change it for `/api/v1/sessions/<id>/downloads/<number>`:
+  no response buffering, at least 60 seconds between two reads or writes, no limit on response size
+  or total time, and no logging of request bodies. The full checklist is in [If you run your own
+  reverse proxy][1290-proxy].
+- **After the upgrade, try a transfer** with the browsers and hosts your users work with. If you
+  turned downloads off, check that they are refused. What has not been verified is listed under
+  "Known limitations" below.
+
+### New capabilities
+
+#### Bastion service accounts deployed by the platform
+
+Until now, someone had to create the bastion service account on each host by hand. The platform can
+now do it on Linux hosts managed over SSH, by signing in with an account that the asset already has.
+That account has to be root or be able to use sudo. The platform does not change it.
+
+- **Create on the host** creates the account, `custodexa-exec` unless you choose another name,
+  installs its public key and writes two passwordless sudo rules: one to change passwords, one to
+  read the sudo settings for the inventory. The first rule is equivalent to root. If an account with
+  that name exists and the platform did not create it for this asset, the job stops and leaves it
+  alone.
+- **Take over this account** adds the key and the rules to an account that already exists, one host
+  at a time. Everyone who can already sign in to that account can then become root without going
+  through the platform, so the dialog asks for a confirmation.
+- **Redeploy** writes the current public key and the rules again, for example after a host was
+  restored. It creates the account if it is missing. On an account that the platform created, it
+  removes every other key.
+- **Remove from host** deletes an account that the platform created, together with its home folder
+  and everything in it. For an account that was taken over, it normally removes only what the
+  platform added. It deletes that account and its home folder too if the account disappeared from
+  the host and the platform created it again. Check the account on the host and back up its data
+  before any removal. **Clear** still changes only the platform.
+- **Keys.** The platform creates a key for each host or one key shared by the hosts of a job, or
+  uses a shared key from the credential library. For a shared key, confirm the total number of hosts
+  that will use it.
+- **Source restriction.** A key can be limited to the addresses the hosts see the platform come
+  from. Enter up to 16 addresses or ranges in the new security policy "Platform source addresses to
+  hosts". The restriction is off unless you choose it. If the platform later connects from an
+  address that is not on a host's list, that host refuses the account, so read [Restricting source
+  addresses][1290-source] before you use it.
+- **Many hosts at once.** Select up to 500 assets on the Assets page and choose "Bastion service
+  account". The pre-check does not connect to any host; it shows which hosts the job will process or
+  skip, and how many are connected to for the first time. A batch signs in with each host's default
+  account.
+- **Account deployment**, a new page, lists the jobs with the result of every host. Hosts that
+  failed can be retried, and hosts still waiting can be cancelled. A job goes on when you leave the
+  page. It stops by itself when the last five hosts to finish all failed on authentication, so that
+  a wrong password is not tried on every host.
+- **Test sign-in and inventory** can now also be run for many hosts in one job, without writing to
+  them.
+- **On the host**, a new row in the asset's service account section, shows whether the platform
+  created the account or took it over, when it was last deployed, and its source restriction.
+- **Records.** Submitting and cancelling a job, and the start and end of the work on each host, are
+  in the operation log. When a connection was lost before the host reported a result, the end is
+  recorded as "Result unknown" and a retry checks the host first.
+
+Creating the account, the test sign-in and the removal passed on these 13 distributions, in arm64
+containers: CentOS 7, Rocky Linux 9.9, AlmaLinux 8.10, Oracle Linux 9.9, Amazon Linux 2023 and 2,
+Ubuntu 24.04, 22.04 and 20.04, Debian 12 and 11, openSUSE Leap 15.6 and Alpine Linux 3.20.10. Try
+any other distribution on one host first. The requirements for hosts are in [Host
+requirements][1290-req].
+
+#### File downloads in RDP and VNC sessions
+
+- **Download File**, next to the upload button, opens a panel that lists the files with their size
+  and time, opens folders, and downloads one file at a time. It shows the progress, and a download
+  can be cancelled or retried. A folder lists up to 5,000 items, and a very large VNC folder may not
+  open; if a file is missing, copy it to a smaller folder and refresh. There is no limit on the size
+  of a file.
+- In an RDP session, copy the file to Shared on the remote desktop and download it from there. In a
+  VNC session, the panel shows the home directory of the file transfer account set on the asset.
+- In an RDP session, a file that a program still has open for writing, or that is still changing,
+  does not start to download. In a VNC session the platform compares only size and time, so wait
+  until the file is finished.
+- With the policy turned off, the button is disabled with the reason, and new downloads are refused
+  at once in sessions that are already open. Downloads already being sent continue.
+- The operation log records the start of each download and its result, with the file name and size,
+  and with the SHA-256 of what was sent when it completes. "Download completed" means that the
+  platform sent all of the content; it does not prove that the browser saved the file.
+
+#### New system security alerts
+
+- **Alert severity changed**, high by default, is raised when someone changes the severity of a
+  system security alert type. It is queued for every enabled channel, whatever its push setting.
+- **Low disk space for Shared**, high by default, is raised once when free space falls below
+  `RDP_SHARED_MIN_FREE`. Uploads resume when free space reaches 1.2 times that value; people who
+  connected without Shared have to reconnect.
+
+### Changes
+
+- **The push setting of a channel also filters system security alerts.** An alert is queued only for
+  the enabled channels whose setting includes its severity. It is still recorded on the Alerts page
+  and forwarded to syslog when forwarding is configured. There is one exception besides "Alert
+  severity changed": "Notification channel changed" is always queued for the changed channel's old
+  and new destinations, as long as their settings can be read. Lowering the severity of an alert
+  type can therefore stop it from reaching a channel, and the dialog now shows which channels would
+  gain or lose it. The detail of an alert lists the channels skipped because of their setting.
+- **Files in Shared, including its Download folder, are deleted when the session ends.** Before,
+  they stayed until the guacd container was stopped, except that a file placed in Download was
+  removed at once when downloads were allowed. After an abnormal end or a failed deletion, files can
+  stay on the disk until a later cleanup.
+- **Policy changes for downloads apply to open sessions.** Turning "Download files from asset" on or
+  off no longer needs RDP and VNC sessions to be reconnected. For uploads, turning the policy off
+  takes effect at once, while turning it on still needs a new connection.
+- **Operation log.** The Summary column shows the file name for uploads and downloads in RDP and VNC
+  sessions. There is a new status, "Result unknown", for work whose outcome the platform could not
+  confirm.
+- **Inventories and test sign-ins stop if the service account changes while they wait.** This now
+  includes a change of its account name, not only a replacement or removal.
+- **Stopping the service ends file downloads in RDP and VNC sessions.** Users start them again
+  afterwards.
+
+### API
+
+- Deployment jobs: `POST /api/v1/executor-host-jobs/precheck`, `GET` and
+  `POST /api/v1/executor-host-jobs`, `GET /api/v1/executor-host-jobs/:id`,
+  `GET /api/v1/executor-host-jobs/:id/items`, and `POST /api/v1/executor-host-jobs/:id/cancel` and
+  `POST /api/v1/executor-host-jobs/:id/retry`. They require `asset:executor-manage`, and the
+  credential permissions listed above.
+- Files of a session: `GET /api/v1/sessions/:id/files`, `GET` and
+  `POST /api/v1/sessions/:id/downloads`, and `POST` and
+  `DELETE /api/v1/sessions/:id/downloads/:transfer`. Only the person who opened the session can use
+  them.
+- The endpoints above do not accept API tokens or AI agents, so use the web interface for these
+  tasks.
+- `GET /api/v1/assets/:id/executor` adds `deployment`, when a service account is set, and
+  `latest_host_item`.
+- The detail of a system security alert adds `skipped_channels`, which is `null` for alerts raised
+  before the upgrade.
+- `GET /api/v1/system-alert-types` lists `system_alert_severity_changed` and
+  `shared_drive_low_space`. In `host_key_mismatch`, `path` can also be `executor_host_provision` or
+  `graphics_file_download`.
+- Operation log entries can have the status `unknown` and the resource `executor_host_job`.
+- A client of your own for RDP and VNC sessions can no longer download through the session's
+  WebSocket: `get` is refused whatever the policy says. The message of a refused upload is now a
+  reason code.
+- The error codes and the reason codes of each host are in the [API reference][1290-api].
+
+### Fixes
+
+- SSH key rotation keeps the options of the old public key line, such as `from=`, on the new line
+  when it finds the old one on the host. This applies to every account whose key the platform
+  rotates.
+- SSH key rotation no longer removes the public key when the new private key is the one already in
+  use.
+- SSH key rotation stops with an error and leaves the file unchanged when `authorized_keys` on the
+  host, or the new content, is larger than 1 MiB.
+- Fixed a disconnect that could occur while a file was uploaded in an RDP or VNC session.
+- The upload button in an RDP session no longer depends on guacd announcing the Shared drive, which
+  it sometimes did not do.
+- An upload that fails for another reason is no longer reported as blocked by policy.
+- Text typed in the search box beside an open RDP or VNC session no longer goes to the remote host
+  as well. If you typed sensitive information there during a session, follow your own procedure for
+  replacing credentials.
+- Operation log entries, command records and alerts for blocked database statements are now kept
+  when they contain characters the database cannot store; those characters are replaced. Before,
+  they could be missing, although the statements were still blocked. Missing records are not
+  restored; if you rely on that period, compare it with independent logs where you have them.
+- Fixed cases where alert details or notification channel edits could refer to the wrong item.
+  Review recent alert decisions and channel settings if you switched between items while editing.
+- Going back to the release before an upgrade could not finish on some deployments: with an external
+  database, a key that is entered by hand and images installed from the offline bundle, the data was
+  back and the services ran, but `restore --resume` failed without a reason and backups stayed
+  refused. It now finishes. When the database client image is missing, the screen names the bundle to
+  load. Giving up such a restore with `restore --revert` failed in the same way after the key was
+  entered, and now finishes too.
+- When a restore was given up with `restore --revert` and that command had to be run a second time,
+  files unpacked from the backup, which can include the private key of the TLS certificate, could
+  stay under `/opt/custodexa/restore/`, readable by root only. They are now removed.
+  The upgrade does not clean up after an earlier release: when no restore is in progress, delete the
+  folders `files-tls`, `files-audit` and `files-recordings` that you find under
+  `/opt/custodexa/restore/<time>/revert/`.
+
+### Security
+
+- Private keys that the platform creates for service accounts stay on the platform; only the public
+  key is written to the host.
+- When a host's key does not match the recorded one, a deployment and a VNC file listing or download
+  are refused before any credential is sent.
+- A download needs a one-time ticket that is valid for 60 seconds and only in the browser that asked
+  for it. If the start of a download cannot be recorded, nothing is sent.
+- `axios`, `vue-i18n`, `vite` and `postcss-selector-parser` are updated for published security
+  advisories. An installation that runs the released images is not affected by them. If you run the
+  development setup, `docker-compose.dev.yml`, and other machines can reach its port 3000, rebuild
+  the front-end image after you update: the advisory for `vite` (GHSA-p4f5-76q4-ffq7) allows remote
+  code execution on an exposed development server.
+
+### Known limitations
+
+The following have not been verified. Try the ones you use before you rely on them:
+
+- **File transfer:** Windows hosts; RDP was tested with an xrdp host only. Regular browser windows
+  of Chrome, Edge, Firefox and Safari, and browsers on phones and tablets; only headless Chrome was
+  tested. The file panel has not been checked with a screen reader.
+- **Service account deployment:** physical and virtual hosts, x86-64 hosts, hosts with SELinux in
+  enforcing mode, and hosts with password or account expiry policies.
+
+Other limits to know about:
+
+- When a deployment connects to a host without a recorded fingerprint, it records the one it sees
+  and signs in at once. Make the first deployment to a host over a trusted network.
+- Do not change the name of a service account on the platform after it is on a host. A removal then
+  does not find the account under its old name, and in some cases can still show success. The steps
+  are in [Using another name for a deployed account][1290-rename].
+- After removing a service account that was taken over, check its `authorized_keys` on the host.
+  Earlier public keys of the platform can still be there.
+- The free space check does not stop someone who already has the Shared drive from filling the disk.
+  A full disk that also holds the database can stop the platform, so consider a separate partition
+  ([When the disk runs low][1290-low]).
+- An interrupted download starts over, and whole folders cannot be downloaded.
+
+File transfer is described in [File transfer in RDP and VNC sessions][1290-files], and the upgrade
+steps are in the [upgrade SOP][1290-sop].
+
+[1290-api]: docs/API_SPEC.md
+[1290-sop]: docs/ops/upgrade-sop.md#upgrading-to-1290
+[1290-sop-1180]: docs/ops/upgrade-sop.md#upgrading-to-1180-the-permission-model-migration
+[1290-hosts]: docs/ops/upgrade-sop.md#preparing-hosts-for-the-bastion-service-account
+[1290-req]: docs/ops/upgrade-sop.md#host-requirements
+[1290-source]: docs/ops/upgrade-sop.md#restricting-source-addresses
+[1290-rename]: docs/ops/upgrade-sop.md#using-another-name-for-a-deployed-account
+[1290-back]: docs/ops/upgrade-sop.md#going-back-to-a-release-before-1290
+[1290-files]: docs/ops/deployment-topology-limits.md#file-transfer-in-rdp-and-vnc-sessions
+[1290-proxy]: docs/ops/deployment-topology-limits.md#if-you-run-your-own-reverse-proxy
+[1290-low]: docs/ops/deployment-topology-limits.md#when-the-disk-runs-low
+[1290-compose]: docs/ops/deployment-topology-limits.md#if-you-maintain-your-own-compose-file
+
 ## 1.28.1 — Disable MFA signs the account out, and failed second steps name the account (2026-12-03)
 
 No schema change. A 1.28.0 package deployment upgrades with `custodexa.sh upgrade 1.28.1` and

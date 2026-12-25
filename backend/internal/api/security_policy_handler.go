@@ -331,7 +331,29 @@ func policyChangeAuditFields(key, oldValue, newValue string) (details, errorMsg 
 	if def == nil || def.Type != policy.PolicyTypeText {
 		return "", model.PolicyChangeAuditMessage(key, oldValue, newValue)
 	}
+	if def.ListFormat == policy.PolicyListSourceAddresses {
+		return policySourceAddressChangeDetails(key, oldValue, newValue)
+	}
 	return policyTextChangeDetails(key, oldValue, newValue)
+}
+
+// policySourceAddressChangeDetails 來源位址清單的變更詳情：沿用 changes[] 記前後全文，
+// 另記前後項數（old_count、new_count），讓稽核不必自行拆字串就看得出清單變長或變短。
+func policySourceAddressChangeDetails(key, oldValue, newValue string) (details, errorMsg string) {
+	payload := struct {
+		Changes  []policyChangeDetail `json:"changes"`
+		OldCount int                  `json:"old_count"`
+		NewCount int                  `json:"new_count"`
+	}{
+		Changes:  []policyChangeDetail{{Field: key, Old: oldValue, New: newValue}},
+		OldCount: policy.ListItemCount(oldValue),
+		NewCount: policy.ListItemCount(newValue),
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Sprintf("policy=%s", key)
+	}
+	return string(encoded), fmt.Sprintf("policy=%s", key)
 }
 
 // policyChangeAuditFieldsWithCorrelation 同 policyChangeAuditFields；本鍵的變更觸發高危設定

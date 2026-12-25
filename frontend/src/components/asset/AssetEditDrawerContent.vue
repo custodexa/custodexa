@@ -67,7 +67,9 @@
         :protocol="executorAsset.protocol"
         :windows-family="executorAsset.windowsFamily"
         :host-key-recorded="hostKey !== null"
+        :host="executorAsset.host || ''"
         :open-key="executorAsset.openKey || 0"
+        :active="drawerOpen"
         @changed="onExecutorChanged"
       >
         <!-- 測試登入是即時動作：不改 form、不 emit changed；完成後只重讀主機金鑰（第一次登入會記下指紋） -->
@@ -261,6 +263,8 @@ const props = defineProps({
   inheritPolicyLabel: { type: String, default: '' },
   // 開啟抽屜當下的資產快照（專用帳號區塊用它判斷協定與 Windows 族，不讀編輯中的 form）
   executorAsset: { type: Object, default: null },
+  // 抽屜關閉時內容不卸載，據此停下區塊的定時讀取
+  drawerOpen: { type: Boolean, default: true },
   // 主機帳號盤點帶入的新增帳號預填（資產頁傳入）
   accountPrefill: { type: Object, default: null },
 })
@@ -292,6 +296,8 @@ const accountRowsRef = ref(null)
 // 專用帳號區塊動作成功：帳號表同步重讀（轉換會讓帳號從帳號表消失），再往上轉給資產頁
 function onExecutorChanged() {
   accountRowsRef.value?.reload?.()
+  // 由平台部署會記下第一次連線的主機指紋
+  void refreshHostKey()
   emit('changed')
 }
 const advancedRef = ref(null)

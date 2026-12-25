@@ -13,9 +13,10 @@ The following notices are reproduced verbatim from the NOTICE files of
 Apache License 2.0 licensed components that are distributed as part of this
 product, as required by section 4(d) of that license.
 
-Scope of this file: of the 44 Apache License 2.0 components compiled into or
-shipped with this product, 12 carry a NOTICE file of their own; those 12 are
-reproduced below. The remaining 32 have no NOTICE file upstream, so section
+Scope of this file: of the 93 components compiled into or shipped with this
+product that are licensed, in whole or in part, under the Apache License 2.0,
+14 carry a NOTICE file of their own; those 14 are reproduced below. The
+remaining 79 have no NOTICE file upstream, so section
 4(d) does not apply to them; they are listed with their licenses in
 THIRD-PARTY-LICENSES.md.
 
@@ -131,12 +132,31 @@ This product includes software developed at
 SoundCloud Ltd. (http://soundcloud.com/).
 
 ================================================================================
+google.golang.org/grpc
+================================================================================
+
+Copyright 2014 gRPC authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+================================================================================
 go.yaml.in/yaml/v2
 gopkg.in/yaml.v2
 gopkg.in/yaml.v3
+sigs.k8s.io/yaml (goyaml.v2)
 ================================================================================
 
-(The NOTICE files of these three modules are byte-identical; reproduced once.)
+(The NOTICE files of these four modules are byte-identical; reproduced once.)
 
 Copyright 2011-2016 Canonical Ltd.
 

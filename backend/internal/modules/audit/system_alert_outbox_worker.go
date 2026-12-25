@@ -31,7 +31,7 @@ import (
 //
 // 投遞語義是至少一次：payload 帶紀錄上的投遞識別，收端可據此去重。每筆紀錄最多嘗試 notifyMaxAttempts 次，
 // 間隔以指數退避到上限；帶快照的紀錄（系統安全告警）用產生當下的目的地，不帶快照的紀錄用通道當下的設定。
-// 分級只影響處理順序與顯示，不決定系統安全告警是否送出。
+// 系統安全告警在產生時已依分級篩選通道，投遞與重送不再比較門檻。
 const (
 	// systemAlertWebhookEvent webhook 收端契約的事件識別字（不可改）。
 	systemAlertWebhookEvent = "system_security_alert"

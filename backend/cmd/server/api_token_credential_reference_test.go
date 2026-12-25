@@ -14,7 +14,7 @@ import (
 // 以 API token 引用系統保存的既有憑證（共同授權判定，端到端）：
 // 五個入口（建立資產、匯入預覽與提交、建立資產帳號、掛載、更換憑證）在 token 與「只持那些角色的人類帳號」之間
 // 回應狀態、回應本文與資料庫的變更相同，含全域指派、節點範圍內、節點範圍外、無掛載能力四種情形。
-// 唯一刻意的差異是 token 成功掛載時多出的一則系統安全告警（告警列、明細、每個啟用通道一筆投遞）：
+// 唯一刻意的差異是 token 成功掛載時多出的一則系統安全告警（告警列、明細、夾具內每個啟用通道均符合門檻，各一筆投遞）：
 // 先單獨取出並驗證，再比對其餘結果；人類請求不得有這則告警。
 
 const attachAlertType = string(port.SystemAlertAPITokenCredentialAttached)
@@ -301,7 +301,7 @@ func TestAPITokenCredentialReferenceParity(t *testing.T) {
 }
 
 // assertAttachAlertContent 以 token 重送一次成功的請求，直接讀取落地的告警：恰一則、分級中、
-// 參數照入口（單筆帶憑證與資產名稱，匯入帶資產數與憑證數）、每個啟用通道一筆投遞。之後還原。
+// 參數照入口（單筆帶憑證與資產名稱，匯入帶資產數與憑證數）、夾具內每個啟用通道均符合門檻，各一筆投遞。之後還原。
 func (e *baselineEnv) assertAttachAlertContent(t *testing.T, p *apiTokenPair, entry apiTokenRefEntry, br baselineRequest, channels int64) {
 	t.Helper()
 	defer e.apiTokenRuleRestore()

@@ -51,7 +51,7 @@ func NewClientContext(ctx context.Context, host string, port int) (*Client, erro
 
 // ReadInstruction 從 guacd 讀取一個指令
 func (c *Client) ReadInstruction() (*Instruction, error) {
-	if !c.connected {
+	if !c.IsConnected() {
 		return nil, fmt.Errorf("連線已關閉")
 	}
 
@@ -64,7 +64,9 @@ func (c *Client) ReadInstruction() (*Instruction, error) {
 	instruction, err := ReadInstruction(c.reader)
 	if err != nil {
 		if errors.Is(err, io.EOF) {
+			c.mu.Lock() // 讀取與關閉在不同的 goroutine；鎖不跨越等待資料的期間
 			c.connected = false
+			c.mu.Unlock()
 			return nil, fmt.Errorf("連線已關閉")
 		}
 		return nil, fmt.Errorf("讀取指令失敗: %w", err)

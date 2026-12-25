@@ -221,8 +221,15 @@ describe('GuacamoleClient focus 自動同步遵守剪貼簿送出能力', () => 
         expect(wrapper.vm.canClipboardSend, 'upload refresh must preserve the connect-time clipboard baseline').toBe(send)
         expect(wrapper.vm.canClipboardRecv).toBe(!send)
         expect(initialQueries).toBe(2) // pre-connect + CONNECTED
-        expect(button(wrapper, '上傳檔案').element.disabled).toBe(true)
-        expect(wrapper.vm.canFileDownload, 'relaxing download cannot bypass handshake baseline').toBe(false)
+        // 停用的檔案按鈕仍可聚焦讀出原因，所以不用原生 disabled；按下去不得有任何作用
+        const upload = button(wrapper, '上傳檔案')
+        expect(upload.attributes('aria-disabled')).toBe('true')
+        const picker = vi.spyOn(wrapper.find('input[type="file"]').element, 'click')
+        await upload.trigger('click')
+        expect(picker).not.toHaveBeenCalled()
+        expect(getTransferCapabilities).toHaveBeenCalledTimes(initialQueries + 1)
+        // 下載不經圖形閘道，沒有連線參數：政策重新開放後同一次連線就恢復
+        expect(wrapper.vm.canFileDownload).toBe(true)
         expect(wrapper.vm.canFileDelete).toBe(true)
         expect(notice(wrapper).exists(), 'upload refresh is not a clipboard observation').toBe(false)
         clipboardMock.readText.mockClear()
@@ -303,7 +310,7 @@ describe('GuacamoleClient focus 自動同步遵守剪貼簿送出能力', () => 
         await advance(5000)
         expect(notice(wrapper).exists()).toBe(false) // file-only changes
         expect(wrapper.vm.canFileUpload).toBe(false)
-        expect(wrapper.vm.canFileDownload).toBe(false)
+        expect(wrapper.vm.canFileDownload).toBe(true)
         expect(wrapper.vm.canFileDelete).toBe(true)
         const late = deferred()
         getTransferCapabilities.mockReturnValue(late.promise)

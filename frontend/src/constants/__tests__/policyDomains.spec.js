@@ -27,6 +27,8 @@ const BACKEND_POLICY_KEYS = [
   'asset_secret_max_age_days',
   // 主機帳號盤點的特權群組清單
   'host_privileged_groups_posix',
+  // 部署專用帳號時的來源位址清單
+  'executor_source_addresses',
   'mfa_required',
   'web_idle_minutes',
   'web_max_session_hours',

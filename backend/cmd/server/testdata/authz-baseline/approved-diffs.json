@@ -29907,6 +29907,13 @@
                 "key": "retention_keystroke_days"
               },
               "count": 1
+            },
+            {
+              "path": "data",
+              "match": {
+                "key": "executor_source_addresses"
+              },
+              "count": 1
             }
           ],
           "item_edits": [
@@ -29967,7 +29974,7 @@
         }
       },
       "require_all_keys": true,
-      "reason": "The policy list gains the keystroke record retention period as a data retention item; every other policy is unchanged apart from the changes already approved for this record. The display name of the two-step verification requirement setting (mfa_required) now reads as two-step verification, matching the interface wording; its value and options are unchanged."
+      "reason": "The policy list gains the keystroke record retention period as a data retention item and the list of source addresses allowed for deployed dedicated accounts; every other policy is unchanged apart from the changes already approved for this record. The display name of the two-step verification requirement setting (mfa_required) now reads as two-step verification, matching the interface wording; its value and options are unchanged."
     },
     {
       "id": "AD-48k-09",
@@ -30009,6 +30016,13 @@
                 "key": "retention_keystroke_days"
               },
               "count": 1
+            },
+            {
+              "path": "data.verdicts",
+              "match": {
+                "key": "executor_source_addresses"
+              },
+              "count": 1
             }
           ],
           "added_values": [
@@ -30023,18 +30037,22 @@
             {
               "path": "data.unmapped_keys",
               "value": "retention_keystroke_days"
+            },
+            {
+              "path": "data.unmapped_keys",
+              "value": "executor_source_addresses"
             }
           ],
           "incremented": [
             {
               "path": "data.key_count",
-              "by": 3
+              "by": 4
             }
           ]
         }
       },
       "require_all_keys": true,
-      "reason": "The compliance preview counts the keystroke record retention period as one more key with no mapped clause; every other verdict is unchanged apart from the changes already approved for this record."
+      "reason": "The compliance preview counts the keystroke record retention period and the source address list for deployed dedicated accounts as two more keys with no mapped clause; every other verdict is unchanged apart from the changes already approved for this record."
     },
     {
       "id": "AD-48k-10",
@@ -30078,6 +30096,13 @@
                 "key": "retention_keystroke_days"
               },
               "count": 1
+            },
+            {
+              "path": "data.verdicts",
+              "match": {
+                "key": "executor_source_addresses"
+              },
+              "count": 1
             }
           ],
           "added_values": [
@@ -30092,22 +30117,26 @@
             {
               "path": "data.unmapped_keys",
               "value": "retention_keystroke_days"
+            },
+            {
+              "path": "data.unmapped_keys",
+              "value": "executor_source_addresses"
             }
           ],
           "incremented": [
             {
               "path": "data.key_count",
-              "by": 3
+              "by": 4
             },
             {
               "path": "summaries[].unmapped",
-              "by": 3
+              "by": 4
             }
           ]
         }
       },
       "require_all_keys": true,
-      "reason": "The compliance snapshot counts the keystroke record retention period as one more key with no mapped clause in every group; every other verdict and clause is unchanged apart from the changes already approved for this record."
+      "reason": "The compliance snapshot counts the keystroke record retention period and the source address list for deployed dedicated accounts as two more keys with no mapped clause in every group; every other verdict and clause is unchanged apart from the changes already approved for this record."
     },
     {
       "id": "AD-49t-01",
@@ -30210,12 +30239,26 @@
                 "key": "passkey_only_admin"
               },
               "count": 1
+            },
+            {
+              "path": "types",
+              "match": {
+                "key": "system_alert_severity_changed"
+              },
+              "count": 1
+            },
+            {
+              "path": "types",
+              "match": {
+                "key": "shared_drive_low_space"
+              },
+              "count": 1
             }
           ]
         }
       },
       "require_all_keys": true,
-      "reason": "The system alert type list gains one type for an existing stored credential attached to an asset by a request authenticated with an access token; every existing type is unchanged apart from the types already approved for this record. The list also gains the type for an account that can manage other users and has passkeys but no authenticator app (passkey_only_admin)."
+      "reason": "The system alert type list gains one type for an existing stored credential attached to an asset by a request authenticated with an access token; every existing type is unchanged apart from the types already approved for this record. The list also gains the type for an account that can manage other users and has passkeys but no authenticator app (passkey_only_admin). The list also gains the type raised when an alert type's severity is changed (system_alert_severity_changed). The list also gains the type raised when the shared drive volume is low on free space (shared_drive_low_space)."
     },
     {
       "id": "AD-50b-01",
@@ -34347,6 +34390,38 @@
       },
       "require_all_keys": true,
       "reason": "The success audit row of turning off multi-factor sign-in for another user records how many passkeys were removed, whether an authenticator app was cleared and the target user name (passkeys_removed, totp_cleared, target_username); the row is otherwise unchanged and no row is added or removed."
+    },
+    {
+      "id": "AD-ehj-01",
+      "status": "active",
+      "selector": {
+        "group": "R",
+        "subjects": [
+          "S01",
+          "S06",
+          "S13"
+        ],
+        "keys": [
+          "GET /api/v1/assets/:id/executor"
+        ],
+        "fields": [
+          "body"
+        ]
+      },
+      "expect": {
+        "body_edit": {
+          "object_added": [
+            {
+              "path": "$",
+              "added": {
+                "latest_host_item": null
+              }
+            }
+          ]
+        }
+      },
+      "require_all_keys": true,
+      "reason": "The dedicated account detail of an asset also carries the most recent host action on that asset (latest_host_item, null here: the baseline asset has none); every other field keeps its value, and callers without the dedicated account management key still get the same refusal."
     }
   ]
 }

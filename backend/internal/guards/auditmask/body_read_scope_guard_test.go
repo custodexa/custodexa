@@ -45,6 +45,10 @@ var rawRequestBodyReaders = map[string]string{
 		"本文隨後仍由 handler 以 gin binding 綁定，該綁定點照常在 G1／G2 射程內，審計本文的遮罩判定不因此改變",
 	"internal/api/key_management_handler.go": "POST /keys/rewrap：KEK 材料不進 gin binding" +
 		"（避免明文停留在結構體），本文全為金鑰材料，遮罩後無可放行內容",
+	"internal/api/session_files_handler.go": "POST /sessions/:id/downloads/:transfer：瀏覽器以表單送出，" +
+		"讀入前設本文上限（gin binding 不設上限），只從本文取票證，網址上的同名參數不採用；" +
+		"本文只有一次性的票證，不寫進任何紀錄。此端點不看登入憑證，通用稽核列不產生；" +
+		"課責由票證所屬使用者的下載開始與結果列、或票證被拒的專屬列承擔",
 	"internal/api/seal_handler.go": "POST /seal/unseal：解封材料早於認證系統可用，" +
 		"留痕由 seal journal 承擔（見 audit-coverage 規格「他體系留痕的明載定調」）",
 	"internal/api/seal_authorize.go": "POST /seal/authorize：帳號與密碼於封存期輸入，" +

@@ -378,7 +378,7 @@ const sidebarWidth = computed(() =>
 
 // 有子路徑的功能頁（來源詳情）仍要讓所屬選單項保持選取：以完整路徑比對時，
 // 進到詳情頁會整條側欄都不亮，讀起來像離開了那個功能
-const SUBPATH_PARENTS = ['/identity-sources', '/users', '/user-groups', '/roles']
+const SUBPATH_PARENTS = ['/identity-sources', '/users', '/user-groups', '/roles', '/executor-host-jobs']
 const menuPathOf = (path) =>
   SUBPATH_PARENTS.find((parent) => path === parent || path.startsWith(`${parent}/`)) || path
 
@@ -434,6 +434,7 @@ const pageTitleKeys = {
   '/key-management': 'menu.keyManagement',
   '/transmission-inventory': 'menu.transmissionInventory',
   '/account-inventory': 'menu.hostAccountInventory',
+  '/executor-host-jobs': 'menu.executorHostJobs',
   '/offsite-storage': 'menu.offsiteStorage',
   '/notification-channels': 'alerts.tabChannels',
 }

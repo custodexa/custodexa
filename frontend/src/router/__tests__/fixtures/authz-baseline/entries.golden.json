@@ -1,10 +1,11 @@
 {
- "count": 555,
+ "count": 570,
  "recaptures": [
   "2026-10-15: initial capture",
   "2026-10-19: append entries /notification-channels (notification channel entry)",
   "2026-11-02: append entries /account-inventory (host account inventory global page entry)",
-  "2026-11-05: append entries /sessions/keystrokes (Add the keystroke investigation entry rule)"
+  "2026-11-05: append entries /sessions/keystrokes (Add the keystroke investigation entry rule)",
+  "2026-12-24: append entries /executor-host-jobs (bastion account deployment jobs entry)"
  ],
  "records": [
   {
@@ -123,6 +124,12 @@
   },
   {
    "subject": "S00",
+   "path": "/executor-host-jobs",
+   "menu_visible": null,
+   "guard_result": "/login"
+  },
+  {
+   "subject": "S00",
    "path": "/identity-sources",
    "menu_visible": null,
    "guard_result": "/login"
@@ -345,6 +352,12 @@
   },
   {
    "subject": "S01",
+   "path": "/executor-host-jobs",
+   "menu_visible": true,
+   "guard_result": "allow"
+  },
+  {
+   "subject": "S01",
    "path": "/identity-sources",
    "menu_visible": true,
    "guard_result": "allow"
@@ -567,6 +580,12 @@
   },
   {
    "subject": "S02",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
+  },
+  {
+   "subject": "S02",
    "path": "/identity-sources",
    "menu_visible": false,
    "guard_result": "/dashboard"
@@ -789,6 +808,12 @@
   },
   {
    "subject": "S03",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
+  },
+  {
+   "subject": "S03",
    "path": "/identity-sources",
    "menu_visible": false,
    "guard_result": "/dashboard"
@@ -1011,6 +1036,12 @@
   },
   {
    "subject": "S04",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
+  },
+  {
+   "subject": "S04",
    "path": "/identity-sources",
    "menu_visible": false,
    "guard_result": "/dashboard"
@@ -1233,6 +1264,12 @@
   },
   {
    "subject": "S05",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
+  },
+  {
+   "subject": "S05",
    "path": "/identity-sources",
    "menu_visible": false,
    "guard_result": "/dashboard"
@@ -1455,6 +1492,12 @@
   },
   {
    "subject": "S06",
+   "path": "/executor-host-jobs",
+   "menu_visible": true,
+   "guard_result": "allow"
+  },
+  {
+   "subject": "S06",
    "path": "/identity-sources",
    "menu_visible": true,
    "guard_result": "allow"
@@ -1677,6 +1720,12 @@
   },
   {
    "subject": "S07",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
+  },
+  {
+   "subject": "S07",
    "path": "/identity-sources",
    "menu_visible": false,
    "guard_result": "/dashboard"
@@ -1899,6 +1948,12 @@
   },
   {
    "subject": "S08",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
+  },
+  {
+   "subject": "S08",
    "path": "/identity-sources",
    "menu_visible": false,
    "guard_result": "/dashboard"
@@ -2121,6 +2176,12 @@
   },
   {
    "subject": "S09",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
+  },
+  {
+   "subject": "S09",
    "path": "/identity-sources",
    "menu_visible": false,
    "guard_result": "/dashboard"
@@ -2343,6 +2404,12 @@
   },
   {
    "subject": "S10",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
+  },
+  {
+   "subject": "S10",
    "path": "/identity-sources",
    "menu_visible": false,
    "guard_result": "/dashboard"
@@ -2565,6 +2632,12 @@
   },
   {
    "subject": "S11",
+   "path": "/executor-host-jobs",
+   "menu_visible": null,
+   "guard_result": "/login"
+  },
+  {
+   "subject": "S11",
    "path": "/identity-sources",
    "menu_visible": null,
    "guard_result": "/login"
@@ -2787,6 +2860,12 @@
   },
   {
    "subject": "S12",
+   "path": "/executor-host-jobs",
+   "menu_visible": null,
+   "guard_result": "/login"
+  },
+  {
+   "subject": "S12",
    "path": "/identity-sources",
    "menu_visible": null,
    "guard_result": "/login"
@@ -3009,6 +3088,12 @@
   },
   {
    "subject": "S13",
+   "path": "/executor-host-jobs",
+   "menu_visible": true,
+   "guard_result": "allow"
+  },
+  {
+   "subject": "S13",
    "path": "/identity-sources",
    "menu_visible": true,
    "guard_result": "allow"
@@ -3228,6 +3313,12 @@
    "path": "/dashboard",
    "menu_visible": true,
    "guard_result": "allow"
+  },
+  {
+   "subject": "S14",
+   "path": "/executor-host-jobs",
+   "menu_visible": false,
+   "guard_result": "/dashboard"
   },
   {
    "subject": "S14",

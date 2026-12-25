@@ -90,7 +90,8 @@ cx_rs_revert_safety() {
   cx_rs_job cx_rs_revert_work "$parent" "$original_version" "$safety" || rc=$?
   cx_state_load "$CX_ROOT/state.json"
   [ "$rc" = 0 ] || { cx_rs_control_hints; return "$rc"; }
-  cx_rs_plaintext_clear "$parent" && cx_rs_settle reverted
+  cx_rs_previous previous && cx_rs_plaintext_clear "$parent" && cx_rs_settle reverted || return 1
+  cx_rs_finish_show "$parent/revert" rs_revert_done "$(cx_state_get last_restore.prev_version)"
 }
 cx_rs_revert() {
   # A new host goes back only to its external database's export.
@@ -111,7 +112,40 @@ cx_rs_revert() {
     return 3
   fi
 }
+# Older engines could settle the parent while leaving a completed safety
+# restore unchecked. Repair that staging folder only, without reopening
+# the operation, changing state or starting any services.
+cx_rs_unchecked_revert() {
+  local dir key
+  dir=$(cx_state_get last_restore.staging)
+  [ "$CX_RS_ACTION" = revert ] && [ "$(cx_state_get last_restore.result)" = reverted ] &&
+    [ "$(cx_state_get last_restore.safety)" = script ] &&
+    [ "$(cx_state_get current.version)" = "$(cx_state_get last_restore.prev_version)" ] &&
+    [[ ${dir##*/} =~ ^[0-9]{8}-[0-9]{6}-[[:alnum:]]{6}$ ]] &&
+    [ "${dir%/*}" = "$CX_ROOT/restore" ] && [ ! -L "$dir" ] && [ ! -L "$dir/revert" ] &&
+    [ -f "$dir/revert/phase" ] && [ "$(cat "$dir/revert/phase")" = "done" ] || return 1
+  for key in "${CX_STATE_KEYS[@]}"; do
+    [[ $key != *.result || ${CX_STATE[$key]} != in_progress ]] || return 1
+  done
+  [ ! -f "$dir/revert/$CX_RS_REC_LIST_NAME" ] || [ -d "$dir/revert/files-audit" ] ||
+    [ -d "$dir/revert/files-tls" ] || [ -d "$dir/revert/files-recordings" ]
+}
+cx_rs_repair_revert() {
+  local parent CX_RS_DIR CX_RS_VERSION CX_RS_ENGINE CX_RS_ENV=$CX_ROOT/.env CX_DB_RELEASE
+  parent=$(cx_state_get last_restore.staging)
+  CX_RS_DIR=$parent/revert CX_RS_VERSION=$(cx_state_get current.version)
+  CX_RS_ENGINE=$(cat "$CX_DIR/VERSION") CX_DB_RELEASE=$CX_ROOT/releases/$CX_RS_VERSION
+  CX_LOG_FILE=$(cx_state_get last_restore.log)
+  [[ $CX_LOG_FILE == /* ]] || CX_LOG_FILE=$CX_ROOT/$CX_LOG_FILE
+  if [ ! -f "$CX_RS_DIR/$CX_RS_REC_LIST_NAME" ]; then
+    cx_rs_exit_context && [ "$(cx_rs_get product.version)" = "$CX_RS_VERSION" ] || return 1
+    cx_rs_require_client && cx_rs_recordings_missing "$CX_RS_DIR" || return 1
+  fi
+  cx_rs_plaintext_clear "$parent" || return 1
+  cx_rs_finish_show "$CX_RS_DIR" rs_revert_done "$CX_RS_VERSION"
+}
 cx_rs_no_pending() {
+  if cx_rs_unchecked_revert; then cx_rs_repair_revert; return "$?"; fi
   local at file
   if [ "$CX_RS_ACTION" = revert ] && [ "$(cx_state_get last_restore.result)" = succeeded ]; then
     at=$(cx_state_get last_restore.finished_at); at="${at:0:10} ${at:11:5}"
@@ -130,6 +164,11 @@ cx_rs_no_pending() {
 
 cx_rs_revert_work() {
   local parent=$1 original_version=$2 safety=$3
+  # The client for the safety backup may only be recorded in the snapshot.
+  # Keep these lookup inputs local to the worker, including on a retry.
+  local -A CX_IMG_SAFETY=()
+  local -a keys=()
+  cx_flat_parse "$parent/state-before.json" CX_IMG_SAFETY keys || exit 1
   CX_RS_DIR=$parent/revert CX_RS_JOURNAL="" CX_RS_PHASE_FILE=$parent/revert/phase
   CX_RS_KEEP_KIND=partial-restore CX_RS_FLOW=same CX_RS_ACTION=revert
   CX_RS_NO_CHECKSUM=0 CX_PASSPHRASE_FILE="" CX_PB_PASS=""
@@ -145,14 +184,16 @@ cx_rs_revert_work() {
       cx_rs_reconcile resume && cx_rs_exit_template partial-restore) || exit 1
     cx_rs_phase stopped || exit 1
   else
-    [ "$(cx_rs_phase_value)" != "done" ] || return 0
+    if cx_rs_recordings_checked; then
+      cx_rs_plaintext_clear "$CX_RS_DIR"
+      return "$?"
+    fi
     cx_rs_input_verify || exit 1
     CX_RS_VERSION=$(cx_rs_get product.version)
     cx_rs_env_context || exit 1
   fi
-  CX_COMPOSE_ENV=$CX_ROOT/.env
+  CX_RS_FILE=$safety
   cx_rs_run || exit "$?"
-  cx_rs_recordings_missing "$CX_RS_DIR" || exit 1
-  cx_rs_finish_screen rs_revert_done
+  cx_rs_finish_recordings rs_revert_done || exit 1
   cx_rs_plaintext_clear "$CX_RS_DIR"
 }

@@ -62,6 +62,14 @@ func openStream(kind, stream, name string) *guacamole.Instruction {
 	return gi("put", "0", stream, "application/octet-stream", name)
 }
 
+// openedPath 稽核記下的路徑：RDP 的 file 只帶檔名，落點是磁碟根目錄
+func openedPath(kind, name string) string {
+	if kind == "file" {
+		return "/" + name
+	}
+	return name
+}
+
 // 政策允許時 file→blob→end：開始與完成兩列，檔名相符，完成列帶累計大小
 func TestFileTapFileOpcodeAllowed(t *testing.T) {
 	db := setupFileTapDB(t)
@@ -91,7 +99,7 @@ func TestFileTapFileOpcodeAllowed(t *testing.T) {
 		t.Fatalf("應各有一筆 started 與 completed: %+v", rows)
 	}
 	for _, r := range rows {
-		if r.Status != model.StatusSuccess || r.Path != "report.txt" {
+		if r.Status != model.StatusSuccess || r.Path != "/report.txt" {
 			t.Errorf("列狀態或檔名不符: status=%s path=%q", r.Status, r.Path)
 		}
 	}
@@ -203,7 +211,7 @@ func TestFileTapIncompleteStream(t *testing.T) {
 			if !ok || last.Status != model.StatusFailure {
 				t.Fatalf("應有一筆 status=failure 的 incomplete 列: %+v", rows)
 			}
-			if !strings.Contains(last.Details, `"size":10`) || last.Path != "big.iso" {
+			if !strings.Contains(last.Details, `"size":10`) || last.Path != openedPath(kind, "big.iso") {
 				t.Errorf("未完成列應含已轉送大小 10 與檔名: path=%q details=%s", last.Path, last.Details)
 			}
 			for _, r := range rows {

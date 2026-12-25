@@ -66,6 +66,13 @@ func writeAssetAccountAudit(sink port.TxSink, tx *gorm.DB, a model.AssetAccountA
 		HostCount:            a.HostCount,
 		PreviousAccountID:    a.PreviousAccountID,
 		PreviousCredentialID: a.PreviousCredentialID,
+		HostJobID:            a.HostJobID,
+		HostAction:           a.HostAction,
+		AssetName:            a.AssetName,
+	}
+	status := a.Status
+	if status == "" {
+		status = model.StatusSuccess
 	}
 	detailsJSON, err := json.Marshal(details)
 	if err != nil {
@@ -83,7 +90,7 @@ func writeAssetAccountAudit(sink port.TxSink, tx *gorm.DB, a model.AssetAccountA
 		// 帳號事件的主體是它所屬的那台資產（auditor-workbench）：帳號無獨立樞紐，
 		// 不釘主體鍵就只能靠 (resource, resource_id) 反推，而那條路會撈到同號的別種實體
 		AssetID: &assetID,
-		Status:  string(model.StatusSuccess),
+		Status:  string(status),
 		Details: string(detailsJSON),
 	})
 }

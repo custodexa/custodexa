@@ -8,7 +8,7 @@ import { setCapabilitiesForTests } from '@/composables/useCapabilities'
 export const ADMIN_PERMISSIONS = [
   'accessreview:manage', 'alert:manage', 'alert:view', 'alertrule:manage', 'approverscope:manage',
   'approverscope:manage_applicant',
-  'asset:create', 'asset:delete', 'asset:test', 'asset:update', 'asset:view', 'assetgroup:manage',
+  'asset:create', 'asset:delete', 'asset:executor-manage', 'asset:test', 'asset:update', 'asset:view', 'assetgroup:manage',
   'audit:integrity_view', 'audit:view', 'authorization:manage', 'changesecret:manage', 'compliance:view',
   'account:discover', 'account:rotate', 'credential:bind', 'credential:convert-scope', 'credential:create', 'credential:delete',
   'credential:detach', 'credential:manage', 'credential:rotate', 'credential:set-secret', 'credential:update',

@@ -46,6 +46,8 @@ const BACKEND_RESOURCES = [
   'agent_token',
   'api_token',
   'agent_tool_call',
+  // 專用帳號的主機工作
+  'executor_host_job',
   'asset', 'session', 'recording', 'user', 'auth', 'file',
   'security_policy', 'command_alert', 'audit_export', 'access_review',
   'retention', 'daily_review', 'syslog_setting', 'audit_log', 'user_group',

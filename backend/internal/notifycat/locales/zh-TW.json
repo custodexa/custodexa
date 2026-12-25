@@ -267,6 +267,12 @@
       "text": "{actor} 對[資產 {asset_name} 的]主機金鑰記錄執行了「{change}」：原記錄 {previous_fingerprint}，採用 {adopted_fingerprint}。"
     }
   },
+  "system_alert_severity_changed": {
+    "default": {
+      "title": "告警分級調整",
+      "text": "{actor} 將「{alert_type}」的分級從{severity_before}調整為{severity_after}。"
+    }
+  },
   "notification_channel_changed": {
     "default": {
       "title": "通知通道已變更",
@@ -319,6 +325,12 @@
     "import": {
       "title": "API token 掛載既有憑證",
       "text": "{actor} 以 API token「{token_name}」匯入資產，其中 {asset_count} 台引用了 {credential_count} 筆系統已保存的憑證。"
+    }
+  },
+  "shared_drive_low_space": {
+    "default": {
+      "title": "Shared 磁碟空間不足",
+      "text": "Shared 所在磁碟剩餘 {free_bytes}，低於設定的 {min_free_bytes}。新的 RDP 連線沒有 Shared；已有 Shared 的連線暫停新的上傳，原本能下載的仍可下載。已有 Shared 的連線仍能從遠端複製檔案進去；資料庫也在這個磁碟時，寫滿可能使整個平台停止運作。請儘快清出空間。"
     }
   },
   "passkey_only_admin": {

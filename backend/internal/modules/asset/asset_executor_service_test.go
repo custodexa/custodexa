@@ -37,6 +37,8 @@ type executorFixture struct {
 
 func newExecutorFixture(t *testing.T, db *gorm.DB) *executorFixture {
 	t.Helper()
+	// 移除專用帳號掛載時會一併刪除它的佈署紀錄，測試庫要有這張表
+	require.NoError(t, db.AutoMigrate(&model.ExecutorHostProvision{}))
 	codec := aesColumnCodec(t, make([]byte, 32))
 	assets, err := NewAssetService(codec, "localhost", 4822, audit.NewTxSink())
 	require.NoError(t, err)

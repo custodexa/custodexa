@@ -34,7 +34,17 @@ type AssetExecutorHandler struct {
 	mgmt      middleware.AssetManagementVisibility
 	// accountRows 帳號列投影器（執行身分回應的 credential 欄）；未注入時範圍化主體不得取得該欄
 	accountRows *accountRowProjector
+	// hostState 主機佈署摘要與最近一次主機動作（讀取回應才有）；未注入時沒有這兩欄
+	hostState ExecutorHostStateReader
 }
+
+// ExecutorHostStateReader 一台資產的主機佈署摘要（消費者側窄介面）。
+type ExecutorHostStateReader interface {
+	AssetState(ctx context.Context, assetID uint) (*asset.ExecutorHostAssetState, error)
+}
+
+// SetHostStateReader 注入主機佈署摘要的讀取（組裝時）。
+func (h *AssetExecutorHandler) SetHostStateReader(r ExecutorHostStateReader) { h.hostState = r }
 
 // NewAssetExecutorHandler 建立 handler。
 func NewAssetExecutorHandler(svc AssetExecutorServiceInterface, scopeGate ...*middleware.ScopeGate) *AssetExecutorHandler {
@@ -100,7 +110,14 @@ func (h *AssetExecutorHandler) Get(c *gin.Context) {
 		respondExecutorError(c, apierror.CodeInternalAssetExecutorRead, err)
 		return
 	}
-	out, err := h.projectExecutor(c, dto)
+	var state *asset.ExecutorHostAssetState
+	if h.hostState != nil {
+		if state, err = h.hostState.AssetState(accountContext(c), assetID); err != nil {
+			respondExecutorError(c, apierror.CodeInternalAssetExecutorRead, err)
+			return
+		}
+	}
+	out, err := h.projectExecutor(c, dto, state)
 	if err != nil {
 		respondExecutorError(c, apierror.CodeInternalAssetExecutorRead, err)
 		return
@@ -124,7 +141,7 @@ func (h *AssetExecutorHandler) Set(c *gin.Context) {
 		respondExecutorError(c, apierror.CodeInternalAssetExecutorWrite, err)
 		return
 	}
-	out, err := h.projectExecutor(c, dto)
+	out, err := h.projectExecutor(c, dto, nil)
 	if err != nil {
 		respondExecutorError(c, apierror.CodeInternalAssetExecutorWrite, err)
 		return

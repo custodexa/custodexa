@@ -6,6 +6,9 @@
   載入完成後才判斷，權限變化時重判；openKey 變動（抽屜重新開啟）時重新讀取並清掉
   上一次的短標與提示。動作完成後焦點回到觸發的按鈕或區塊標題。
 
+  主機動作（由平台建立、重新部署、在主機上移除）是背景工作：進度與結果由 useAssetHostJob 跟著，
+  抽屜關閉（active 為假）即停止定時讀取，再打開時重新讀取。工作未結束時停用更換與清除。
+
   插槽契約：
   - login-status：已設定時渲染在資訊列之下、憑證庫一行之上。傳入值為唯讀的
     { assetId, executor, revision, protocol, windowsFamily, hostKeyRecorded, actions }。
@@ -54,7 +57,7 @@
         type="success"
         data-test="executor-just-tag"
       >
-        {{ justTag === 'convert' ? t('assetExecutor.justConverted') : t('assetExecutor.justSet') }}
+        {{ justTagText }}
       </el-tag>
       <span
         v-if="isConfigured"
@@ -77,6 +80,7 @@
         <el-button
           v-preview-write
           size="small"
+          :disabled="hostActive"
           data-test="executor-replace"
           @click="openReplace"
         >
@@ -88,6 +92,7 @@
           size="small"
           type="danger"
           plain
+          :disabled="hostActive"
           data-test="executor-clear"
           @click="openClear"
         >
@@ -95,6 +100,13 @@
         </el-button>
       </span>
     </div>
+    <p
+      v-if="isConfigured && hostActive"
+      class="muted locked"
+      data-test="executor-locked"
+    >
+      {{ t('executorHost.progress.locked') }}
+    </p>
 
     <template v-if="status === 'unsupported'">
       <p
@@ -147,13 +159,23 @@
       >
         {{ t('assetExecutor.unconfiguredHint') }}
       </p>
-      <div
-        class="row-actions"
+      <HostSingleStatus
+        v-if="!queuedInBatch"
+        v-bind="hostStatusProps"
+        v-on="hostStatusEvents"
+      />
+      <HostSingleEntry
+        v-if="!hostActive || queuedInBatch"
+        :asset-id="assetId"
+        :protocol="protocol"
+        :windows-family="windowsFamily"
+        :job="queuedInBatch ? hostItem : null"
+        :revision="revision"
         data-test="executor-row-actions"
+        @create="onCreateOnHost"
       >
         <el-button
           v-preview-write
-          type="primary"
           size="small"
           data-test="executor-set"
           @click="openSet"
@@ -170,7 +192,7 @@
         >
           {{ t('assetExecutor.howToPrepare') }}
         </el-button>
-      </div>
+      </HostSingleEntry>
     </template>
 
     <template v-else-if="isConfigured">
@@ -184,11 +206,47 @@
         {{ t('assetExecutor.outOfScopeNote') }}
       </p>
 
+      <!-- 接管後核對不符時主機沒有改動，部署狀態放在停下的框上面；其他情形放在下面 -->
+      <HostDeploymentRow
+        v-if="showsDeployment && adoptedMismatch"
+        :asset-id="assetId"
+        :executor="executor"
+        :revision="revision"
+        @redeploy="hostDialogsRef?.openRedeploy()"
+        @remove="hostDialogsRef?.openRemove()"
+      />
+      <HostSingleStatus
+        v-bind="hostStatusProps"
+        v-on="hostStatusEvents"
+      />
+      <HostDeploymentRow
+        v-if="showsDeployment && !adoptedMismatch"
+        :asset-id="assetId"
+        :executor="executor"
+        :revision="revision"
+        @redeploy="hostDialogsRef?.openRedeploy()"
+        @remove="hostDialogsRef?.openRemove()"
+      />
+
       <slot
-        v-if="status === 'ready'"
+        v-if="showLoginStatus"
         name="login-status"
         v-bind="slotProps"
       />
+
+      <p
+        v-if="inventoryStarted"
+        class="muted"
+        data-test="executor-inventory-started"
+      >
+        {{ t('executorHost.single.inventoryStarted') }}
+        <a
+          :href="`/assets?inventory=${assetId}`"
+          target="_blank"
+          rel="noopener"
+          class="inline-link"
+        >{{ t('executorHost.single.viewInventory') }}</a>
+      </p>
 
       <p
         v-if="credentialId"
@@ -338,6 +396,21 @@
       @cleared="onCleared"
       @rotation-blocked="onClearRotationBlocked"
       @state-changed="onStateChanged({ action: 'clear' })"
+      @use-remove="onUseRemove"
+    />
+
+    <!-- 重新讀取期間不卸載：對話框裡可能正寫著為什麼沒有送出 -->
+    <HostSingleDialogs
+      v-if="status !== 'unsupported'"
+      ref="hostDialogsRef"
+      :asset-id="assetId"
+      :host="hostLabel"
+      :executor="executor"
+      :active="active"
+      @submitted="onHostSubmitted"
+      @state-changed="onHostStateChanged"
+      @busy="(v) => hostBusy = v"
+      @action-error="(v) => hostError = v"
     />
 
     <ExecutorSetupDialog
@@ -385,16 +458,27 @@ import ExecutorPublicKeyPanel from '@/components/asset/ExecutorPublicKeyPanel.vu
 import ExecutorClearConfirm from '@/components/asset/ExecutorClearConfirm.vue'
 import ExecutorSetupDialog from '@/components/asset/ExecutorSetupDialog.vue'
 import ExecutorNoticeBox from '@/components/asset/ExecutorNoticeBox.vue'
+import HostDeploymentRow from '@/components/executor-host/HostDeploymentRow.vue'
+import HostSingleDialogs from '@/components/executor-host/HostSingleDialogs.vue'
+import HostSingleEntry from '@/components/executor-host/HostSingleEntry.vue'
+import HostSingleStatus from '@/components/executor-host/HostSingleStatus.vue'
+import { useAssetHostJob } from '@/composables/useAssetHostJob'
+import { hostJobError } from '@/utils/executorHostRequest'
+import { hidesLoginCheck, isAdoptedMismatch, resultView } from '@/utils/executorHostSingle'
 import { splitLead } from '@/utils/splitLead'
 
 const props = defineProps({
   assetId: { type: [Number, String], required: true },
   assetName: { type: String, default: '' },
+  // 主機位址，對話框用來指明是哪一台
+  host: { type: String, default: '' },
   protocol: { type: String, default: '' },
   windowsFamily: { type: Boolean, default: false },
   hostKeyRecorded: { type: Boolean, default: false },
   // 抽屜每次開啟遞增；同一資產關閉再開也會變，藉此重新讀取並清掉上一次的短標與提示
   openKey: { type: Number, default: 0 },
+  // 抽屜是否開著；關閉時停止定時讀取
+  active: { type: Boolean, default: true },
 })
 const emit = defineEmits(['changed'])
 
@@ -436,9 +520,13 @@ function clearNotices() {
   notices.value = []
   justTag.value = ''
   convertedHint.value = ''
+  hostError.value = ''
+  clearResult()
 }
 
+let loadToken = 0
 async function load() {
+  const token = ++loadToken
   if (!canManage.value) {
     status.value = 'hidden'
     return
@@ -450,9 +538,12 @@ async function load() {
   status.value = 'loading'
   try {
     const res = await getAssetExecutor(props.assetId)
+    if (token !== loadToken) return
     executor.value = res || { configured: false }
     status.value = 'ready'
+    if (props.active) accept(executor.value)
   } catch (err) {
+    if (token !== loadToken) return
     status.value = err?.response?.status === 404 ? 'hidden' : 'error'
   }
 }
@@ -463,9 +554,108 @@ async function reload() {
   revision.value += 1
 }
 
+// 主機動作：進度、結果與取消
+const hostDialogsRef = ref(null)
+const hostBusy = ref('')
+const hostError = ref('')
+const {
+  item: hostItem, result: hostResult, unread: hostUnread, unreadEnded: hostUnreadEnded, active: hostActive, isBatch, canCancel,
+  stale, loadedAt, loading: hostLoading, accept, submitted, clearResult, reset: resetHost, cancel: cancelHost, refresh: refreshHost,
+} = useAssetHostJob({
+  assetId: () => props.assetId,
+  onExecutor: (res) => {
+    executor.value = res || { configured: false }
+  },
+  onSettled: onHostSettled,
+  onGone: () => {
+    status.value = 'hidden'
+  },
+})
+const hostStatusProps = computed(() => ({
+  item: hostItem.value,
+  deployment: executor.value.deployment || null,
+  result: hostResult.value,
+  unread: hostUnread.value,
+  unreadEnded: hostUnreadEnded.value,
+  canCancel: canCancel.value,
+  isBatch: isBatch.value,
+  stale: stale.value,
+  loadedAt: loadedAt.value,
+  loading: hostLoading.value,
+  busy: hostBusy.value,
+  actionError: hostError.value,
+}))
+const hostStatusEvents = {
+  cancel: onCancelHost,
+  retry: () => hostDialogsRef.value?.retry(hostItem.value),
+  'take-over': () => hostDialogsRef.value?.takeOver(hostItem.value),
+  readopt: () => hostDialogsRef.value?.openRedeploy({ readopt: true }),
+  refresh: refreshHost,
+}
+// 在多台的工作裡排隊：這裡不能取消，保留入口並就地寫原因與工作連結
+const queuedInBatch = computed(() => !isConfigured.value && hostItem.value?.status === 'queued' && isBatch.value)
+// 位址是 IP 時連同資產名稱一起寫，免得只看到一串數字
+const hostLabel = computed(() => (/^[\d.]+$|:/.test(props.host) && props.assetName && props.assetName !== props.host
+  ? t('executorHost.provision.hostNamed', { name: props.assetName, host: props.host })
+  : props.host || props.assetName))
+const adoptedMismatch = computed(() => isAdoptedMismatch(hostItem.value))
+// 平台不能部署的主機（不是 SSH、或 Windows）又沒有部署紀錄：部署狀態與它無關，不顯示這一列
+const showsDeployment = computed(() =>
+  !hostActive.value &&
+  ((props.protocol === 'ssh' && !props.windowsFamily) || ['deployed', 'pending'].includes(executor.value?.deployment?.status)))
+const showLoginStatus = computed(() =>
+  status.value === 'ready' && !hostActive.value && !hidesLoginCheck(hostItem.value, executor.value.deployment))
+const hostOutcome = computed(() => (hostResult.value ? resultView(hostResult.value, hostResult.value.before) : null))
+const inventoryStarted = computed(() => hostOutcome.value?.inventory === true)
+const justTagText = computed(() => {
+  if (justTag.value === 'create') return t('executorHost.single.justCreated')
+  return t(justTag.value === 'convert' ? 'assetExecutor.justConverted' : 'assetExecutor.justSet')
+})
+
+// 登錄已經退回的那一次：帶入上次的設定，不必重填
+function onCreateOnHost() {
+  const last = hostItem.value
+  void hostDialogsRef.value?.openProvision(last?.reverted && last.action === 'provision' ? last : null)
+}
+function onUseRemove() {
+  clearVisible.value = false
+  hostDialogsRef.value?.openRemove()
+}
+async function onHostSubmitted(job, before) {
+  // 抽屜已關閉才回來：不在背景開始讀取，下次開啟會重新讀取
+  if (!props.active) return
+  clearNotices()
+  await submitted(job, before)
+  await nextTick()
+  if (focusLost()) await focusTitle()
+}
+async function onHostStateChanged() {
+  await reload()
+  emit('changed')
+}
+function onHostSettled(item) {
+  hostError.value = ''
+  if (item?.status === 'succeeded' && hostOutcome.value?.created) justTag.value = 'create'
+  revision.value += 1
+  emit('changed')
+}
+async function onCancelHost() {
+  if (hostBusy.value) return
+  hostBusy.value = 'cancel'
+  hostError.value = ''
+  try {
+    if (await cancelHost() === 'tooLate') hostError.value = t('executorHost.progress.cancelTooLate')
+  } catch (err) {
+    hostError.value = err?.response ? hostJobError(err).body : t('executorHost.job.cancelNoResponse')
+  } finally {
+    hostBusy.value = ''
+  }
+}
+
 // 換資產、換協定或抽屜重新開啟：關掉區塊內的彈出內容、清掉上一次的短標與提示，再重新讀取
 function resetForReopen() {
   clearNotices()
+  resetHost()
   helpOpen.value = false
   helpPopoverVisible.value = false
   pkVisible.value = false
@@ -478,6 +668,9 @@ watch(canManage, load)
 watch(() => [props.assetId, props.protocol, props.openKey], () => {
   resetForReopen()
   void reload()
+})
+watch(() => props.active, (open) => {
+  if (!open) resetHost()
 })
 
 const slotProps = computed(() => ({
@@ -691,14 +884,13 @@ defineExpose({ reload, status, executor, revision, notices, justTag, openPublicK
   margin-right: 4px;
 }
 
-.row-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--ot-space-sm);
+.locked {
+  text-align: right;
 }
 
-.row-actions .el-button + .el-button {
-  margin-left: 0;
+.inline-link {
+  color: var(--ot-primary);
+  text-decoration: none;
 }
 
 .info-box {

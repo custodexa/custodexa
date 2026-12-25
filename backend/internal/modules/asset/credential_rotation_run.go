@@ -482,6 +482,8 @@ type memberContext struct {
 	secretType    string
 	// deliveryGuard 下達握手的放行計數與停止審計用（只在下達路徑建立）
 	deliveryGuard *immediateVerifyGuard
+	// settledKeys 金鑰型別下達成功後公鑰檔的內容；nil＝這次沒有讀寫公鑰檔（例如只補驗證）
+	settledKeys *string
 }
 
 // prepareMember 組出目標描述並取回新舊兩組秘密。
@@ -871,6 +873,7 @@ func (s *CredentialRotationService) deliverKey(ctx context.Context,
 	// 順手清掉別人放的鑰會讓管理者失去自己的入口，而他的操作裡沒有一步表達過這個意思
 	guard := s.memberVerifyGuard(rot, member)
 	mc.target.verifyHostKeyCB = func() (ssh.HostKeyCallback, error) { return guard.prepare(mc.target.asset) }
+	mc.target.onKeysSettled = func(content string) { mc.settledKeys = &content }
 	// 首次寫入與刪舊鑰各是一次遠端寫入：寫入之前以同一道成員判定短交易重驗（與下達入口同一關卡，
 	// 通過即更新 dispatch claim），登入、讀檔與驗新期間的撤權或移出範圍在下一次寫入之前生效
 	recheck := func(string) string { return s.revalidateMember(ctx, rot, member) }
@@ -909,7 +912,26 @@ func (s *CredentialRotationService) deliverKey(ctx context.Context,
 	if err := s.markUnverified(member, ""); err != nil {
 		return
 	}
-	s.commitApplied(ctx, rot, member, mc, run)
+	if s.commitApplied(ctx, rot, member, mc, run) && mc.settledKeys != nil {
+		settleDeployedKey(s.db, member.AccountID, newLine, *mc.settledKeys)
+	}
+}
+
+// settleDeployedKey 輪替在這台提交之後，把佈署紀錄的公鑰改成新的那一把；沒有佈署紀錄時不做任何事。
+//
+// 只有確定紀錄裡的那一把已不在主機上才改：舊行還在時紀錄要留著它，之後才移除得掉。
+// 在提交之後另外更新，失敗只記 log，不影響輪替的結果；沒更新到的，下一次輪替或重新佈署會補上。
+// 呼叫端仍持有這個帳號的互斥，主機動作不會同時改這一列。
+func settleDeployedKey(db *gorm.DB, accountID uint, newLine, content string) {
+	prov, err := findHostProvision(db, accountID)
+	if err == nil && prov != nil && prov.DeployedPublicKey != "" && !containsKeyLine(content, prov.DeployedPublicKey) {
+		err = db.Model(&model.ExecutorHostProvision{}).
+			Where("asset_account_id = ? AND deployed_public_key = ?", accountID, prov.DeployedPublicKey).
+			Update("deployed_public_key", keyMaterial(newLine)).Error
+	}
+	if err != nil {
+		log.Printf("[CredentialRotation] 佈署紀錄的公鑰未更新 account=%d err=%v", accountID, err)
+	}
 }
 
 // stopKeyDelivery 金鑰下達途中重驗未通過（處置同單帳號路徑 rotateKey）：
@@ -1171,10 +1193,10 @@ func (s *CredentialRotationService) stayUnverified(rot *model.CredentialRotation
 
 // commitApplied 驗證通過：於**同一資料庫交易**內更新就位版本、成員狀態、審計與候選。
 //
-// 拆分模式另有改綁的步驟，故轉交拆分路徑處理。
+// 拆分模式另有改綁的步驟，故轉交拆分路徑處理。回傳是否已提交。
 func (s *CredentialRotationService) commitApplied(ctx context.Context,
 	rot *model.CredentialRotation, member *model.CredentialRotationMember,
-	mc *memberContext, run memberRun) {
+	mc *memberContext, run memberRun) bool {
 
 	var err error
 	if rot.Mode == model.CredentialRotationModeSplit {
@@ -1193,13 +1215,14 @@ func (s *CredentialRotationService) commitApplied(ctx context.Context,
 			_, _ = s.candidates.RecordFailure(cand, promoteFailureReason(err))
 		}
 		s.stayUnverified(rot, member, promoteFailureReason(err), run)
-		return
+		return false
 	}
 	successReason := ""
 	if run.recovery {
 		successReason = s.finishRecovery(rot, member)
 	}
 	s.recordMember(member, model.ChangeSecretSuccess, successReason, run)
+	return true
 }
 
 // finishRecovery 有限驗證成功並提交後：回成功記錄要帶的原因碼（SSH 舊鑰未清則標未完成並告警）。

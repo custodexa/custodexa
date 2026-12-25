@@ -30,20 +30,25 @@ type RoleDefinitionWriter interface {
 // decodeStrictBody 嚴格解碼請求本文：頂層出現表列以外的鍵、型別不符、
 // 本文尾端有多餘內容一律 400；失敗時已回應，回傳 false。
 func decodeStrictBody(c *gin.Context, dst any) bool {
+	return decodeStrictBodyAs(c, dst, apierror.CodeBadParams)
+}
+
+// decodeStrictBodyAs 同 decodeStrictBody，失敗時以 code 回應。
+func decodeStrictBodyAs(c *gin.Context, dst any, code apierror.ErrCode) bool {
 	raw, err := c.GetRawData()
 	if err != nil {
-		apierror.Respond(c, http.StatusBadRequest, apierror.CodeBadParams, nil)
+		apierror.Respond(c, http.StatusBadRequest, code, nil)
 		return false
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		apierror.Respond(c, http.StatusBadRequest, apierror.CodeBadParams, nil)
+		apierror.Respond(c, http.StatusBadRequest, code, nil)
 		return false
 	}
 	// 第二次解碼必須恰為 EOF：More() 遇到多餘的右括號會回 false，無法證明本文已結束
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		apierror.Respond(c, http.StatusBadRequest, apierror.CodeBadParams, nil)
+		apierror.Respond(c, http.StatusBadRequest, code, nil)
 		return false
 	}
 	return true

@@ -58,6 +58,8 @@ var originSites = []originSite{
 		"手動執行時以計劃保存者的授權脈絡判定上界（保存者不是點擊者）"},
 	{"backgroundInitiatorContext", "internal/modules/asset/change_secret_batch_service.go", "ChangeSecretBatchService.Create", 1,
 		"沒有請求脈絡的批次建立入口（請求路徑走 CreateFor 並保留請求主體）"},
+	{"backgroundInitiatorContext", "internal/modules/asset/executor_host_job_recovery.go", "ExecutorHostJobService.interruptItem", 1,
+		"重啟後收束中斷的主機動作，補記的結束稽核歸屬到送出工作的發起者；只寫稽核與項目狀態，不做授權判定"},
 	{"systemOperator", "internal/modules/identity/user_service.go", "UserService.UpdateStatus", 1,
 		"閒置自動停用的系統專用入口"},
 	{"systemOperator", "internal/modules/identity/user_service.go", "UserService.DeleteWithSummary", 1,
