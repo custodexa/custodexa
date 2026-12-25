@@ -8,18 +8,24 @@ echo "os=${ID} ${VERSION_ID:-}"
 install_packages() {
 	if command -v apt-get >/dev/null 2>&1; then
 		export DEBIAN_FRONTEND=noninteractive
+		if [ "${VERSION_CODENAME:-}" = bullseye ]; then
+			if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+				install -D -m 0644 /ehp-bin/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt || return 1
+			fi
+			sed -i 's|^deb http:|deb https:|' /etc/apt/sources.list || return 1
+		fi
 		apt-get update -qq
 		apt-get install -y -qq sudo && return 0
 		# 已結束支援的版本，套件庫移到封存站
 		[ "${VERSION_CODENAME:-}" = bullseye ] || return 1
-		echo 'deb http://archive.debian.org/debian bullseye main' >/etc/apt/sources.list
-		apt-get -o Acquire::Check-Valid-Until=false update -qq
+		echo 'deb https://archive.debian.org/debian bullseye main' >/etc/apt/sources.list
+		apt-get -o APT::Update::Error-Mode=any update -qq || return 1
 		apt-get install -y -qq sudo
 	elif command -v dnf >/dev/null 2>&1; then
 		dnf install -y -q sudo shadow-utils tar util-linux
 	elif command -v yum >/dev/null 2>&1; then
 		[ "${ID}" != centos ] || sed -i -e 's|^mirrorlist=|#mirrorlist=|' \
-			-e 's|^#baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|' /etc/yum.repos.d/CentOS-*.repo
+			-e 's|^#baseurl=https\?://mirror\.centos\.org/|baseurl=https://vault.centos.org/|' /etc/yum.repos.d/CentOS-*.repo || return 1
 		yum install -y -q sudo shadow-utils tar util-linux
 	elif command -v zypper >/dev/null 2>&1; then
 		zypper -q -n install sudo shadow tar util-linux gawk

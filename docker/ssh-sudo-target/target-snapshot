@@ -1,16 +1,18 @@
 #!/bin/sh
-# 建置映像的最後一步：保存初始狀態作為還原與比對的基準。
+# Publish the first baseline only after the complete snapshot is ready.
 set -eu
 PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
-B=/var/lib/target-baseline
-rm -rf "$B"
+baseline=/var/lib/target-baseline
+[ ! -e "$baseline" ] || exit 1
+B=$(mktemp -d /var/lib/target-baseline.XXXXXX)
+trap 'rm -rf "$B"' EXIT
 mkdir -p "$B/etc"
 for f in passwd group shadow gshadow sudoers; do
 	[ -e "/etc/$f" ] && cp -p "/etc/$f" "$B/etc/$f"
 done
 cp -a /etc/sudoers.d "$B/sudoers.d"
-ls -1dA /home/* 2>/dev/null | sort > "$B/homes.list" || true
+find /home -mindepth 1 -maxdepth 1 ! -name '.*' | sort > "$B/homes.list"
 set --
 [ -d /root/.ssh ] && set -- "$@" root/.ssh
 for d in /home/*/.ssh; do
@@ -23,3 +25,5 @@ else
 fi
 chmod 0700 "$B"
 target-state > "$B/state.txt"
+mv "$B" "$baseline"
+trap - EXIT

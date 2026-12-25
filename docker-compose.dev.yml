@@ -335,6 +335,11 @@ services:
       dockerfile: docker/ssh-sudo-target/Dockerfile.alpine
     container_name: custodexa-ssh-sudo-alpine-dev
     hostname: ssh-sudo-alpine
+    environment: &sudo-target-logins
+      TARGET_ROOT_PASSWORD: "rootpass123"
+      TARGET_PROV_NOPASS_PASSWORD: "nopass123"
+      TARGET_PROV_PASS_PASSWORD: "sudopass123"
+      TARGET_PROV_NOSUDO_PASSWORD: "nosudo123"
     ports:
       # 綁 localhost：root 可密碼登入的靶機不暴露到 LAN（backend 走 docker 網路不經此映射）
       - "127.0.0.1:2224:22"
@@ -353,6 +358,7 @@ services:
       dockerfile: docker/ssh-sudo-target/Dockerfile.debian
     container_name: custodexa-ssh-sudo-debian-dev
     hostname: ssh-sudo-debian
+    environment: *sudo-target-logins
     ports:
       - "127.0.0.1:2225:22"
     cap_add:

@@ -1,5 +1,5 @@
 #!/bin/sh
-# 把靶機還原到建置映像時的初始狀態，並與基準逐列比對；不一致時結束碼為 1。
+# 把靶機還原到首次啟動時的初始狀態，並與基準逐列比對；不一致時結束碼為 1。
 # 範圍：帳號資料庫、sudo 設定與規則目錄、/home 下的目錄、各帳號的 .ssh。
 # 平台側（資產上的專用帳號）不在範圍內，由測試的準備步驟另行清除。
 set -eu
@@ -8,10 +8,10 @@ export LC_ALL=C
 B=/var/lib/target-baseline
 
 # 基準以外的帳號：先結束其行程，避免家目錄刪除後仍有殘留的工作階段
-for uid in $(cut -d: -f3 /etc/passwd); do
+while IFS=: read -r _ _ uid _; do
 	grep -q "^[^:]*:[^:]*:${uid}:" "$B/etc/passwd" && continue
 	pkill -KILL -U "$uid" 2>/dev/null || true
-done
+done </etc/passwd
 
 for f in passwd group shadow gshadow sudoers; do
 	[ -e "$B/etc/$f" ] || continue

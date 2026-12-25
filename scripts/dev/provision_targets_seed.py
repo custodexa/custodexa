@@ -22,12 +22,11 @@
                                    clear 另需 asset:executor-manage，不在內建資產管理員範本內）
   CUSTODEXA_BASE                   預設 http://localhost:8080；只接受 localhost、127.0.0.1、::1，其他值直接中止
 
-靶機帳密只用於開發環境，取自靶機映像的設定（docker/ssh-sudo-target/），不寫在這支腳本裡。
+靶機帳密只用於開發環境，取自開發環境的 Compose 設定，不寫在這支腳本裡。
 """
 import json
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import urllib.error
@@ -50,17 +49,22 @@ BASE = local_base()
 
 TARGET_USERS = ("root", "prov-nopass", "prov-pass", "prov-nosudo")
 
-TARGET_DIR = pathlib.Path(__file__).resolve().parents[2] / "docker" / "ssh-sudo-target"
+DEV_COMPOSE = pathlib.Path(__file__).resolve().parents[2] / "docker-compose.dev.yml"
 
 
 def target_accounts(host):
-    """靶機四個登入帳號的帳密，讀自建置那台靶機的 Dockerfile。"""
-    text = (TARGET_DIR / ("Dockerfile." + host.rsplit("-", 1)[1])).read_text(encoding="utf-8")
-    found = dict(re.findall(r"echo '([a-z][a-z0-9-]*):([^']+)' \| chpasswd", text))
-    missing = [u for u in TARGET_USERS if u not in found]
-    if missing:
-        sys.exit(f"{host} 的映像設定裡找不到帳號：{', '.join(missing)}")
-    return {u: found[u] for u in TARGET_USERS}
+    """Read the same service environment Compose supplies at first startup."""
+    config = subprocess.check_output(
+        ["docker", "compose", "-f", str(DEV_COMPOSE), "config", "--format", "json", host]
+    )
+    env = json.loads(config)["services"][host]["environment"]
+    accounts = {}
+    for user in TARGET_USERS:
+        key = "TARGET_" + user.upper().replace("-", "_") + "_PASSWORD"
+        if not env.get(key):
+            sys.exit(f"{host}: missing {key}")
+        accounts[user] = env[key]
+    return accounts
 
 ASSETS = [
     ("dev-sudo-alpine-root", "ssh-sudo-alpine", "root"),

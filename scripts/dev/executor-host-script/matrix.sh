@@ -35,10 +35,19 @@ trap 'rm -rf "${bin}"' EXIT
 	'CGO_ENABLED=0 go test -c -o /tmp/executorhost.test ./internal/executorhost && cat /tmp/executorhost.test && rm /tmp/executorhost.test') >"${bin}/executorhost.test"
 chmod 755 "${bin}/executorhost.test"
 cp "${here}/run-in-container.sh" "${bin}/"
+# Minimal Debian images may lack a CA bundle. Supply public trust anchors only.
+for bundle in /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem /etc/pki/tls/certs/ca-bundle.crt; do
+	if [ -s "$bundle" ]; then
+		cp "$bundle" "$bin/ca-certificates.crt"
+		break
+	fi
+done
 binary=$(shasum -a 256 "${bin}/executorhost.test" | cut -d' ' -f1)
 
 run_one() {
 	local image=$1 name log had=0 rc=0
+	local -a test_args
+	read -r -a test_args <<<"${TEST_ARGS:-}"
 	name=$(echo "${image}" | tr '/:' '__')
 	log=${out}/${name}.log
 	{
@@ -57,7 +66,7 @@ run_one() {
 	# SYS_ADMIN：掛載點、唯讀與磁碟已滿等情境要在容器內掛暫存檔案系統；LINUX_IMMUTABLE：不可變更的檔案
 	# 行程數與記憶體設上限：測試失控時只影響自己的容器
 	docker run --rm --name "ehp-${name}" --pids-limit 512 --memory "${MATRIX_MEMORY:-512m}" --cap-add SYS_ADMIN --cap-add LINUX_IMMUTABLE -v "${bin}:/ehp-bin:ro" --entrypoint sh "${image}" \
-		/ehp-bin/run-in-container.sh ${TEST_ARGS:-} >>"${log}" 2>&1 || rc=$?
+		/ehp-bin/run-in-container.sh ${test_args[@]+"${test_args[@]}"} >>"${log}" 2>&1 || rc=$?
 	echo "matrix.exit=${rc}" >>"${log}"
 	[ "${had}" = 1 ] || docker rmi "${image}" >/dev/null 2>&1 || true
 }

@@ -1,7 +1,7 @@
 // 檔案面板：清單的各種狀態、傳輸列的文字與動作、焦點與讀屏。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElTooltip } from 'element-plus'
 
 vi.mock('@/api/sessionDownloads', () => ({ listSessionFiles: vi.fn() }))
 
@@ -332,19 +332,120 @@ describe('鍵盤與讀屏', () => {
     w.find('.fp-transfer .fp-action').element.focus()
     await w.setProps({ rows: [] })
     expect(document.activeElement).toBe(w.element)
-    document.dispatchEvent(new Event('pointerdown'))
     document.activeElement.blur()
     await w.setProps({ rows: [row()] })
     expect(document.activeElement).toBe(document.body)
   })
 
-  it('提示在滑鼠停留與鍵盤聚焦時出現，離開後消失', async () => {
-    const w = await open({ rows: [row({ folder: '甲地', path: '甲地/app-error.log' })] })
-    const name = w.find('.fp-transfer .fp-name')
-    const tips = () => [...document.querySelectorAll('.file-panel-tip')].filter((el) => el.style.display !== 'none').map((el) => el.textContent)
-    name.element.focus()
+  it('聚焦取消鍵時該列完成，焦點回到面板；先移到面板外的不搶回', async () => {
+    const outside = document.body.appendChild(document.createElement('button'))
+    const active = row({ status: 'sending', sent: 700 })
+    const w = await open({ rows: [active] })
+    w.find('.fp-transfer .fp-action').element.focus()
+    await w.setProps({ rows: [{ ...active, status: 'sent' }] })
+    expect(document.activeElement).toBe(w.element)
+    await w.setProps({ rows: [active] })
+    w.find('.fp-transfer .fp-action').element.focus()
+    outside.focus()
+    await w.setProps({ rows: [{ ...active, status: 'sent' }] })
+    expect(document.activeElement).toBe(outside)
+    outside.remove()
+  })
+
+  // Chromium 移除或搬動有焦點的元素時會同步送出 blur，jsdom 不會
+  function blurOnDetach() {
+    for (const method of ['insertBefore', 'removeChild']) {
+      const original = Node.prototype[method]
+      vi.spyOn(Node.prototype, method).mockImplementation(function (node, ...rest) {
+        if (node.isConnected && node.contains(document.activeElement)) document.activeElement.blur()
+        return original.call(this, node, ...rest)
+      })
+    }
+  }
+
+  it('有提示的名稱連同整列被移除時，焦點回到面板', async () => {
+    blurOnDetach()
+    const w = await open({ rows: [row({ status: 'sent' })] })
+    w.find('.fp-transfer .fp-name').element.focus()
     await flushPromises()
-    expect(tips().join()).toContain('Shared 磁碟 / 甲地 / app-error.log')
+    await w.setProps({ rows: [] })
+    await flushPromises()
+    expect(w.findComponent(ElTooltip).props('visible')).toBe(false)
+    expect(document.activeElement).toBe(w.element)
+  })
+
+  it('列重新排序時，焦點與提示留在原本的名稱上', async () => {
+    blurOnDetach()
+    const active = row({ status: 'sending', sent: 700 })
+    const waiting = row({ path: 'wait.log', name: 'wait.log' })
+    const w = await open({ rows: [active, waiting] })
+    const name = w.findAll('.fp-transfer .fp-name')[1].element
+    name.focus()
+    await flushPromises()
+    // 傳送中的完成後排到後面，等待中的被搬到最前面
+    await w.setProps({ rows: [{ ...active, status: 'sent' }, waiting] })
+    await flushPromises()
+    expect(w.find('.fp-transfer .fp-name').element).toBe(name)
+    expect(document.activeElement).toBe(name)
+    expect(w.findComponent(ElTooltip).props()).toMatchObject({ visible: true, content: 'Shared 磁碟 / wait.log' })
+  })
+
+  // 真實按 Tab 時，提示消失引發的更新發生在 blur 之後、focus 之前，當下 activeElement 是 body。
+  // 直接呼叫下一個元素的 focus() 不會經過這個狀態，所以這裡先 blur 並等更新完成。
+  it('按 Tab 離開有提示的名稱時，中途的更新不把焦點拉回面板', async () => {
+    const w = await open({ rows: [row()] })
+    w.find('.fp-transfer .fp-name').element.focus()
+    await flushPromises()
+    expect(w.findComponent(ElTooltip).props('visible')).toBe(true)
+    document.activeElement.blur()
+    await flushPromises()
+    expect(w.findComponent(ElTooltip).props('visible')).toBe(false)
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  describe('提示', () => {
+    const FULL = ['Shared 磁碟 / 甲地 / app-error.log', 'Shared 磁碟 / 乙地 / app-error.log']
+    async function openWithTips() {
+      const w = await open({ rows: ['乙地', '甲地'].map((folder) => row({ folder, path: `${folder}/app-error.log`, status: 'sent' })) })
+      const shown = async () => {
+        await flushPromises()
+        const tip = w.findComponent(ElTooltip)
+        return tip.props('visible') ? tip.props('content') : null
+      }
+      return { w, names: w.findAll('.fp-transfer .fp-name'), shown }
+    }
+
+    it('滑鼠移入時出現，在同一個名稱內移動時保留，移出後消失', async () => {
+      const { w, names: [name], shown } = await openWithTips()
+      expect(await shown()).toBeNull()
+      await name.trigger('mouseover')
+      expect(await shown()).toBe(FULL[0])
+      expect([...document.querySelectorAll('.file-panel-tip')].map((el) => el.textContent).join()).toContain(FULL[0])
+      await name.trigger('mouseout', { relatedTarget: name.element.firstElementChild })
+      expect(await shown()).toBe(FULL[0])
+      await name.trigger('mouseout', { relatedTarget: w.element })
+      expect(await shown()).toBeNull()
+    })
+
+    it('Tab 移入時出現，移到另一個名稱時換成它的全名，移到沒有提示的按鈕時消失', async () => {
+      const { w, names, shown } = await openWithTips()
+      names[0].element.focus()
+      expect(await shown()).toBe(FULL[0])
+      names[1].element.focus()
+      expect(await shown()).toBe(FULL[1])
+      w.find('.fp-close').element.focus()
+      expect(await shown()).toBeNull()
+    })
+
+    it('Tab 移出面板後消失', async () => {
+      const outside = document.body.appendChild(document.createElement('button'))
+      const { names, shown } = await openWithTips()
+      names[0].element.focus()
+      expect(await shown()).toBe(FULL[0])
+      outside.focus()
+      expect(await shown()).toBeNull()
+      outside.remove()
+    })
   })
 
   it('按 Esc 關閉', async () => {

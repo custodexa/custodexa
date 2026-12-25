@@ -8,8 +8,8 @@
     data-local-keys
     @mouseover="showTip"
     @mouseout="hideTip"
-    @focusin="showTip"
-    @focusout="hideTip"
+    @focus.capture="showTip"
+    @blur.capture="hideTip"
     @keydown.esc="closeByKey"
   >
     <header class="fp-head">
@@ -290,7 +290,7 @@
 <script setup>
 // 圖形連線的檔案面板：瀏覽遠端的檔案、要求下載、看每一個下載的結果。
 // 下載的佇列與進度不在這裡，面板關閉後仍要繼續；這裡只有清單是自己的狀態。
-import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch, useId } from 'vue'
 import { ChevronDown, ChevronRight, File, Folder, TriangleAlert, X } from 'lucide-vue-next'
 import { listSessionFiles } from '@/api/sessionDownloads'
 import { t } from '@/i18n'
@@ -545,13 +545,13 @@ function act(row) {
 }
 
 // ---- 提示與焦點 ----
+// focus 與 blur 不冒泡，面板用 capture 接收裡面各元素的焦點變化。
 
 const tip = shallowRef({ el: null, text: '' })
 
 function showTip(event) {
   const el = event.target.closest?.('[data-tip]')
   if (el && el !== tip.value.el) tip.value = { el, text: el.dataset.tip }
-  if (event.type === 'focusin') focusInside = true
 }
 
 function hideTip(event) {
@@ -564,32 +564,35 @@ function closeByKey(event) {
   emit('close')
 }
 
-let focusInside = false
-function trackFocus(event) {
-  if (!panelRef.value?.contains(event.target)) focusInside = false
-}
-
 let resizeObserver = null
 
 onMounted(() => {
-  document.addEventListener('focusin', trackFocus)
-  document.addEventListener('pointerdown', trackFocus)
   resizeObserver = new ResizeObserver(measureWidths)
   resizeObserver.observe(panelRef.value)
   measureWidths()
   panelRef.value.focus({ preventScroll: true })
 })
 
+// 更新前焦點在面板內、更新後落到 body，才是這次更新弄丟的。按 Tab 時提示消失引發的更新
+// 會插在 blur 與 focus 之間，那時焦點本來就暫時在 body，不能拉回。
+let focusedBefore = null
+onBeforeUpdate(() => {
+  // 元素被移除時瀏覽器會送出 blur，提示跟著收起，同一輪會再更新一次；已記下的不能被蓋掉
+  if (panelRef.value?.contains(document.activeElement)) focusedBefore = document.activeElement
+})
+
 onUpdated(() => {
   measureWidths()
   if (tip.value.el && !tip.value.el.isConnected) tip.value = { el: null, text: '' }
-  // 有焦點的按鈕被移除（例如取消後整列消失）時，焦點留在面板
-  if (focusInside && document.activeElement === document.body) panelRef.value?.focus({ preventScroll: true })
+  if (focusedBefore && document.activeElement === document.body) {
+    // 只是跟著列重新排序的還給它；已移除的（例如取消後按鈕消失）留在面板
+    const target = focusedBefore.isConnected ? focusedBefore : panelRef.value
+    target?.focus({ preventScroll: true })
+  }
+  focusedBefore = null
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('focusin', trackFocus)
-  document.removeEventListener('pointerdown', trackFocus)
   resizeObserver?.disconnect()
 })
 </script>

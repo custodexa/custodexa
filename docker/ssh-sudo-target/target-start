@@ -1,0 +1,17 @@
+#!/bin/sh
+# Initialize only a fresh container. Restarts preserve changes for restore tests.
+set -eu
+: "${TARGET_ROOT_PASSWORD:?missing TARGET_ROOT_PASSWORD}"
+: "${TARGET_PROV_NOPASS_PASSWORD:?missing TARGET_PROV_NOPASS_PASSWORD}"
+: "${TARGET_PROV_PASS_PASSWORD:?missing TARGET_PROV_PASS_PASSWORD}"
+: "${TARGET_PROV_NOSUDO_PASSWORD:?missing TARGET_PROV_NOSUDO_PASSWORD}"
+
+if [ ! -d /var/lib/target-baseline ]; then
+	printf '%s:%s\n' root "$TARGET_ROOT_PASSWORD" \
+		prov-nopass "$TARGET_PROV_NOPASS_PASSWORD" \
+		prov-pass "$TARGET_PROV_PASS_PASSWORD" \
+		prov-nosudo "$TARGET_PROV_NOSUDO_PASSWORD" | chpasswd
+	unset TARGET_ROOT_PASSWORD TARGET_PROV_NOPASS_PASSWORD TARGET_PROV_PASS_PASSWORD TARGET_PROV_NOSUDO_PASSWORD
+	target-snapshot
+fi
+exec env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /usr/sbin/sshd -D -e

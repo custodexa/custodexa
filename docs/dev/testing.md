@@ -496,7 +496,7 @@ ADMIN_PASS='<現行 admin 密碼>' bash scripts/e2e_smoke.sh
 | ssh-sudo-alpine | 2224 | BusyBox ash | BusyBox `adduser` |
 | ssh-sudo-debian | 2225 | dash | `useradd` |
 
-兩台都有下列四種登入帳號，sudo 規則在 `/etc/sudoers.d/50-provision-logins`：
+兩台首次啟動時從 `docker-compose.dev.yml` 的 `TARGET_*_PASSWORD` 設定下列四種登入帳號密碼，缺值不啟動 sshd。重啟保留原基準，變更初始密碼須重建容器。sudo 規則在 `/etc/sudoers.d/50-provision-logins`：
 
 | 帳號 | 開發密碼 | sudo | `sudo -n true` |
 | --- | --- | --- | --- |
@@ -513,7 +513,7 @@ ssh-sudo-debian 另預放一個與專用帳號預設名稱相同的帳號 `custo
 公鑰（私鑰在建置時即丟棄），供「帳號已存在」與接管的情境。
 
 **還原**：`docker compose exec -T <服務名> target-restore` 把帳號資料庫（passwd、group、shadow、
-gshadow）、`/etc/sudoers` 與規則目錄、`/home` 下的目錄、各帳號的 `.ssh` 回復到建置映像時保存的
+gshadow）、`/etc/sudoers` 與規則目錄、`/home` 下的目錄、各帳號的 `.ssh` 回復到首次啟動設定密碼後保存的
 基準，並以 `target-state` 與基準逐列比對（權限、擁有者、型別、內容雜湊、帳號清單），不一致時
 結束碼為 1。基準以外的帳號先結束其行程再移除家目錄。還原只處理主機；平台上對應資產的
 專用帳號由測試的準備步驟另行清除（見 `scripts/dev/provision_targets_seed.py`）。

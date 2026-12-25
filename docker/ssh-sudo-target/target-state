@@ -1,7 +1,7 @@
 #!/bin/sh
 # 印出靶機可被專用帳號佈署改動的狀態：帳號資料庫、sudo 設定與規則目錄、/home 下的目錄、
 # 各帳號的 .ssh。每列為「路徑 權限 uid gid 型別 雜湊」，目錄的雜湊欄為 -。
-# 基準在建置映像時以同一支產生，還原後與基準逐列比對。
+# 基準在首次啟動時以同一支產生，還原後與基準逐列比對。
 set -eu
 PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
@@ -22,7 +22,7 @@ for f in /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers; do
 done
 find /etc/sudoers.d | sort | while read -r p; do entry "$p"; done
 echo "# home"
-ls -1A /home | sort | while read -r d; do entry "/home/$d"; done
+find /home -mindepth 1 -maxdepth 1 | sort | while IFS= read -r d; do entry "$d"; done
 echo "# ssh"
 for d in /root/.ssh /home/*/.ssh; do
 	[ -e "$d" ] || [ -L "$d" ] || continue
