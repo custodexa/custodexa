@@ -508,12 +508,14 @@ ADMIN_PASS='<現行 admin 密碼>' bash scripts/e2e_smoke.sh
 `sudo -n` 分不出「需要密碼」與「沒有規則」：兩者都回 1 與同一句訊息。要以密碼經標準輸入
 執行一次（`sudo -S`）才會分開：prov-pass 回 0，prov-nosudo 回 1 並訊息 `is not in the sudoers file`。
 
+兩台的 SSH 主機金鑰在容器首次啟動時產生，重啟保留原指紋，重建容器則產生新指紋。
+
 ssh-sudo-debian 另預放一個與專用帳號預設名稱相同的帳號 `custodexa-exec`：註解欄為
 `preexisting test account`（不是平台寫入的標記）、密碼欄不可用、`authorized_keys` 已有一把
-公鑰（私鑰在建置時即丟棄），供「帳號已存在」與接管的情境。
+公鑰（首次啟動時在記憶體檔案系統產生金鑰，立即刪除私鑰，只把公鑰放進基準），供「帳號已存在」與接管的情境。
 
 **還原**：`docker compose exec -T <服務名> target-restore` 把帳號資料庫（passwd、group、shadow、
-gshadow）、`/etc/sudoers` 與規則目錄、`/home` 下的目錄、各帳號的 `.ssh` 回復到首次啟動設定密碼後保存的
+gshadow）、`/etc/sudoers` 與規則目錄、`/home` 下的目錄、各帳號的 `.ssh` 回復到首次啟動設定密碼與金鑰後保存的
 基準，並以 `target-state` 與基準逐列比對（權限、擁有者、型別、內容雜湊、帳號清單），不一致時
 結束碼為 1。基準以外的帳號先結束其行程再移除家目錄。還原只處理主機；平台上對應資產的
 專用帳號由測試的準備步驟另行清除（見 `scripts/dev/provision_targets_seed.py`）。

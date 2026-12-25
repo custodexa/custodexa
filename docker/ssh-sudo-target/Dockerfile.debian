@@ -8,6 +8,7 @@ FROM debian:12-slim
 
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server sudo procps && \
+    rm -f /etc/ssh/ssh_host_* && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /run/sshd && \
     sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
@@ -23,12 +24,9 @@ RUN apt-get update && \
     chmod 0440 /etc/sudoers.d/50-provision-logins && \
     visudo -c
 
-# 預放的同名帳號：公鑰取自建置時產生的一把金鑰，私鑰即刻丟棄（只需要一行合法的公鑰）
+# The public key is installed on first start.
 RUN useradd -m -s /bin/sh -c 'preexisting test account' custodexa-exec && \
-    install -d -m 0700 -o custodexa-exec -g custodexa-exec /home/custodexa-exec/.ssh && \
-    ssh-keygen -q -t ed25519 -N '' -C 'preexisting-key' -f /tmp/preexisting && \
-    install -m 0600 -o custodexa-exec -g custodexa-exec /tmp/preexisting.pub /home/custodexa-exec/.ssh/authorized_keys && \
-    rm -f /tmp/preexisting /tmp/preexisting.pub
+    install -d -m 0700 -o custodexa-exec -g custodexa-exec /home/custodexa-exec/.ssh
 
 COPY docker/ssh-sudo-target/target-state docker/ssh-sudo-target/target-restore docker/ssh-sudo-target/target-snapshot docker/ssh-sudo-target/target-start /usr/local/sbin/
 

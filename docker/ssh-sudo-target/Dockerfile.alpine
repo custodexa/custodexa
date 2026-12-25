@@ -5,7 +5,7 @@
 FROM alpine:3.20
 
 RUN apk add --no-cache openssh sudo && \
-    ssh-keygen -A && \
+    rm -f /etc/ssh/ssh_host_* && \
     sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
     sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
     (grep -Eq '^[@#]includedir /etc/sudoers\.d' /etc/sudoers || echo '@includedir /etc/sudoers.d' >> /etc/sudoers) && \
