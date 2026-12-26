@@ -38,6 +38,8 @@ const (
 	EventSystemAlertPrivilegedAPITokenCreated    Event = "privileged_api_token_created"
 	EventSystemAlertAPITokenCredentialAttached   Event = "api_token_credential_attached"
 	EventSystemAlertPasskeyOnlyAdmin             Event = "passkey_only_admin"
+	EventSystemAlertAPITokenHostKeyFirstTrust    Event = "api_token_host_key_first_trust"
+	EventSystemAlertAPITokenExecutorOwnSecret    Event = "api_token_executor_own_secret"
 )
 
 func systemAlertEventSpecs() map[Event]EventSpec {
@@ -239,17 +241,57 @@ func systemAlertEventSpecs() map[Event]EventSpec {
 			{Name: "expiry", Kind: KindEnum, Required: true, Enum: []string{"at", "never"}},
 			{Name: "expires_at", Kind: KindOpaque},
 		}, VariantParam: "expiry"},
-		// entry 同時決定模板（單筆四種入口共用同一句、匯入另一句）與括號內的掛載方式短語
+		// entry 同時決定模板（單筆六種入口共用同一句，匯入與主機動作工作各一句）與括號內的掛載方式短語
 		EventSystemAlertAPITokenCredentialAttached: {Params: []ParamSpec{
 			{Name: "actor", Kind: KindOpaque, Required: true},
 			{Name: "severity", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeverity, WireOnly: true},
 			{Name: "token_name", Kind: KindOpaque, Required: true, NameOf: IDKindAPIToken},
-			{Name: "entry", Kind: KindEnum, Required: true, Enum: []string{"asset_create", "account_create", "bind", "rebind", "import"}, Lexicon: LexiconCredentialAttachEntry},
+			{Name: "entry", Kind: KindEnum, Required: true, Enum: []string{"asset_create", "account_create", "bind", "rebind", "import", "executor_set", "executor_rebind", "host_job"}, Lexicon: LexiconCredentialAttachEntry},
 			{Name: "credential_name", Kind: KindOpaque, NameOf: IDKindProducerOnly},
 			{Name: "asset_name", Kind: KindOpaque, NameOf: IDKindAsset},
 			{Name: "asset_count", Kind: KindInt},
 			{Name: "credential_count", Kind: KindInt},
+			{Name: "job_id", Kind: KindInt},
+			{Name: "action", Kind: KindOpaque, WireOnly: true},
 		}, VariantParam: "entry"},
+		EventSystemAlertAPITokenExecutorOwnSecret: {Params: []ParamSpec{
+			{Name: "actor", Kind: KindOpaque, Required: true},
+			{Name: "severity", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeverity, WireOnly: true},
+			{Name: "scenario", Kind: KindEnum, Required: true, Enum: []string{"inline", "convert", "shared_credential", "host_job", "import"}},
+			{Name: "source", Kind: KindEnum, Required: true, Enum: []string{"inline", "convert", "shared_credential"}, WireOnly: true},
+			{Name: "token_name", Kind: KindOpaque, Required: true, NameOf: IDKindAPIToken},
+			{Name: "secret_type", Kind: KindEnum, Enum: []string{"private_key", "password"}, Lexicon: LexiconExecutorSecretType},
+			{Name: "change", Kind: KindEnum, Enum: []string{"set", "replace", "import"}, WireOnly: true},
+			{Name: "asset_name", Kind: KindOpaque, NameOf: IDKindAsset},
+			{Name: "account_name", Kind: KindOpaque, NameOf: IDKindProducerOnly},
+			{Name: "credential_name", Kind: KindOpaque, NameOf: IDKindProducerOnly},
+			{Name: "job_id", Kind: KindInt},
+			{Name: "action", Kind: KindOpaque, WireOnly: true},
+			{Name: "asset_count", Kind: KindInt},
+			{Name: "credential_count", Kind: KindInt},
+		}, VariantParam: "scenario"},
+		// 位址由 token 設定而連線不是由它觸發時，句子不帶操作者，所以 actor 不是每個句型都用
+		EventSystemAlertAPITokenHostKeyFirstTrust: {Params: []ParamSpec{
+			{Name: "actor", Kind: KindOpaque},
+			{Name: "severity", Kind: KindEnum, Required: true, Enum: systemAlertSeverityEnum(), Lexicon: LexiconSeverity, WireOnly: true},
+			{Name: "scenario", Kind: KindEnum, Required: true, Enum: []string{"token_call", "address_setter", "token_job", "token_job_late", "user_job", "user_job_many", "user_job_late"}},
+			{Name: "after_submit", Kind: KindEnum, Enum: []string{"true", "false"}, WireOnly: true},
+			{Name: "token_id", Kind: KindInt, WireOnly: true},
+			{Name: "token_name", Kind: KindOpaque, NameOf: IDKindAPIToken},
+			{Name: "path", Kind: KindEnum, Enum: []string{"terminal", "agent_terminal", "file_transfer", "connection_test", "credential_change", "credential_rotation", "account_inventory", "executor_login_check", "executor_host_provision", "graphics_file_download"}, Lexicon: LexiconHostKeyPath},
+			{Name: "asset_name", Kind: KindOpaque, NameOf: IDKindAsset},
+			{Name: "job_id", Kind: KindInt},
+			{Name: "action", Kind: KindOpaque, WireOnly: true},
+			{Name: "item_count", Kind: KindInt, WireOnly: true},
+			{Name: "job_submitted_at", Kind: KindOpaque, WireOnly: true},
+			{Name: "asset_count", Kind: KindInt},
+			{Name: "address_asset_count", Kind: KindInt},
+			{Name: "address_token_count", Kind: KindInt},
+			{Name: "address_token_id", Kind: KindInt, WireOnly: true},
+			{Name: "address_token_name", Kind: KindOpaque, NameOf: IDKindAPIToken},
+			{Name: "address_token_owner", Kind: KindOpaque},
+			{Name: "address_set_at", Kind: KindOpaque, WireOnly: true},
+		}, VariantParam: "scenario"},
 		// 由週期性檢查以系統主體產生：句子不帶操作者，actor 只給 webhook
 		EventSystemAlertPasskeyOnlyAdmin: {Params: []ParamSpec{
 			{Name: "actor", Kind: KindOpaque, Required: true, WireOnly: true},

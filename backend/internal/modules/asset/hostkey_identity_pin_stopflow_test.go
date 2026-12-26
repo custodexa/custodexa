@@ -292,7 +292,7 @@ func runMemberStopTokens(t *testing.T) {
 		run(t, f, rot.ID, m.ID)
 		requireStopSeq(t, memberStops(t, f.db), prec(hostIdentityRecordMissing))
 		host, port := serverAddr2(t, f.server)
-		_, err := f.rotations.hostKeys.Evaluate(f.assetID, host, port, f.server.currentHostKey().PublicKey())
+		_, err := f.rotations.hostKeys.Evaluate(HostKeyDialContext{AssetID: f.assetID}, host, port, f.server.currentHostKey().PublicKey())
 		require.NoError(t, err)
 		run(t, f, rot.ID, m.ID)
 		run(t, f, rot.ID, m.ID)

@@ -352,7 +352,9 @@
       "role_definition_copy": "角色定義複製",
       "role_definition_update": "角色定義修改",
       "role_definition_delete": "角色定義刪除",
-      "api_token_revoked": "API token 已撤銷"
+      "api_token_revoked": "API token 已撤銷",
+      "host_key_first_trust": "首次記錄主機金鑰",
+      "host_key_reused": "沿用主機金鑰紀錄"
     },
     "auditResource": {
       "agent_token": "自動化權杖",
@@ -475,7 +477,8 @@
       "KEYSTROKE_WRITE_FAILED": "鍵盤紀錄寫入失敗",
       "KEYSTROKE_WRITER_STALLED": "鍵盤紀錄寫入端停擺（長時間沒有進展）",
       "notification_enqueue_failed": "通知內容寫不進去（業務操作已照常完成，這則通知遺失）",
-      "notification_dispatch_failed": "通知內容分派失敗達上限而終止"
+      "notification_dispatch_failed": "通知內容分派失敗達上限而終止",
+      "host_key_first_trust_record_failed": "首次記下主機金鑰的留痕寫入失敗，連線已在送出憑證前中止"
     },
     "keystrokeCoverageReason": {
       "k8s_logs_readonly": "K8s 日誌唯讀，沒有輸入通道",
@@ -1773,9 +1776,101 @@
         "db_tls_mode": {
           "desc": "適用 mysql、postgres、redis、mssql。disable require verify-ca verify-full；留空＝沿用用戶端預設。選 verify-ca 或 verify-full 時，伺服器若使用自簽或私有 CA，請於匯入後在編輯中貼上 CA 憑證",
           "example": "require"
+        },
+        "executor_credential_id": {
+          "desc": "堡壘機專用帳號要用的共用憑證編號，可帶一個前置 #；留空＝不設定。只適用 ssh。帳號名稱取自該憑證，不另外填。匯入只在平台上掛好，不會連到主機：主機上的帳號要由你們準備好，或匯入後讓平台到主機上部署。",
+          "example": "41"
         }
       },
-      "accessPolicyReadonly": "填寫連線政策需要存取政策管理權限，這裡不能填寫"
+      "accessPolicyReadonly": "填寫連線政策需要存取政策管理權限，這裡不能填寫",
+      "executor": {
+        "label": "堡壘機專用帳號",
+        "none": "不設定",
+        "noneHelp": "這台先不設定堡壘機專用帳號，之後在資產的專用帳號區塊設定",
+        "used": "帳號 {account} · 目前用在 {n} 台",
+        "unused": "帳號 {account} · 還沒有用在任何主機",
+        "deploy": "可由平台部署",
+        "attach": "只能掛載",
+        "only": "只列出可以當堡壘機專用帳號的共用憑證。",
+        "deployHelp": "平台可以拿它到主機上建立帳號並放上公鑰（「重新部署」），也可以只掛上。",
+        "attachHelp": "平台只拿它登入，沒辦法替它到主機上建立帳號：它是密碼、沒有保存公鑰的金鑰，或帳號名稱不符合平台建立帳號的規則。主機上的帳號要由你們準備好。",
+        "empty": "憑證庫裡還沒有可以當堡壘機專用帳號的共用憑證。在新分頁開啟憑證庫",
+        "readonly": "需要堡壘機專用帳號的管理權限，這裡不能填寫",
+        "csv": "堡壘機專用帳號也填共用憑證的「編號」，帳號名稱取自該憑證；匯入不會連到主機。",
+        "scroll": "表格可以左右捲動，右邊還有標籤、描述、連線政策等欄位。",
+        "jump": "表格可以左右捲動。點錯誤清單的列號，會捲到那一格，並把游標放進去。",
+        "purpose": "這筆憑證是人員連線用的帳號，不能當堡壘機專用帳號。請改填用途為堡壘機專用帳號的共用憑證。",
+        "collision": "這一列的登入憑證也是帳號 {account}。同一台主機上的帳號名稱不能重複，請改填其他憑證，或換一個登入憑證。",
+        "denied": "這份檔案的「executor_credential_id」欄有填值。填這一欄需要堡壘機專用帳號的管理權限：請把這一欄留空後重新上傳，或請有這個權限的管理員匯入。",
+        "formDenied": "有填堡壘機專用帳號的列，需要你對該列節點有專用帳號的管理權限。請清除這一欄、改填你管理範圍內的節點，或請有這個權限的管理員匯入。",
+        "loadFailed": "沒有載到共用憑證清單，請重試。",
+        "quantity": "{n} 台",
+        "rowDeploy": "專用帳號 {account} · 可由平台部署",
+        "rowAttach": "專用帳號 {account} · 只能掛載",
+        "all": "這 {n} 台會同時設定堡壘機專用帳號",
+        "partial": "其中 {n} 台會同時設定堡壘機專用帳號",
+        "summary": "匯入只在平台上掛好，不會連到這些主機。匯入完成後，可以接著「重新部署」（讓平台到主機上建立帳號）或「只做測試登入與盤點」。",
+        "credential": "共用憑證",
+        "account": "帳號名稱",
+        "platform": "能否由平台部署",
+        "adding": "這次加",
+        "total": "完成後共",
+        "allNote": "按「匯入」時會請你確認共用憑證完成後的總台數。",
+        "partialNote": "其餘 {n} 台沒有填這一欄，不設定專用帳號（其中 {m} 台協定不是 ssh，這一欄不適用）。按「匯入」時會請你確認每一筆共用憑證完成後的總台數。",
+        "password": "這組密碼完成後將在 {count} 台主機上作為堡壘機專用帳號（含這批 {add} 台）。",
+        "changedKey": "尚未匯入：{id} 這把金鑰的台數要重新確認",
+        "changedBody": "剛才確認的是 {from} 台，目前預計共 {to} 台。沒有建立任何資產；請重新確認。",
+        "next": "接下來（可選）",
+        "restricted": "接下來",
+        "intro": "匯入沒有連到任何主機。要繼續處理專用帳號，從下面選：按鈕會以勾選的資產開啟「堡壘機專用帳號」精靈，動作已選好，檢查並確認後才送出。不做也可以，之後從資產列表勾選處理。",
+        "attached": "{n} 台已掛上專用帳號 {account}",
+        "source": "共用憑證 {id} {name}",
+        "missing": "{n} 台沒有填專用帳號",
+        "missingNote": "協定為 ssh；這次匯入沒有設定專用帳號。",
+        "nonSSH": "另有 {n} 台協定不是 ssh，不適用。",
+        "selected": "已勾選 {n} 台",
+        "whole": "已勾選 {n} 台（這一組全部）",
+        "choose": "挑選資產",
+        "name": "名稱",
+        "host": "主機",
+        "job": "從這裡送出的工作",
+        "sent": "已送出 #{id} {action}",
+        "ready": "主機上已經準備好 {account}",
+        "readyKey": "帳號與平台用的公鑰都已放在主機上：只確認登得進去，接著盤點。會連到主機，不寫入。",
+        "readyPassword": "帳號與密碼都已在主機上設定好：只確認登得進去，接著盤點。會連到主機，不寫入。",
+        "readyMissing": "帳號與對應的公鑰都已放在主機上：只確認登得進去，接著盤點。會連到主機，不寫入。",
+        "readyInvalid": "帳號與這把金鑰的公鑰都已放在主機上：只確認登得進去，接著盤點。會連到主機，不寫入。",
+        "verify": "只做測試登入與盤點（{n} 台）",
+        "notReady": "主機上還沒有，或要平台重寫規則與公鑰",
+        "redeployNote": "讓平台到主機上部署：用各台的登入帳號連上主機，建立 {account} 與 sudo 規則、放上這把金鑰的公鑰，再測試登入。",
+        "redeploy": "重新部署（{n} 台）",
+        "absent": "主機上還沒有 {account}",
+        "create": "要平台在主機上建立專用帳號",
+        "createNote": "平台為每台產生一把金鑰（可在精靈裡改），用各台的登入帳號連上主機建立 custodexa-exec，再測試登入、盤點。也可以之後在資產的專用帳號區塊逐台設定。",
+        "provision": "在主機上建立（{n} 台）",
+        "noPermission": "要處理主機上的專用帳號，需要堡壘機專用帳號的管理權限。請有這個權限的管理員從資產列表勾選這些資產操作。",
+        "close": "關閉後這份清單不會保留，之後請從資產列表勾選這些資產。",
+        "progress": "已送出工作 #{id}：{action} {n} 台。查看進度",
+        "wizard": "堡壘機專用帳號：{n} 台（這次匯入的資產）",
+        "return": "從匯入結果開啟：資產與動作已帶入。按「取消」回到匯入結果。",
+        "existing": "沿用已掛上的共用憑證 {id} 的公鑰，不更換",
+        "noRecord": "這 {n} 台沒有平台部署紀錄，平台不知道主機上現在有沒有限定，所以要選一種。主機上沒有 {account} 就由平台建立；已有同名帳號而且不是平台建立的，那台會停下、不動那個帳號，要接管請到該台資產單獨操作。",
+        "unknown": "結果要連上主機才知道",
+        "unknownNote": "這 {n} 台沒有平台部署紀錄，主機上有沒有 {account}、是不是平台建立的，執行時逐台判定。",
+        "write": "重新部署（會寫入主機）",
+        "test": "測試登入",
+        "submitNote": "送出後回到匯入結果，可以接著處理其他台；進度在「專用帳號部署」的工作頁查看，離開這個視窗工作也會在背景繼續。",
+        "key": "預計有 {count} 台主機的堡壘機專用帳號使用這把金鑰（含這批 {add} 台）。",
+        "changedPassword": "尚未匯入：{id} 這組密碼的台數要重新確認",
+        "partialNoRdp": "其餘 {n} 台沒有填這一欄，不設定專用帳號。按「匯入」時會請你確認每一筆共用憑證完成後的總台數。",
+        "passwordReason": "這筆憑證是密碼，平台沒有公鑰可以放到主機上，所以不能由平台部署。",
+        "passwordPrepare": "請自行在主機上準備好帳號 {account} 與這組密碼，再做測試登入與盤點。",
+        "missing_public_keyReason": "這把金鑰沒有保存公鑰，平台沒有公鑰可以放到主機上，所以不能由平台部署。",
+        "missing_public_keyPrepare": "請自行在主機上準備好帳號 {account}，並放上與這把私鑰對應的公鑰，再做測試登入與盤點。",
+        "invalid_account_nameReason": "帳號名稱不符合平台建立帳號的規則（小寫字母或底線開頭，只含小寫字母、數字、底線與連字號，最長 32 個字元），所以不能由平台部署。",
+        "invalid_account_namePrepare": "請自行在主機上準備好帳號 {account}，並放上這把金鑰的公鑰，再做測試登入與盤點。",
+        "clear": "清除"
+      }
     },
     "credentialPending": "待配憑證",
     "credentialPendingTooltip": "尚未設定登入憑證。請管理員在「編輯 → 帳號」中指定。",
@@ -2102,7 +2197,8 @@
       "ticket_expired": "下載憑證已過期",
       "ticket_purpose_mismatch": "下載憑證不屬於這次下載",
       "ticket_browser_mismatch": "不是要求下載的瀏覽器"
-    }
+    },
+    "actionFilterCancel": "撤回申請／取消主機工作"
   },
   "commands": {
     "headerDesc": "跨連線搜尋指令與語句記錄。命令列的內容重組自按鍵流，以錄影回放為準；查詢主控台的語句於送出時登記。",
@@ -5090,7 +5186,24 @@
       "accepted": "改密已送出，進度會在詳情面板更新",
       "outOfScopeHint": "掛載的 {total} 台中有 {out} 台在你的範圍外。送出前會請你確認影響範圍。",
       "executorTitle": "這組秘密是 {count} 台主機的堡壘機專用帳號，{count} 台會一起改。",
-      "executorBody": "新密碼會送到這 {count} 台的每一台。選「每台各自隨機」時，每台改成各自的專用憑證，仍是該台的堡壘機專用帳號。"
+      "executorBody": "新密碼會送到這 {count} 台的每一台。選「每台各自隨機」時，每台改成各自的專用憑證，仍是該台的堡壘機專用帳號。",
+      "key": {
+        "title": "輪替金鑰",
+        "summary": "掛載 {count} 台。逐台更換並驗證；單台失敗不影響其他台。",
+        "modeLabel": "新金鑰怎麼分配",
+        "groupHint": "{count} 台使用同一把新金鑰，「{name}」維持共用。驗證通過的主機立即改用新版本；尚未通過的主機在此之前仍以舊版本連線。",
+        "splitHint": "每台產生不同的新金鑰。",
+        "splitWarning": "輪替成功的主機會脫離「{name}」，改用各自的專用憑證；全部成功後這筆共用憑證將不再存在。此操作無法復原。",
+        "doTitle": "送出後會依序做這三步",
+        "do1": "平台產生新的金鑰。私鑰加密保存在平台，不會送到主機。",
+        "do2": "用現在的金鑰登入，把新公鑰加進這個帳號的 authorized_keys。原本那一行的限制（例如來源位址）照樣套用，其他人放的公鑰不動。",
+        "do3": "用新金鑰登入驗證，驗證通過後才嘗試移除平台原本的公鑰。沒有通過的主機繼續使用舊金鑰。",
+        "submit": "送出輪替",
+        "accepted": "輪替已送出，進度會在詳情面板更新",
+        "executorTitle": "{count} 台主機的堡壘機專用帳號使用這把金鑰，{count} 台會一起換。",
+        "executorBody": "新公鑰會加到這 {count} 台的每一台，私鑰只留在平台。選「每台各自隨機」時，每台改用各自的專用憑證，帳號仍是該台的堡壘機專用帳號。",
+        "outOfScopeHint": "掛載的 {total} 台中有 {out} 台在你的範圍外。送出前會請你確認影響範圍。"
+      }
     },
     "detachDialog": {
       "title": "脫離共用",
@@ -5193,7 +5306,10 @@
       "editHint": "這裡只改名稱與備註。登記的{noun}打錯了，請關閉此視窗，改用詳情的「{entry}」。",
       "drawerHint": "{actions}只改平台登記的值，主機上的{noun}不動；共用憑證會一併套用到掛載的每一台。",
       "actionQuoted": "「{entry}」",
-      "actionSeparator": "、"
+      "actionSeparator": "、",
+      "rotateHintKey": "要讓平台替主機換一把新金鑰，請用",
+      "rotateLinkKey": "輪替金鑰",
+      "rotateHintDrawerKey": "要讓平台替主機換一把新金鑰，請到「帳號憑證庫」對這組憑證用「輪替金鑰」。"
     },
     "security": {
       "customSecretWarning": "自訂秘密值屬於敏感操作：系統會留下紀錄並發出告警。自訂值由您保管，系統無法替您確認其強度。",
@@ -5254,7 +5370,11 @@
       "ackRotate": "我知道範圍外的 {count} 台也會一起改密",
       "detachHint": "只想改範圍內的主機？可在資產上逐台「脫離共用」。",
       "submitFix": "儲存並套用到 {total} 台",
-      "submitRotate": "送出改密並套用到 {total} 台"
+      "submitRotate": "送出改密並套用到 {total} 台",
+      "opRotateKey": "・整組輪替金鑰",
+      "leadRotateKey": "送出後，掛載這組憑證的 {total} 台都會逐台更換金鑰。",
+      "ackRotateKey": "我知道範圍外的 {count} 台也會一起更換金鑰",
+      "submitRotateKey": "送出輪替並套用到 {total} 台"
     },
     "bindingPurpose": {
       "header": {
@@ -5267,7 +5387,8 @@
       "login": "人員連線"
     },
     "bindingUnbindExecutor": "堡壘機專用帳號不能在這裡卸載，請到該資產的「編輯資產」處理。",
-    "bindingUnbindExecutorLink": "開啟 {asset} 的編輯資產"
+    "bindingUnbindExecutorLink": "開啟 {asset} 的編輯資產",
+    "rotateKey": "輪替金鑰"
   },
   "notFound": {
     "title": "找不到您要的頁面",
@@ -6386,7 +6507,8 @@
     "RULE_SESSION_DOWNLOAD_ACTIVE": "這次連線已有一個下載在進行。請等它結束後再試。",
     "RULE_SESSION_DOWNLOAD_LIMIT": "等待開始的下載太多。請稍後再試。",
     "INTERNAL_SESSION_DOWNLOAD": "下載沒有開始（伺服器內部錯誤）。請稍後再試。",
-    "AUTH_DOWNLOAD_TICKET_INVALID": "下載連結已失效。請回到連線頁面重新下載。"
+    "AUTH_DOWNLOAD_TICKET_INVALID": "下載連結已失效。請回到連線頁面重新下載。",
+    "AUTH_API_TOKEN_SOURCE_NOT_ALLOWED": "API token 有效，但來源位址 {source_ip} 不在所屬帳號的允許來源網段內"
   },
   "warnings": {
     "MAPPING_GROUPS_SCOPE_MISSING": "此提供者設定了群組 claim 名稱，但授權範圍不含 groups。多數提供者因此不會發出群組宣告，映射規則將無人命中，已依規則取得的角色也會被撤回。",
@@ -7875,6 +7997,8 @@
       "truncated": "這段期間的事件太多，畫面目前只顯示其中一部分，你還沒有看到全部。篩選列上各類別的筆數才是這段期間的實際總數，請以它為準核對。要看其餘部分，請按下方的「載入更多」，或把時間範圍縮小後重查。",
       "truncatedBrief": "尚未顯示全部事件：總數請以篩選列各類別筆數為準，其餘按下方「載入更多」或縮小時間範圍。",
       "focusNotFound": "找不到你要查看的那一筆事件。可能的原因是：目前的時間範圍沒有涵蓋它、它所屬的類別被關掉了，或這段期間筆數太多、還沒載入到它。請調整時間範圍與篩選列上的類別後重查。這不代表紀錄已被刪除；操作日誌與檔案傳輸這兩類是否遭刪改，可到檢查點驗證頁查核。",
+      "executorSet": "設定堡壘機專用帳號",
+      "executorClear": "清除堡壘機專用帳號",
       "openSession": "連線詳情",
       "counterpartUser": "使用者：{name}",
       "counterpartAsset": "資產：{name}",
@@ -7967,7 +8091,9 @@
         "role_definition_update": "修改角色定義",
         "role_definition_delete": "刪除角色定義",
         "migration": "升級時轉換{resource}",
-        "assign": "指派{resource}"
+        "assign": "指派{resource}",
+        "host_key_first_trust": "首次記錄主機金鑰",
+        "host_key_reused": "沿用主機金鑰紀錄"
       },
       "session": {
         "start": "建立 {protocol} 連線"
@@ -9690,6 +9816,14 @@
       "shared_drive_low_space": {
         "name": "Shared 磁碟空間不足",
         "description": "Shared 所在磁碟的剩餘空間低於設定值"
+      },
+      "api_token_host_key_first_trust": {
+        "name": "API token 首次記錄主機金鑰",
+        "description": "API token 觸發的連線、或位址由 API token 設定的資產，第一次連線時平台直接記下了對方出示的主機金鑰"
+      },
+      "api_token_executor_own_secret": {
+        "name": "API token 直接輸入專用帳號的秘密",
+        "description": "以 API token 設定或更換堡壘機專用帳號，私鑰或密碼由呼叫端直接提供、轉自既有的登入帳號，或來自不是平台產生的共用憑證；可能不只平台持有"
       }
     },
     "groups": {
@@ -9827,7 +9961,10 @@
         "account_create": "建立資產帳號時引用",
         "bind": "掛到資產",
         "rebind": "更換憑證",
-        "import": "匯入資產"
+        "import": "匯入資產",
+        "executor_set": "設定堡壘機專用帳號",
+        "executor_rebind": "更換堡壘機專用帳號",
+        "host_job": "堡壘機專用帳號部署工作"
       },
       "position": "這一組第 {i}／{n} 筆",
       "prev": "上一筆",
@@ -9846,7 +9983,121 @@
       "sharedDriveSummary": "Shared 所在磁碟剩餘 {free}，低於設定的 {min}。新的 RDP 連線沒有 Shared；已有 Shared 的連線暫停新的上傳，原本能下載的仍可下載。",
       "sharedDriveWarnTitle": "已有 Shared 的連線，仍能從遠端複製檔案進去",
       "sharedDriveWarnBody": "資料庫也在這個磁碟時，寫滿可能使整個平台停止運作。請清出空間，剩餘 {back} 以上就解除限制；連線時沒有 Shared 的人要重新連線。也可以處理使用中的連線：先請使用者確認檔案已存妥，再從遠端刪掉 Shared 裡的副本（不是原檔）或斷線；必要時請超級管理員到「連線管理」強制斷線。斷線後無法取回該次連線在 Shared 的檔案。",
-      "sharedDriveAuditLog": "系統檢查磁碟空間時產生，沒有對應的操作日誌。"
+      "sharedDriveAuditLog": "系統檢查磁碟空間時產生，沒有對應的操作日誌。",
+      "firstTrustJobSummary": "{actor} 以 API token「{token_name}」送出工作 #{job_id}（{action}，{item_count} 台），其中 {asset_count} 台沒有主機金鑰紀錄。平台會在各台第一次連線時直接記下它出示的金鑰。這則告警在第一台記下時產生，涵蓋這 {asset_count} 台；送出後才成為第一次連線的資產，另外合成一則。",
+      "firstTrustLateSummary": "{actor} 以 API token「{token_name}」送出工作 #{job_id}（{action}，{item_count} 台）。送出之後，有資產才成為第一次連線：原本的主機金鑰紀錄被重設，或位址改到沒有紀錄的主機。平台直接記下了它出示的金鑰。同一個工作再有這種資產不會另發，請到工作頁看全部。",
+      "firstTrustJobSummaryByUser": "{actor} 送出工作 #{job_id}（{action}，{item_count} 台），其中 {asset_count} 台沒有主機金鑰紀錄，裡面 {address_asset_count} 台的位址最近一次由 {address_token_owner} 的 API token「{address_token_name}」設定。平台會在各台第一次連線時直接記下它出示的金鑰。這則告警在這種資產的第一台記下時產生，涵蓋這 {asset_count} 台；送出後才成為第一次連線的資產，另外合成一則。",
+      "firstTrustJobSummaryByUserMany": "{actor} 送出工作 #{job_id}（{action}，{item_count} 台），其中 {asset_count} 台沒有主機金鑰紀錄，裡面 {address_asset_count} 台的位址最近一次由 {address_token_count} 把 API token 設定。平台會在各台第一次連線時直接記下它出示的金鑰。這則告警在這種資產的第一台記下時產生，涵蓋這 {asset_count} 台；送出後才成為第一次連線的資產，另外合成一則。",
+      "firstTrustLateSummaryByUser": "{actor} 送出工作 #{job_id}（{action}，{item_count} 台）。送出之後，資產「{asset_name}」才成為第一次連線：原本的主機金鑰紀錄被重設，或位址改到沒有紀錄的主機。它的位址最近一次由 {address_token_owner} 的 API token「{address_token_name}」設定。平台直接記下了它出示的金鑰。同一個工作再有這種資產不會另發，請到工作頁看全部。",
+      "firstTrustSummary": "{actor} 以 API token「{token_name}」對資產「{asset_name}」發起{trigger}。這台沒有主機金鑰紀錄，平台記下了它出示的金鑰。",
+      "firstTrustAddressSummary": "資產「{asset_name}」的連線位址最近一次由 {address_token_owner} 的 API token「{address_token_name}」設定。{trigger}第一次連到這台時，平台記下了它出示的主機金鑰。這次連線不是由這把 API token 發起。",
+      "firstTrustWarnTitleJob": "這些主機的身分沒有經過核對",
+      "firstTrustWarnBodyJob": "平台第一次連到沒有紀錄的主機時，會直接採用它出示的主機金鑰，之後以它為準。位址如果指向別的主機，平台一樣會記下來，並把憑證送過去。請到工作頁核對首次記錄的位址與指紋，並確認這些資產是經過核准建立的。",
+      "firstTrustWarnBodyJobNoAccess": "平台第一次連到沒有紀錄的主機時，會直接採用它出示的主機金鑰，之後以它為準。位址如果指向別的主機，平台一樣會記下來，並把憑證送過去。請確認首次記錄的位址與指紋符合預期，且這些資產是經過核准建立的。",
+      "firstTrustWarnBodyLate": "平台第一次連到沒有紀錄的主機時，會直接採用它出示的主機金鑰，之後以它為準。位址如果指向別的主機，平台一樣會記下來，並把憑證送過去。請到工作頁核對首次記錄的位址與指紋，並確認重設紀錄或修改位址是經過核准的。",
+      "firstTrustWarnTitle": "這台主機的身分沒有經過核對",
+      "firstTrustWarnBody": "平台第一次連到這台時，直接採用了它出示的主機金鑰，之後以它為準。位址如果指向別的主機，平台一樣會記下來，並把憑證送過去。請確認這台資產的位址正確，且這次操作經過核准。",
+      "firstTrustTitle": "記錄內容",
+      "firstTrustJob": "工作",
+      "firstTrustJobValue": "#{job_id} {action}（{item_count} 台）",
+      "firstTrustNoRecord": "沒有主機金鑰紀錄的資產",
+      "firstTrustNoRecordValue": "{count} 台（送出時的數字）",
+      "firstTrustTrigger": "觸發方式",
+      "firstTrustTriggers": {
+        "host_job": "由 API token 送出的工作",
+        "user_job": "由人送出的工作",
+        "executor_login_check": "測試登入",
+        "account_inventory": "主機帳號盤點",
+        "credential_rotation": "憑證輪替",
+        "terminal": "終端",
+        "agent_terminal": "代理終端（自動化）",
+        "file_transfer": "檔案傳輸",
+        "connection_test": "連線測試",
+        "credential_change": "改密",
+        "executor_host_provision": "堡壘機專用帳號部署",
+        "graphics_file_download": "圖形連線的檔案下載"
+      },
+      "firstTrustAddressSetter": "位址設定者",
+      "firstTrustAddressSetterValue": "{address_token_owner}，API token「{address_token_name}」\n{address_set_at} 設定位址；這次連線不是由它發起",
+      "firstTrustAddressSetterOther": "{address_token_owner}，API token「{address_token_name}」\n{address_set_at} 設定這台的位址；與送出工作的不是同一把",
+      "firstTrustAddressSetterByUser": "{address_token_owner}，API token「{address_token_name}」\n{address_set_at} 設定這台的位址；工作由人送出",
+      "firstTrustAddressByToken": "位址由 API token 設定",
+      "firstTrustAddressByTokenValueOne": "其中 {address_asset_count} 台，由 {address_token_owner} 的 API token「{address_token_name}」設定\n各台的位址與指紋，看工作頁的清單",
+      "firstTrustAddressByTokenValue": "其中 {address_asset_count} 台，由 {address_token_count} 把 API token 設定\n各台是哪一把，看工作頁的清單",
+      "firstTrustKindValue": "送出後才成為第一次連線\n送出時沒有算進去，台數看工作頁",
+      "firstTrustKind": "哪一種",
+      "firstTrustLateAsset": "產生這則告警的資產",
+      "firstTrustViewJob": "到工作 #{job_id} 看首次記錄的資產、位址與指紋",
+      "firstTrustViewHostKey": "查看這台的主機金鑰",
+      "firstTrustNoJobAccess": "工作頁只對能管理這些資產專用帳號的人開放。每一台的位址與指紋在操作日誌都有一筆，可以在那裡核對。",
+      "firstTrustViewLogs": "在操作日誌查看首次記錄主機金鑰的每一台",
+      "firstTrustNoJobAccessByUser": "操作日誌只有位址由 API token 設定的那幾台；其餘請有專用帳號管理權限的人到工作頁核對。",
+      "firstTrustViewLogsByUser": "在操作日誌查看位址由 API token 設定的首次記錄",
+      "firstTrustNoDestinations": "請有專用帳號管理權限的人協助核對位址與指紋。",
+      "firstTrustKindNoAccess": "送出後才成為第一次連線\n送出時沒有算進去",
+      "firstTrustWarnBodyLateNoAccess": "平台第一次連到沒有紀錄的主機時，會直接採用它出示的主機金鑰，之後以它為準。位址如果指向別的主機，平台一樣會記下來，並把憑證送過去。請確認首次記錄的位址與指紋符合預期，且重設紀錄或修改位址是經過核准的。",
+      "firstTrustLateSummaryNoAccess": "{actor} 以 API token「{token_name}」送出工作 #{job_id}（{action}，{item_count} 台）。送出之後，有資產才成為第一次連線：原本的主機金鑰紀錄被重設，或位址改到沒有紀錄的主機。平台直接記下了它出示的金鑰。同一個工作再有這種資產不會另發。",
+      "firstTrustLateSummaryByUserNoAccess": "{actor} 送出工作 #{job_id}（{action}，{item_count} 台）。送出之後，資產「{asset_name}」才成為第一次連線：原本的主機金鑰紀錄被重設，或位址改到沒有紀錄的主機。它的位址最近一次由 {address_token_owner} 的 API token「{address_token_name}」設定。平台直接記下了它出示的金鑰。同一個工作再有這種資產不會另發。",
+      "firstTrustInlineTriggers": {
+        "executor_login_check": "測試登入",
+        "account_inventory": "主機帳號盤點",
+        "credential_rotation": "憑證輪替",
+        "terminal": "終端",
+        "agent_terminal": "代理終端（自動化）",
+        "file_transfer": "檔案傳輸",
+        "connection_test": "連線測試",
+        "credential_change": "改密",
+        "executor_host_provision": "堡壘機專用帳號部署",
+        "graphics_file_download": "圖形連線的檔案下載"
+      },
+      "inlineSecretSummary": "{actor} 以 API token「{token_name}」設定資產「{asset_name}」的堡壘機專用帳號，{secret_type}由呼叫端直接提供。",
+      "inlineSecretWarnTitleKey": "這把私鑰不只平台持有",
+      "inlineSecretWarnTitlePassword": "這組密碼不只平台持有",
+      "inlineSecretWarnBody": "呼叫端手上也有這把私鑰。之後重新部署時，平台會把它的公鑰裝到主機上，拿到私鑰的人就能以專用帳號登入（仍要連得到主機）。請確認這次設定經過核准；不需要時，可以改用平台產生的金鑰再重新部署。",
+      "inlineSecretWarnBodyPassword": "呼叫端手上也有這組密碼。拿到密碼的人就能以專用帳號登入（仍要連得到主機）。請確認這次設定經過核准。",
+      "inlineSecretSummaryConvert": "{actor} 以 API token「{token_name}」把資產「{asset_name}」的登入帳號「{account_name}」轉為堡壘機專用帳號。",
+      "inlineSecretWarnBodyConvertKey": "這個帳號的私鑰在轉換之前就存在，平台無法確認是否還有別人持有。拿到私鑰的人能以專用帳號登入（仍要連得到主機）。請確認這次轉換經過核准；不放心時，可以改用平台產生的金鑰再重新部署。",
+      "inlineSecretWarnBodyConvertPassword": "這個帳號的密碼在轉換之前就存在，平台無法確認是否還有別人知道。知道密碼的人能以專用帳號登入（仍要連得到主機）。請確認這次轉換經過核准；不放心時，可以到帳號憑證庫改一次密碼。",
+      "inlineSecretSummaryShared": "{actor} 以 API token「{token_name}」把共用憑證「{credential_name}」設為資產「{asset_name}」的堡壘機專用帳號。這筆憑證目前的{secret_type}不是平台產生的。",
+      "inlineSecretSummarySharedJob": "{actor} 以 API token「{token_name}」送出工作 #{job_id}（{action}），要把共用憑證「{credential_name}」設為 {asset_count} 台資產的堡壘機專用帳號。這筆憑證目前的{secret_type}不是平台產生的。",
+      "inlineSecretSummarySharedImport": "{actor} 以 API token「{token_name}」匯入資產時，把 {credential_count} 筆不是平台產生的共用憑證設為 {asset_count} 台資產的堡壘機專用帳號。",
+      "inlineSecretWarnBodySharedPassword": "平台無法確認是否還有別人知道這組密碼。知道密碼的人能以專用帳號登入這些主機（仍要連得到主機）。請確認這個工作經過核准；不放心時，可以到帳號憑證庫改一次密碼。",
+      "inlineSecretWarnBodySharedKey": "平台無法確認是否還有別人持有這把私鑰。拿到私鑰的人能以專用帳號登入（仍要連得到主機）。請確認這次設定經過核准；不放心時，可以改用平台產生的金鑰。",
+      "inlineSecretWarnTitleImport": "匯入引用的憑證可能不只平台持有",
+      "inlineSecretWarnBodyImport": "平台無法確認是否還有別人持有這些密碼或私鑰。拿到的人能以專用帳號登入這些主機（仍要連得到主機）。請確認這次匯入經過核准；不放心時，密碼可以到帳號憑證庫改一次，金鑰可以改用平台產生的。",
+      "inlineSecretSource": "秘密來源",
+      "inlineSecretTitle": "設定內容",
+      "inlineSecretType": "秘密型別",
+      "inlineSecretChange": "設定方式",
+      "inlineSecretChanges": {
+        "set": "設定（這台原本沒有專用帳號）",
+        "replace": "更換",
+        "import": "匯入資產時設定"
+      },
+      "attachExecutorWarnTitle": "這筆憑證之後會用來以專用帳號登入這台資產",
+      "attachExecutorWarnBody": "排程改密、盤點與主機部署時，系統會用它向資產的連線位址登入。請確認位址正確，且這次掛載經過核准。",
+      "attachJobSummary": "{actor} 以 API token「{token_name}」送出工作 #{job_id}，要把系統已保存的 {credential_count} 筆憑證設為 {asset_count} 台資產的堡壘機專用帳號。",
+      "attachJobWarnTitle": "工作引用的憑證之後會用來登入這些資產",
+      "attachJobWarnBody": "工作完成後，排程改密與盤點會用這筆憑證向各台資產的連線位址登入。請確認這次工作經過核准，並到工作頁核對每一台。",
+      "attachViewJob": "到工作 #{job_id} 看每一台",
+      "inlineSecretCredential": "共用憑證",
+      "inlineSecretJobAssets": "這次要掛上的資產",
+      "inlineSecretImportAssets": "設定專用帳號的資產",
+      "inlineSecretImportCredentials": "涉及的憑證",
+      "inlineSecretTypes": {
+        "private_key": "私鑰",
+        "password": "密碼"
+      },
+      "inlineSecretSources": {
+        "inline": "由呼叫端直接提供",
+        "convert": "轉換既有的登入帳號 {account_name}",
+        "shared_credential": "不是平台產生的共用憑證"
+      },
+      "inlineSecretWarnTitleConvertKey": "這把私鑰可能不只平台持有",
+      "inlineSecretWarnTitleConvertPassword": "這組密碼可能不只平台持有",
+      "inlineSecretWarnBodySharedSinglePassword": "平台無法確認是否還有別人知道這組密碼。知道密碼的人能以專用帳號登入這台（仍要連得到主機）。請確認這次設定經過核准；不放心時，可以到帳號憑證庫改一次密碼。",
+      "inlineSecretWarnBodySharedJobKey": "平台無法確認是否還有別人持有這把私鑰。拿到私鑰的人能以專用帳號登入（仍要連得到主機）。請確認這個工作經過核准；不放心時，可以改用平台產生的金鑰。",
+      "viewExecutor": "查看這台的堡壘機專用帳號"
     },
     "targetKinds": {
       "asset": "資產",
@@ -9858,7 +10109,8 @@
       "identity_source": "身分來源",
       "notification_channel": "通知通道",
       "session": "連線",
-      "system_setting": "系統設定"
+      "system_setting": "系統設定",
+      "executor_host_job": "主機動作工作"
     },
     "delivery": {
       "pending": "等待送出",
@@ -10415,8 +10667,15 @@
       "passwordTitle": "密碼",
       "passwordBody": "密碼型專用帳號不需要加公鑰；允許它以 root 執行同一支程式並讓 sudo 要求密碼，例如：",
       "passwordSudoWarning": "平台先試免密碼的規則，只有主機要求密碼時才送出專用帳號的密碼。主機的 sudo 必須驗專用帳號自己的密碼；若 sudo 設成驗其他密碼（例如 root 或目標使用者的密碼），或接了另一套驗證（例如一次性密碼），驗證失敗時 sudo 會把下一列（內含新密碼）當成另一次密碼嘗試讀走。這類環境請改用金鑰型專用帳號。",
-      "passwordWindows": "Windows 主機的帳號要有修改其他帳號密碼的管理權限。",
-      "docPointer": "完整說明見營運文件 docs/ops/upgrade-sop.md「以堡壘機專用帳號代改 Linux／Unix 帳號密碼」一節。"
+      "docPointer": "完整說明見營運文件 docs/ops/upgrade-sop.md「以堡壘機專用帳號代改 Linux／Unix 帳號密碼」一節。",
+      "windows": {
+        "first": "Windows 主機用密碼登入，不需要加公鑰，也不需要 sudo 規則。",
+        "accountTitle": "帳號",
+        "accountBody": "使用主機上已經有的本機帳號，設定時輸入它現在的密碼，或選一筆密碼型共用憑證。平台不會在 Windows 主機上建立帳號。",
+        "rotateTitle": "要替這個帳號改密碼時",
+        "rotateBody": "先為這台資產啟用改密通道。平台的 Windows 改密通道要求這個帳號屬於主機的本機 Administrators 群組。這個群組能管理整台主機，請確認是否要讓平台保管這樣的帳號。",
+        "docPointer": "完整條件見營運文件 docs/zh-TW/ops/upgrade-sop.md「Windows 目標機前置條件」一節。"
+      }
     },
     "clearConfirm": {
       "title": "清除這台的堡壘機專用帳號？",
@@ -10561,7 +10820,6 @@
         "denied": "讀不到 sudo 規則，主機帳號盤點的結果會標示「可能不完整」。要完整盤點，請加上讀取規則。"
       },
       "setupLink": "設定方式",
-      "unsupported": "這類主機目前不支援測試登入",
       "hostKeyNote": "這台還沒有記錄主機指紋，這次登入會記下目前的指紋。",
       "fix": {
         "hostKey": "查看主機金鑰",
@@ -10619,7 +10877,14 @@
         "body": "想讓主機帳號盤點讀到完整的 sudo 規則，非 root 的專用帳號要另加一條唯讀規則。參數必須逐字照抄，路徑以主機上 command -v tar 的結果為準：",
         "warning": "參數必須逐字照抄：不可省略參數、不可使用萬用字元、不可加上 SETENV，也不可以 env_keep 保留 TAR_OPTIONS 或關閉 env_reset。任一種寫法都會讓這個帳號能以任意選項執行 tar，等同交出 root 權限。",
         "passwordNote": "密碼型專用帳號把規則中的 NOPASSWD: 拿掉即可，其餘照抄。"
+      },
+      "windows": {
+        "body": "平台目前也不會用這個帳號代改其他帳號的密碼或盤點帳號。啟用改密通道後，每個帳號以自己的密碼登入來改密。",
+        "head": "Windows 主機不支援測試登入"
       }
+    },
+    "windows": {
+      "unconfiguredHint": "可以先登錄這台 Windows 主機的專用帳號，但平台目前還不會用它代改其他帳號的密碼，也不會用它盤點帳號。人員不能用它連線，授權規則與連線時的帳號選單也不會列出它。"
     }
   },
   "executorHost": {
@@ -11033,7 +11298,8 @@
         "provision": "還沒有專用帳號的主機：平台登入主機建立帳號、sudo 規則與金鑰，再測試登入、盤點。",
         "redeploy": "已有金鑰型專用帳號的主機：用現有金鑰重寫主機上的規則與公鑰，來源限定預設維持各台目前的設定。",
         "remove": "平台建立或接管的專用帳號：從主機上移除，再清除平台上的設定。",
-        "verify": "已有專用帳號的主機：不寫入主機，只確認登得進去，接著盤點。"
+        "verify": "已有專用帳號的主機：不寫入主機，只確認登得進去，接著盤點。",
+        "attach": "還沒有專用帳號、主機上已由你們準備好帳號的主機：在平台上掛上同一筆共用憑證，不寫入主機；可以接著測試登入與盤點。"
       },
       "removeNote": "由平台建立的帳號會連同家目錄與其中全部內容一起刪除。接管而來的通常只拿掉平台加上的規則與公鑰，但也可能連同帳號與家目錄一起刪除，請先核對並備份。第 3 步會請你輸入台數確認。",
       "verifyNote": "不會寫入主機，也不會用到各台的預設帳號。",
@@ -11130,11 +11396,12 @@
       "redeploy": "重新部署",
       "remove": "在主機上移除",
       "verify": "只做測試登入與盤點",
-      "unknown": "其他動作"
+      "unknown": "其他動作",
+      "attach": "掛上共用憑證"
     },
     "jobs": {
       "title": "專用帳號部署",
-      "desc": "平台在主機上建立、重新部署、移除堡壘機專用帳號，或批次測試登入與盤點的紀錄。每台的進度與結果在工作裡看。",
+      "desc": "平台在主機上建立、重新部署、移除堡壘機專用帳號，掛上共用憑證，或批次測試登入與盤點的紀錄。每台的進度與結果在工作裡看。",
       "col": {
         "job": "工作",
         "action": "動作",
@@ -11152,7 +11419,7 @@
       "failedBody": "這不代表沒有工作。進行中的部署不受影響，會在背景繼續。",
       "reload": "重新讀取",
       "emptyTitle": "還沒有部署工作",
-      "emptyBody": "到資產管理勾選主機，按「堡壘機專用帳號」開始；單台也可以從資產的編輯抽屜操作。",
+      "emptyBody": "到資產管理勾選主機，按「堡壘機專用帳號」開始；單台也可以從資產的編輯抽屜操作。由 API token 送出的工作也會列在這裡。",
       "goAssets": "前往資產管理",
       "count": "{status} {n}"
     },
@@ -11162,7 +11429,8 @@
       "ended": "已結束",
       "stopped": "已自動停下",
       "cancelled": "已取消",
-      "unknown": "狀態不明"
+      "unknown": "狀態不明",
+      "tokenStopped": "已停下：API token 失效"
     },
     "itemStatus": {
       "queued": "排隊中",
@@ -11193,7 +11461,8 @@
         "keySharedNew": "產生一把共用的金鑰",
         "sourceKeep": "各台維持目前的設定",
         "sourceApply": "只允許平台的來源位址（{n} 項）",
-        "adopt": "接管既有帳號"
+        "adopt": "接管既有帳號",
+        "credential": "共用憑證"
       },
       "progress": "已有結果 {done} 台，還有 {left} 台",
       "autoUpdate": "畫面會自動更新。可以離開這一頁，工作會在背景繼續。",
@@ -11306,7 +11575,10 @@
         "remove": "已從主機移除，並清除了平台上的設定。",
         "verify": "測試登入通過，已開始盤點。",
         "verifyNoInventory": "測試登入通過。",
-        "unknown": "已完成。"
+        "unknown": "已完成。",
+        "attach": "已掛上、測試登入通過，已開始盤點。",
+        "attachNoInventory": "已掛上、測試登入通過。",
+        "attachOnly": "已掛上。"
       },
       "skipped": "略過：{reason}",
       "skippedNote": "送出時就判定略過，沒有連線。",
@@ -11315,7 +11587,8 @@
       "notReady": "平台上已設定專用帳號，但專用帳號還不能用。",
       "defaultChanged": "送出時用的是 {old}，現在的預設帳號是 {now}。平台不會自動改用新的帳號；要用 {now}，請重新送出。",
       "checkSource": "這批有限定來源：也可能是安全政策的來源位址清單和平台實際連到主機的位址不符。先確認清單；重試這一台會以安全政策現在的清單重新寫入主機，再測試登入。",
-      "checkSourceKeep": "這台有限定來源：也可能是主機上的來源位址清單和平台實際連到主機的位址不符。"
+      "checkSourceKeep": "這台有限定來源：也可能是主機上的來源位址清單和平台實際連到主機的位址不符。",
+      "firstTrust": "第一次連線，平台記下了這台的主機金鑰。"
     },
     "reasonFallback": {
       "title": "沒有完成，原因還沒有對應的說明",
@@ -11417,7 +11690,24 @@
         "accountName": "帳號名稱",
         "after": "完成後",
         "retryOf": "重試的工作",
-        "cancelled": "取消的台數"
+        "cancelled": "取消的台數",
+        "address": "連線位址",
+        "fingerprint": "主機金鑰指紋",
+        "setter": "位址設定者",
+        "algorithm": "演算法",
+        "running": "當時正在執行",
+        "trigger": "觸發方式",
+        "advice": "要檢查什麼",
+        "aggregate": "合併紀錄",
+        "credential": "共用憑證",
+        "method": "設定方式",
+        "importBatch": "同一次匯入",
+        "contact": "會不會連到主機",
+        "attachConfirmed": "確認的總台數",
+        "possible": "可能的原因",
+        "next": "之後",
+        "queued": "執行",
+        "skipped": "略過"
       },
       "resultDone": "完成",
       "resultFailed": "失敗",
@@ -11428,7 +11718,27 @@
       "afterInventory": "測試登入，接著盤點",
       "afterCheck": "測試登入",
       "keyWithRef": "{key}（共用憑證 #{id}）",
-      "items": "{n} 項"
+      "items": "{n} 項",
+      "cancelAction": "取消主機工作",
+      "cancelRequest": "取消工作 #{id}",
+      "cancelRequestFailed": "工作 #{id} 的取消請求失敗，請核對工作狀態",
+      "cancelRequested": "請求取消主機工作",
+      "trustJob": "工作 #{job_id}：{asset_name}，第一次連線，記下 {address} 的主機金鑰",
+      "sameToken": "；位址由這把 API token 設定",
+      "otherToken": "。位址設定者：{user}，API token「{address_token_name}」（{time}）",
+      "trustLate": "工作 #{job_id}：{asset_name}，送出後才成為第一次連線，記下 {address} 的主機金鑰",
+      "trustSingle": "{trigger}第一次連到 {asset_name}，記下 {address} 的主機金鑰",
+      "setter": "{user}，API token「{token_name}」，{time} 設定",
+      "reused": "工作 #{job_id}：{asset_name} 沿用同一位址先前的主機金鑰紀錄（{address}）",
+      "failureStopAction": "連續驗證失敗停止",
+      "failureStop": "工作 #{job_id} 停下：連續 {n} 台因密碼被拒，還沒開始的 {count} 台已取消，沒有連線",
+      "stillRunning": "；當時還有 {running} 台正在執行",
+      "notConnected": "主機部署結束（工作 #{job_id}）：{asset_name}，{status}，沒有連線。原因：{reason}",
+      "cancelledBeforeStart": "{count} 台（還沒開始，沒有連線）",
+      "runningCount": "{running} 台（會照既定步驟做完）",
+      "reusedSingle": "{asset_name} 沿用同一位址先前的主機金鑰紀錄（{address}）",
+      "setterOther": "{user}，API token「{token_name}」，{time} 設定；這次連線不是由它發起",
+      "mismatch": "{trigger}時，{asset_name} 的主機金鑰與記錄不符，沒有送出憑證"
     },
     "requestFailedTitle": "不確定有沒有送出",
     "requestFailed": "沒有收到伺服器的回應。請先到「專用帳號部署」看有沒有新的工作，再決定要不要重送。",
@@ -11736,6 +12046,26 @@
       "EXECUTOR_HOST_UNEXPECTED": {
         "title": "發生非預期的錯誤",
         "detail": "重試；持續發生請把工作編號提供給管理員。"
+      },
+      "EXECUTOR_HOST_TOKEN_REVOKED": {
+        "title": "已取消：發起的 API token 已被撤銷",
+        "detail": "平台沒有連線。"
+      },
+      "EXECUTOR_HOST_TOKEN_EXPIRED": {
+        "title": "已取消：發起的 API token 已到期",
+        "detail": "平台沒有連線。"
+      },
+      "EXECUTOR_HOST_TOKEN_OWNER_DISABLED": {
+        "title": "已取消：API token 所屬的帳號已停用或刪除",
+        "detail": "平台沒有連線。"
+      },
+      "EXECUTOR_HOST_TOKEN_RESTORED": {
+        "title": "已取消：發起的 API token 已因還原失效",
+        "detail": "平台沒有連線。"
+      },
+      "EXECUTOR_HOST_TOKEN_SCOPE_LOST": {
+        "title": "已取消：API token 目前的有效權限不再涵蓋這台的專用帳號管理或這個工作的憑證",
+        "detail": "平台沒有連線。"
       }
     },
     "flag": {
@@ -11763,6 +12093,245 @@
         "title": "登入帳號的啟動檔可能讀走了這次要執行的內容",
         "detail": "主機上的結果不確定。請主機管理者檢查這個登入帳號的啟動檔（例如 .bashrc）在非互動連線時是否會讀取輸入，或改用另一個登入帳號。"
       }
+    },
+    "firstTrust": {
+      "metaLabel": "首次記錄主機金鑰",
+      "metaValue": "{count} 台",
+      "title": "首次記錄主機金鑰的資產（{count} 台）",
+      "desc": "送出時有 {no_record} 台沒有主機金鑰紀錄。",
+      "descNone": "送出時每一台都已有主機金鑰紀錄。",
+      "part": {
+        "first": "首次記錄 {count} 台：第一次連線時，平台直接記下了它出示的金鑰",
+        "reused": "沿用 {count} 台：同一位址先前已有紀錄，或別的連線先記下了，核對相符，不算首次",
+        "mismatch": "金鑰不符 {count} 台：與已有的紀錄不同，沒有記錄，原因看各台",
+        "noKey": "沒有取得主機金鑰 {count} 台：已開始連線，但沒有拿到它的金鑰，原因看各台",
+        "notContacted": "沒有連線 {count} 台：還沒連線就結束，沒有記錄",
+        "pending": "還在進行 {count} 台",
+        "lateExtra": "另有送出後才成為第一次連線 {count} 台（原本的紀錄被重設，或位址改過），也列在下面。",
+        "late": "送出後才成為第一次連線 {count} 台（原本的紀錄被重設，或位址改過），也列在下面。"
+      },
+      "check": "首次記錄的主機身分沒有經過核對：請核對位址與指紋，確認是預期的主機。位址由 API token 設定的排在前面。",
+      "descScoped": "你的管理範圍內，送出時有 {no_record} 台沒有主機金鑰紀錄。",
+      "col": {
+        "address": "連線位址",
+        "fingerprint": "主機金鑰指紋",
+        "setBy": "位址由哪把 API token 設定",
+        "at": "記下時間"
+      },
+      "order": "依「位址由 API token 設定」在前，同一組依記下時間先後",
+      "outOfScope": "這個工作另有 {count} 台首次記錄的資產不在你的管理範圍內，不列出，也不計入上方的台數。",
+      "loading": "正在讀取首次記錄的清單",
+      "loadFailedHint": "頁首的 {count} 台仍然有效，只是清單沒有讀到。讀到清單之前，這些主機還沒有核對。",
+      "loadFailed": "讀不到首次記錄的清單",
+      "emptyHint": "送出時每一台都已有主機金鑰紀錄，沒有首次記錄。連線時的核對結果見各台進度。",
+      "empty": "這個工作沒有首次記錄主機金鑰的資產",
+      "descNoneScoped": "你的管理範圍內，送出時每一台都已有主機金鑰紀錄。",
+      "emptyScoped": "你的管理範圍內，這個工作沒有首次記錄主機金鑰的資產",
+      "emptyHintScoped": "你的管理範圍內，送出時每一台都已有主機金鑰紀錄，沒有首次記錄。連線時的核對結果見各台進度。"
+    },
+    "token": {
+      "via": "{user}，經由 API token {name}",
+      "viaBadge": "{user}，經由 {badge} {name}",
+      "byWhoever": "新工作的發起者是按下的人，不經由 API token。",
+      "byYou": "發起者是你，不經由 API token。",
+      "toast": "已開出新的工作 #{id}（{count} 台），發起者是你，不經由 API token。正在開啟。",
+      "origin": "原工作經由 API token「{name}」",
+      "next": "要繼續其餘的台數：用另一把有效的 API token 重新送出，或由有權限的人在這裡重試（新工作的發起者是按下的人，不經由 API token）。",
+      "scopeTitle": "{count} 台已取消：API token「{name}」目前的有效權限不再涵蓋這幾台",
+      "view": "查看 {user} 的 API token",
+      "retry": "這次沒有連線。先前已完成的步驟保留，見原工作 #{id}。",
+      "stopAction": "API token 失效停止",
+      "blocked": "有效的 API token 從允許來源之外呼叫，已拒絕。來源 {ip} 不在 {user} 的允許來源網段內。",
+      "blockedReason": "API token 有效，但呼叫的來源位址不在 {user} 的允許來源網段內",
+      "advice": "如果 {ip} 不是你們自動化工具的位址，這把 API token 可能已外流，請到 {user} 的 API token 撤銷它；如果是，請身分管理員把這個位址加進 {user} 的允許來源網段",
+      "scopeBody": "可能的原因：授權給它的角色不再管理這幾台的專用帳號、不能再使用這個工作的憑證，或所屬帳號 {user} 不再擔任這個角色。實際是哪一項，請到操作日誌查角色與帳號的變更。",
+      "scopeNext": "有效權限仍涵蓋的台數照常執行。要處理這 {count} 台：工作結束後由有權限的人重試（沒有開始的台數預設不選，要自己勾選），或用另一把權限涵蓋它們的 API token 重新送出。",
+      "titles": {
+        "revoked": "API token「{name}」已被撤銷，工作在 {time} 停下",
+        "expired": "API token「{name}」已到期，工作在 {time} 停下",
+        "ownerDisabled": "API token 所屬的帳號已停用或刪除，工作在 {time} 停下",
+        "restored": "API token「{name}」已因還原失效，工作在 {time} 停下"
+      },
+      "extra": {
+        "expired": "到期與撤銷同樣處理；送出大量工作前，請先確認到期時間。",
+        "ownerDisabled": "帳號停用或刪除後，它的 API token 一律不能再用。",
+        "restored": "系統還原備份後，還原前建立的 API token 都不能再用。"
+      },
+      "running": "停止當時有 {running} 台正在執行，會照既定步驟做完。",
+      "allOk": "停止當時正在執行的 {running} 台已照既定步驟做完，結果都成功。",
+      "someFailed": "停止當時正在執行的 {running} 台已照既定步驟做完，其中 {failed} 台沒有成功，原因看各台。",
+      "remaining": "還沒開始的 {cancelled} 台已取消，平台沒有連線。",
+      "inventory": "還沒開始連線的盤點也一併取消，可以到各台的「主機帳號盤點」重新盤點。",
+      "impact": {
+        "provision": "停下不會復原已經做完的事：已完成的 {done} 台，主機上的帳號與公鑰、平台上的專用帳號設定、第一次連線時記下的主機金鑰都還在。要不要在主機上移除，請另外決定。",
+        "remove": "停下不會復原已經做完的事：已完成的 {done} 台，主機上的專用帳號與平台上的設定都已移除。",
+        "verify": "這個工作沒有寫入任何主機。已經做完的測試登入、第一次連線時記下的主機金鑰都還在。",
+        "attach": "停下不會復原已經做完的事：已掛上的 {done} 台，專用帳號仍留在平台上。這個工作沒有寫入任何主機。",
+        "attachCheck": "停下不會復原已經做完的事：已掛上的 {done} 台，專用帳號仍留在平台上，已經做完的測試登入、第一次連線時記下的主機金鑰也都還在。這個工作沒有寫入任何主機。"
+      },
+      "interrupted": "停止當時有 {running} 台正在執行。工作中有 {interrupted} 台中斷，請查看各台結果。",
+      "flightFailed": "停止當時正在執行的那幾台裡，{failed} 台沒有成功，原因看各台。",
+      "before": "停止當時正在執行，照既定步驟做完：{result}",
+      "noScan": "盤點沒有執行：{reason}。",
+      "notCreated": "平台沒有連線，這台維持沒有專用帳號。",
+      "unchanged": "平台沒有連線，這台的專用帳號沒有變更。",
+      "auditStop": "工作 #{job_id} 停下：{reason}，還沒開始的 {count} 台已取消，沒有連線",
+      "aggregate": "共 {count} 次，從 {first} 至 {last}。",
+      "sourceReason": "API token 的來源位址不在允許來源網段內",
+      "reason": {
+        "EXECUTOR_HOST_TOKEN_REVOKED": "發起的 API token 已被撤銷",
+        "EXECUTOR_HOST_TOKEN_EXPIRED": "發起的 API token 已到期",
+        "EXECUTOR_HOST_TOKEN_OWNER_DISABLED": "API token 所屬的帳號已停用或刪除",
+        "EXECUTOR_HOST_TOKEN_RESTORED": "發起的 API token 已因還原失效",
+        "EXECUTOR_HOST_TOKEN_SCOPE_LOST": "API token 目前的有效權限不再涵蓋這台的專用帳號管理或這個工作的憑證"
+      },
+      "notStarted": {
+        "EXECUTOR_HOST_TOKEN_REVOKED": "API token 已被撤銷，沒有開始",
+        "EXECUTOR_HOST_TOKEN_EXPIRED": "API token 已到期，沒有開始",
+        "EXECUTOR_HOST_TOKEN_OWNER_DISABLED": "API token 所屬的帳號已停用或刪除，沒有開始",
+        "EXECUTOR_HOST_TOKEN_RESTORED": "API token 已因還原失效，沒有開始",
+        "EXECUTOR_HOST_TOKEN_SCOPE_LOST": "API token 目前的有效權限不再涵蓋這台的專用帳號管理或這個工作的憑證，沒有開始"
+      },
+      "outOfScope": "這個工作因 API token 失效而停下。你看得到的資產裡沒有因此取消的；整個工作的情形請洽有完整範圍的管理員。",
+      "blockedResult": "已拒絕，沒有執行任何操作",
+      "scopeStopped": "要處理這 {count} 台：工作結束後由有權限的人重試（沒有開始的台數預設不選，要自己勾選），或用另一把權限涵蓋它們的 API token 重新送出。",
+      "scopeResult": "已取消，沒有連線",
+      "scopeReason": "API token 目前的有效權限不再涵蓋這台的專用帳號管理或這個工作的憑證",
+      "scopePossible": "授權給它的角色不再管理這台、不能再使用這個工作的憑證，或所屬帳號 {user} 不再擔任這個角色",
+      "stopNext": "可由有權限的人重試（取消的台數預設不選，要自己勾選），或用另一把有效的 API token 重新送出",
+      "scopeAfter": "有效權限仍涵蓋的台數照常執行；這台可在工作結束後由有權限的人重試"
+    },
+    "attach": {
+      "pick": "用哪一筆共用憑證",
+      "accountHint": "沿用共用憑證上的帳號名稱，不能另外指定。",
+      "check": "掛上之後，接著測試登入與盤點",
+      "connect": "會連到主機：平台用 {account} 登入各台確認，通過後盤點這台的帳號。主機上還沒有這個帳號的會停在測試登入，專用帳號仍留在平台上；",
+      "deploy": "之後可以對那幾台「重新部署」，讓平台去建。",
+      "password": "請自行在主機上準備好帳號 {account} 與這組密碼後再重試。連續 5 台因密碼被拒時，平台會自動停下還沒開始的台數，避免鎖住主機上的帳號。",
+      "missing_public_key": "請自行在主機上準備好帳號 {account}，並放上與這把私鑰對應的公鑰後再重試。",
+      "invalid_account_name": "請自行在主機上準備好帳號 {account}，並放上這把金鑰的公鑰後再重試。",
+      "note": "先在平台掛上，再連到主機測試與盤點。不寫入主機，也不會用到各台的登入帳號。",
+      "exists": "這台已有專用帳號",
+      "existsHint": "不會覆寫。要換成這筆憑證，到該台資產的專用帳號區塊按「更換」。",
+      "platform": "不是以 SSH 管理的 Linux 主機",
+      "platformHint": "堡壘機專用帳號的批次動作目前只支援 Linux。",
+      "taken": "帳號名稱 {account} 在這台已被使用",
+      "takenHint": "這台的帳號表已有名為 {account} 的帳號（人員連線用）。同一台主機上帳號名稱不能重複。",
+      "skips": "略過的台數也會列在工作裡，狀態是「略過」，平台不會動它們。",
+      "first": "{n} 台平台還沒有記錄主機指紋",
+      "firstKey": "接著測試登入時會記下各台目前的指紋。這筆是金鑰，登入時不會送出密碼。請確認這些主機位於可信的網路中。",
+      "firstPassword": "這筆是密碼，測試登入時會把這組密碼送到這 {n} 台還沒核對過身分的主機，並記下各台目前的指紋。請確認這些主機位於可信的網路中；有疑慮時，回上一步取消勾選「接著測試登入與盤點」。",
+      "counts": "送出 {n} 台：執行 {m} 台，略過 {k} 台",
+      "yes": "會：先在平台掛上，再連到主機測試與盤點。不寫入主機",
+      "no": "不會：只在平台上掛上",
+      "after": "測試登入，接著盤點",
+      "afterOff": "不測試（之後可以用「只做測試登入與盤點」補做）",
+      "warning": "會把密碼送到 {n} 台第一次連線的主機",
+      "warningBody": "這 {n} 台平台還沒有記錄主機指紋，測試登入時會直接送出這組密碼。請確認這些主機位於可信的網路中。",
+      "submitNote": "送出後會開啟工作進度頁。掛上之後逐台測試登入要一段時間，可以離開那一頁，工作會在背景繼續。",
+      "onlyNote": "送出後會開啟工作進度頁。",
+      "submit": "送出 {n} 台，其中執行 {m} 台",
+      "submitAll": "送出 {n} 台",
+      "register": "掛上共用憑證",
+      "login": "測試登入",
+      "inventory": "盤點",
+      "progress": "要執行的 {m} 台已完成 {d} 台，還有 {r} 台；另有 {k} 台略過",
+      "end": "工作已結束：送出 {n} 台、執行 {m} 台，{a} 台已掛上專用帳號，其中 {p} 台測試登入通過",
+      "endHint": "這個工作連到主機測試登入，沒有寫入任何主機，也沒有用到各台的登入帳號。",
+      "complete": "工作已完成：{n} 台都已掛上專用帳號 {account}",
+      "completeHint": "沒有連到任何主機，也還沒有測試登入。主機上的帳號準備好之後，從下面接著做。",
+      "stop": "已自動停下：連續 5 台因密碼被拒，其餘 {n} 台沒有開始",
+      "stopBody": "同一組密碼再試下去，可能鎖住主機上的帳號，所以平台先停下。請先確認憑證庫裡 {id} 的密碼與主機上的一致，再按「重試…」。",
+      "result": "結果（送出的 {n} 台依步驟分類）",
+      "count": "台數",
+      "next": "下一步",
+      "inventory_started": "已掛上，測試登入通過",
+      "started": "已開始盤點各台主機上的帳號。",
+      "interruptedScan": "其中 {n} 台在盤點受理後中斷，盤點結果到各台的「主機帳號盤點」看。",
+      "inventory_not_accepted": "已掛上，測試登入通過，盤點沒有受理",
+      "notAccepted": "專用帳號可以用，只是盤點沒有開始，原因看各台。",
+      "retryInventory": "用「重試…」只重送盤點，不重做測試登入",
+      "inventory_cancelled": "已掛上，測試登入通過，盤點沒有執行",
+      "cancelledScan": "送出工作的 API token 在盤點連線之前失效，平台沒有連線盤點。",
+      "scanAgain": "到該台的「主機帳號盤點」重新盤點",
+      "login_failed": "已掛上，測試登入沒通過",
+      "failed": "專用帳號已留在平台上。在通過之前，這些台以專用帳號進行的改密與盤點會失敗。",
+      "verify": "只做測試登入與盤點（{n} 台）",
+      "redeploy": "重新部署（{n} 台）",
+      "runtime_skipped": "沒有掛上：執行時才略過",
+      "runtime": "送出後已被設定了其他專用帳號，平台不覆寫，也沒有連線。",
+      "replace": "要換成這筆憑證，到該台按「更換」",
+      "attach_failed": "沒有掛上：掛載沒有成功",
+      "registerFail": "在平台登錄專用帳號沒有成功，沒有連線。",
+      "retryAttach": "用上方的「重試…」再掛",
+      "precheck_skipped": "沒有掛上：送出前檢查就略過",
+      "precheck": "這些台已有專用帳號、不是以 SSH 管理的 Linux 主機、帳號名稱已被使用、還有未結束的工作，或憑證正在改密。平台沒有動這些台。",
+      "filter": "在下方清單選「略過」逐台查看",
+      "untested": "已掛上，還沒測試",
+      "untestedNote": "在測試登入通過之前，平台還不知道能不能用它登入。主機上已經準備好帳號的，選「只做測試登入與盤點」；還沒有的，選「重新部署」讓平台去建。",
+      "reason": "原因",
+      "filterHint": "點上方的計數依狀態篩選",
+      "rejected": "主機拒絕了 {account} 的登入",
+      "rejectedNote": "專用帳號已掛上。主機上可能還沒有這個帳號，或還沒放上這把金鑰的公鑰；平台分不出是哪一種。",
+      "existsTitle": "略過：這台已有專用帳號",
+      "before": "送出前檢查時就判定，平台沒有動這台。",
+      "during": "送出後這台已被設定了其他專用帳號，平台沒有覆寫，也沒有連線。要換成這筆憑證，到該台資產的專用帳號區塊按「更換」。",
+      "interruptedTitle": "盤點受理後中斷",
+      "interruptedHint": "已掛上、測試登入通過，盤點已受理。盤點結果看這台的「主機帳號盤點」，重試不會再發起一次。",
+      "interrupted": "執行途中中斷",
+      "attached": "專用帳號已掛上，還沒完成測試登入。",
+      "notAttached": "平台上還沒有掛上專用帳號，也沒有連到主機。",
+      "cancelNew": "平台沒有連線，這台還沒有掛上專用帳號。",
+      "cancelOld": "專用帳號先前已掛上，這次沒有連線。",
+      "reuse": "會開一個新的工作，選項沿用這一次，共用憑證是「{key}」。",
+      "hidden": "會沿用原選項和同一筆共用憑證，建立新工作。",
+      "retryAttachSome": "{n} 台先在平台掛上，再測試登入與盤點，不會寫入主機。",
+      "retryAttachAll": "{n} 台都還沒有掛上，會先在平台掛上，再測試登入與盤點，不會寫入主機。",
+      "retryOnly": "{n} 台在平台掛上，不測試登入，也不會連到主機。",
+      "retryScan": "{n} 台只重新發起盤點，不重做測試登入。",
+      "retryDone": "{n} 台的盤點先前已受理，只在新工作記為完成，不會再連線。",
+      "fromJob": "從工作 #{id} 的「{category}」開啟：{n} 台與動作已帶入。按「取消」會回到那一頁。",
+      "sourceRequired": "先選「從哪裡可以登入」的其中一項。",
+      "againHint": "就是上次連不到的那 {n} 台。連上時會記下目前的指紋，並送出各台預設帳號的密碼或金鑰。請確認這些主機位於可信的網路中。",
+      "sent": "已送出工作 #{id}：{action} {n} 台，正在開啟。",
+      "auditImport": "設定堡壘機專用帳號 {account}（匯入時設定，共用憑證 {id}）",
+      "auditJob": "設定堡壘機專用帳號 {account}（工作 #{job}，共用憑證 {id}）",
+      "auditSubmit": "送出工作 #{job}：掛上共用憑證，{n} 台（執行 {m} 台、略過 {k} 台；共用憑證 {id}，確認的總台數 {total}）",
+      "auditYes": "會：掛上之後測試登入，接著盤點",
+      "auditNo": "不會：只在平台上掛上",
+      "importMethod": "匯入資產時設定",
+      "jobMethod": "由工作 #{job}「掛上共用憑證」設定",
+      "flight": "停止當時有 {k} 台正在執行，會照既定步驟做完。",
+      "nonePassed": "停止當時正在執行的 {k} 台已做完，也都沒有通過測試登入。",
+      "somePassed": "停止當時正在執行的 {k} 台已做完，其中 {m} 台測試登入通過。",
+      "registerInterrupted": "在平台登錄專用帳號沒有成功，或掛上之前中斷，沒有連線。",
+      "cancelled": "沒有掛上：還沒開始就取消",
+      "continue": "用上方的「重試…」接著掛",
+      "cancelauto": "自動停下時還沒開始，平台上沒有替這些台掛上專用帳號，也沒有連到主機。",
+      "cancelmanual": "手動取消時還沒開始，平台上沒有替這些台掛上專用帳號，也沒有連到主機。",
+      "canceltoken": "API token 失效或有效權限不再涵蓋時還沒開始，平台上沒有替這些台掛上專用帳號，也沒有連到主機。",
+      "refused": "主機拒絕了 {account} 的登入 {n} 台。",
+      "passwordNote": "先確認密碼再試：每試一次，主機就多記一次密碼錯誤。",
+      "retryPassword": "預計有 {n} 台主機的堡壘機專用帳號使用這組密碼。",
+      "retrySelected": "本次選擇重試 {m} 台。",
+      "off": "不測試",
+      "importCount": "共 {n} 台",
+      "pending": "進行中",
+      "attachedNote": "專用帳號已掛上。",
+      "title": "堡壘機專用帳號：{n} 台",
+      "flightDone": "停止當時正在執行的 {k} 台已做完，結果看下方分類。",
+      "onlyFailed": "送出 {n} 台，已掛上 {a} 台，掛上失敗 {failed} 台。",
+      "keyRefused": "主機拒絕了 {account} 的登入 {n} 台（主機上可能還沒有這個帳號，或還沒放上這把金鑰的公鑰；平台分不出是哪一種）。",
+      "unreachable": "連不到主機 {n} 台（先確認位址、通訊埠與網路）。",
+      "noSudo": "登入成功，但沒有改密用的 sudo 規則 {n} 台。",
+      "deployEffect": "「重新部署」會到主機上建立帳號、寫好規則與公鑰。",
+      "cancelMixed": "這些台在開始前因不同原因取消，平台沒有掛上專用帳號，也沒有連到主機。各台原因看下方清單。",
+      "selectSource": "從這裡重新部署不能選「維持目前的設定」，請選擇從哪裡可以登入。",
+      "accountCheck": "主機上有沒有 {account}、是不是平台建立的，執行時逐台判定。沒有就由平台建立；已有同名帳號而且不是平台建立的，那台會停下、不動那個帳號。",
+      "firstDeploy": "連上時會記下目前的指紋，並送出各台預設帳號的密碼或金鑰。請確認這些主機位於可信的網路中。",
+      "verifyPassword": "測試登入時會把這組密碼送到這 {n} 台還沒核對過身分的主機，並記下各台目前的指紋。取消盤點仍會送出密碼。請確認這些主機位於可信的網路中，有疑慮時請取消這次操作。",
+      "batchPassword": "這組密碼完成後將在 {n} 台主機上作為堡壘機專用帳號（含這批 {m} 台）。",
+      "deploySubmit": "按下「送出」之後才會連到主機。送出後會開啟新工作的進度頁。"
     }
   },
   "hostInventory": {
@@ -11779,7 +12348,8 @@
       "failed": "沒有完成",
       "interrupted": "中斷",
       "none": "尚未盤點",
-      "unknown": "狀態：{value}"
+      "unknown": "狀態：{value}",
+      "cancelled": "已取消"
     },
     "line": {
       "never": "這台還沒有盤點過。",
@@ -11981,7 +12551,12 @@
       "INVENTORY_INTERRUPTED": "服務重新啟動，這次盤點中斷，先前的結果不變。",
       "INVENTORY_EXECUTOR_CHANGED": "開始執行時，這台的堡壘機專用帳號已被清除、更換或改名，平台沒有登入，也沒有改用其他帳號。",
       "INVENTORY_EXECUTOR_BUSY": "開始執行時，這台的堡壘機專用帳號正在改密，或等不到改密結束，平台沒有登入。改密完成後再試。",
-      "INVENTORY_EXECUTOR_UNAVAILABLE": "開始執行時，這台的堡壘機專用帳號沒有可用的秘密，平台沒有登入，也沒有改用其他帳號。請重新設定專用帳號。"
+      "INVENTORY_EXECUTOR_UNAVAILABLE": "開始執行時，這台的堡壘機專用帳號沒有可用的秘密，平台沒有登入，也沒有改用其他帳號。請重新設定專用帳號。",
+      "EXECUTOR_HOST_TOKEN_REVOKED": "這次盤點沒有開始：發起的 API token 已被撤銷，平台沒有連線。先前的結果不變。",
+      "EXECUTOR_HOST_TOKEN_EXPIRED": "這次盤點沒有開始：發起的 API token 已到期，平台沒有連線。先前的結果不變。",
+      "EXECUTOR_HOST_TOKEN_OWNER_DISABLED": "這次盤點沒有開始：API token 所屬的帳號已停用或刪除，平台沒有連線。先前的結果不變。",
+      "EXECUTOR_HOST_TOKEN_RESTORED": "這次盤點沒有開始：發起的 API token 已因還原失效，平台沒有連線。先前的結果不變。",
+      "EXECUTOR_HOST_TOKEN_SCOPE_LOST": "這次盤點沒有開始：API token 目前的有效權限不再涵蓋這台，平台沒有連線。先前的結果不變。"
     },
     "action": {
       "manage": "納管",
@@ -12054,7 +12629,9 @@
     "thisRun": "這次：{time}・{by}・{identity}",
     "previousResultNoTime": "上一次的結果",
     "skeletonLabel": "盤點完成後會在這裡列出結果",
-    "goExecutor": "前往專用帳號設定"
+    "goExecutor": "前往專用帳號設定",
+    "byViaToken": "{user}（經由 {badge} {name}）",
+    "notSignedIn": "沒有登入主機"
   },
   "keystrokeView": {
     "entry": {
@@ -12289,7 +12866,7 @@
   },
   "apiTokens": {
     "title": "API token",
-    "desc": "讓 Terraform 等工具代表你呼叫管理 API。建立時從你自己的管理角色中選擇要授權哪些，並為每個角色選「唯讀」或「讀寫」，它能做的事不會超過你；只限管理與設定，不能建立連線、看錄影、調閱機敏內容，也不能解封或操作金鑰。明文只在建立時顯示一次。",
+    "desc": "讓 Terraform 等工具代表你呼叫管理 API。建立時從你自己的管理角色中選擇要授權哪些，並為每個角色選「唯讀」或「讀寫」，它能做的事不會超過你；只限管理與設定，不能開啟互動式連線、看錄影、調閱機敏內容，也不能解封或操作金鑰。明文只在建立時顯示一次。",
     "create": "建立 API token",
     "summary": {
       "active": "可用",
@@ -12399,7 +12976,7 @@
       "summarySuperWrite": "可以讀取，也可以修改：管理員（全系統），也就是超級管理者能做的所有管理與設定。",
       "summarySync": "之後若你的某個角色被收回，它也會同步失去那個角色；角色指派回來時一併恢復。",
       "summaryNone": "還沒有選任何角色，這把 API token 什麼都不能做。",
-      "summaryScope": "只限管理與設定 API：不能建立連線、看錄影、調閱機敏內容，也不能解封或操作金鑰。",
+      "summaryScope": "只限管理與設定 API：不能開啟互動式連線（終端機、遠端桌面、檔案傳輸）、看錄影、調閱機敏內容，也不能解封或操作金鑰。",
       "summaryCidr": "來源限制：沿用你帳號的允許來源網段（{cidrs}），只有從這些位址發出的呼叫能使用。",
       "summaryNoCidr": "來源限制：你的帳號沒有設定允許來源網段，任何位址都能使用。需要限制時，請聯絡身分管理員為你的帳號設定。",
       "summaryAudit": "工具用它做的每一件事，操作日誌都記在你名下，並註明用的是哪一把。",
@@ -12423,7 +13000,8 @@
         "titleRead": "這把 API token 授權了系統安全管理員角色（唯讀）",
         "bodyRead": "設為唯讀時不能改變任何資料，但讀得到全系統安全政策、通知與告警設定。授權角色含系統安全管理員，建立後會發出系統告警「建立高權限 API token」，並記入操作日誌。",
         "titleWrite": "這把 API token 授權了系統安全管理員角色，並設為讀寫"
-      }
+      },
+      "summaryPlatformConnect": "平台自己連到主機的動作不在此限：授權的角色有專用帳號管理或主機帳號盤點的權限、而且設為讀寫時，它可以讓平台用保存的憑證連到主機，設定專用帳號、在主機上建立或移除帳號，以及發起測試登入與盤點。"
     },
     "reveal": {
       "title": "API token 已建立",

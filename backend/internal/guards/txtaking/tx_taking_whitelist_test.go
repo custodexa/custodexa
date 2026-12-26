@@ -221,6 +221,14 @@ var txTakingWhitelist = []txTakingEntry{
 		Reason: "一次送出多台時，每一台都要在取鎖後同交易重讀主體與資產歸屬並一次判定，判定與建立項目之間不得有指派或拓撲變動；預檢以一般連線呼叫同一方法，兩邊口徑一致；只讀、不取鎖、不寫表。",
 	},
 	{
+		CallerFile: "internal/modules/asset/host_inventory_service.go",
+		Callee:     "ManageableAssets",
+		OriginalSites: []string{
+			"（新增）由 API token 發起的盤點在撥號之前經 asset 端窄介面呼叫 authz",
+		},
+		Reason: "撥號之前重驗 token 當下的授權是否仍涵蓋這台資產；以一般連線呼叫，不在寫入交易內，與主機動作的工作共用同一個判定；只讀、不取鎖、不寫表。",
+	},
+	{
 		CallerFile: "internal/modules/asset/executor_host_job_read.go",
 		Callee:     "ManagementReach",
 		OriginalSites: []string{
@@ -692,6 +700,22 @@ var txTakingWhitelist = []txTakingEntry{
 			"（新增）批次新增資產的逐列節點範圍判定，預檢與提交共用（asset_import_scope.go:91、:100）",
 		},
 		Reason: "提交時在拓撲序列化鎖之後、於同一交易以交易內視圖重算逐列範圍（asset_import_scope.go:162），判定與寫入之間不得有指派或拓撲變動；預檢（asset_import_validate.go:137）傳入的是一般連線、不在任何交易內。與單筆建立同一個判定方法，只讀、不取鎖、不寫表。",
+	},
+	{
+		CallerFile: "internal/modules/asset/asset_import_executor.go",
+		Callee:     "ExecutorCoversNodes",
+		OriginalSites: []string{
+			"批次新增在預檢與提交時檢查每列目的節點是否在專用帳號管理與憑證掛載範圍內（asset_import_executor.go:92 checkExecutorNodes）",
+		},
+		Reason: "提交時在拓撲鎖後以同一交易重解主體與管理範圍，避免預檢後撤權或節點變動仍生效。預檢使用一般連線。只讀授權來源與節點範圍，不取鎖、不寫表。",
+	},
+	{
+		CallerFile: "internal/modules/asset/executor_login_check.go",
+		Callee:     "AuthorizeExecutorManage",
+		OriginalSites: []string{
+			"直接發起的測試登入在取得互斥之後、取用憑證之前重驗發起者（executor_login_check.go:125 recheckInitiator）",
+		},
+		Reason: "傳入的是一般連線、不在任何交易內：等候互斥期間 token 可能失效、授權可能撤回，所以在連線之前以當下的授權再判定一次。與設定專用帳號同一個判定方法，只讀、不取鎖、不寫表。",
 	},
 	{
 		CallerFile: "internal/modules/asset/asset_write_scope_tx.go",
@@ -1291,10 +1315,11 @@ func TestTxTakingCrossModuleWritesAreWhitelisted(t *testing.T) {
 	// 批次改密建立交易的拓撲鎖與兩道範圍化判定三處、改密讀取投影（批次、候選、計畫記錄與可見性）
 	// 的資產範圍與憑證歸屬判定、候選清除與計畫寫入的拓撲鎖與範圍判定共九處（鎖不寫表、判定皆只讀）
 	// ＝八十處；新增資產在建立交易內以送出節點判定建立憑證能力一處（只讀）、存取政策覆寫的建立與批次新增
-	// 範圍判定一處、單台覆寫清單的範圍投影與集合套用兩處（皆只讀）＝八十四處；角色指派的節點範圍寫入在同交易內推進權限版本一處＝八十五處；節點範圍指派寫入在同交易內檢查節點存在（asset 的節點存在讀取，只讀）一處＝八十六處；範圍化管理範本種入資料步驟在單一交易內的權限狀態比對與權限版本推進兩處＝八十八處；堡壘機專用帳號設定與清除交易在取鎖後的範圍判定一處（只讀）＝八十九處；主機動作送出交易在取鎖後對整批資產的範圍判定一處（只讀）＝九十處；主機動作工作的取消與重試交易在取鎖後的可見與持有判定一處（只讀）＝九十一處。調整此數字必須連同
+	// 範圍判定一處、單台覆寫清單的範圍投影與集合套用兩處（皆只讀）＝八十四處；角色指派的節點範圍寫入在同交易內推進權限版本一處＝八十五處；節點範圍指派寫入在同交易內檢查節點存在（asset 的節點存在讀取，只讀）一處＝八十六處；範圍化管理範本種入資料步驟在單一交易內的權限狀態比對與權限版本推進兩處＝八十八處；堡壘機專用帳號設定與清除交易在取鎖後的範圍判定一處（只讀）＝八十九處；主機動作送出交易在取鎖後對整批資產的範圍判定一處（只讀）＝九十處；主機動作工作的取消與重試交易在取鎖後的可見與持有判定一處（只讀）＝九十一處；由 API token 發起的盤點在撥號之前的範圍判定一處（一般連線、只讀）＝九十二處。
+	// 匯入專用帳號的目的節點範圍判定一處（預檢與提交共用，只讀）＝九十三處。直接發起的測試登入在連線之前的範圍判定一處（一般連線、只讀）＝九十四處。調整此數字必須連同
 	// 上方 txTakingWhitelist 的登記與其理由一起改——這正是「新增 tx-taking 呼叫點
 	// 要被看見」的機制，不是可以隨手放寬的門檻。
-	const expectedTxTakingSites = 91
+	const expectedTxTakingSites = 94
 	total := 0
 	for _, e := range txTakingWhitelist {
 		total += len(e.OriginalSites)

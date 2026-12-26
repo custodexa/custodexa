@@ -79,6 +79,14 @@ func (s *jobScope) ManageableAssets(_ context.Context, db *gorm.DB, _ []string, 
 	return out, nil
 }
 
+func (s *jobScope) VisibleAssets(_ context.Context, ids []uint) (map[uint]bool, error) {
+	out := map[uint]bool{}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
 func (s *jobScope) AccountVisibleAssets(_ context.Context, ids []uint) (map[uint]bool, error) {
 	out := map[uint]bool{}
 	for _, id := range ids {
@@ -111,9 +119,13 @@ type jobEnv struct {
 	noScan bool
 }
 
-func (e *jobEnv) RunForJob(_ context.Context, assetID uint, _ InventoryActor, _ uint) (*ExecutorLoginCheckResult, error) {
+func (e *jobEnv) RunForJob(_ context.Context, assetID uint, actor InventoryActor, _ uint) (*ExecutorLoginCheckResult, error) {
 	if e.checkErr != nil {
 		return e.checkErr(assetID)
+	}
+	// 與真的測試登入相同：撥號之前記下
+	if err := markHostItemDialing(e.db, actor.HostItemID); err != nil {
+		return nil, ErrExecutorCheckInternal
 	}
 	return e.check(assetID), nil
 }
@@ -147,7 +159,7 @@ func newJobEnv(t *testing.T, db *gorm.DB) *jobEnv {
 	t.Helper()
 	e := &jobEnv{executorFixture: newExecutorFixture(t, db), t: t, scope: &jobScope{outside: map[uint]bool{}, limited: map[uint]bool{}},
 		policy: &jobPolicy{list: itemTestSources}}
-	require.NoError(t, db.AutoMigrate(&model.ExecutorHostJob{}, &model.ExecutorHostJobItem{}, &model.CredentialJobAuthorization{}, &model.AssetHostKey{}, &model.ExecutorLoginCheck{}))
+	require.NoError(t, db.AutoMigrate(&model.ExecutorHostJob{}, &model.ExecutorHostJobItem{}, &model.CredentialJobAuthorization{}, &model.AssetHostKey{}, &model.ExecutorLoginCheck{}, &model.HostAccountScan{}))
 	// 部分唯一索引只由 migration 建立
 	require.NoError(t, db.Exec("CREATE UNIQUE INDEX uniq_executor_host_job_items_active ON executor_host_job_items (asset_id) WHERE status IN ('queued','running')").Error)
 	e.host = func(context.Context, uint, hostRequest) hostRunResult {
@@ -160,16 +172,26 @@ func newJobEnv(t *testing.T, db *gorm.DB) *jobEnv {
 		e.mu.Lock()
 		e.dialed = append(e.dialed, dc.AssetID)
 		e.mu.Unlock()
+		if q.dialing() != nil {
+			return hostFailure(model.ExecutorHostUnexpected)
+		}
 		return e.host(ctx, dc.AssetID, q)
 	}
 	e.service()
 	return e
 }
 
+// usableToken 一律仍可使用的 API token。重驗本身在 executor_host_job_token_test.go 以真的 token 測。
+type usableToken struct{}
+
+func (usableToken) RecheckAPIToken(ctx context.Context, _ *gorm.DB, _ uint) (context.Context, string, error) {
+	return ctx, "", nil
+}
+
 // service 重新建立工作服務，等同行程重啟：記憶體裡的狀態都沒了，資料庫還在。
 func (e *jobEnv) service() {
 	e.jobs = NewExecutorHostJobService(e.db, ExecutorHostJobDeps{Executors: e.exec, Items: e.items, Scope: e.scope,
-		Policies: e.policy, Ownership: globalOwnershipScopeForTest{}})
+		Policies: e.policy, Ownership: globalOwnershipScopeForTest{}, Tokens: usableToken{}})
 	e.jobs.workers.poll = 20 * time.Millisecond
 }
 
@@ -432,7 +454,7 @@ func TestExecutorHostPrecheckReasonsAndNoSideEffects(t *testing.T) {
 			if tc.reason == "" {
 				assert.Equal(t, 1, got.RunCount)
 				assert.True(t, got.Items[0].FirstContact)
-				assert.Equal(t, 1, got.FirstContactCount)
+				assert.Equal(t, 1, *got.FirstContactCount)
 				return
 			}
 			// 送出以同樣的判定略過，不進佇列；工作直接結束

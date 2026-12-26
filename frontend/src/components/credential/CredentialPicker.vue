@@ -177,7 +177,7 @@ const executorOptionMeta = (item) => {
   if (item.purpose === 'login') return reason
   if (reason) return [t(`enum.credentialSecretType.${item.secret_type}`), reason].join(' · ')
   const parts = executorAccountMeta(item)
-  if (item.purpose === 'executor') parts.push(t('assetExecutor.dialog.executorUse', { count: item.binding_count || 0 }))
+  if (item.purpose === 'executor') parts.push(t('assetExecutor.dialog.executorUse', { count: item.binding_count || 0 }, item.binding_count || 0))
   return parts.join(' · ')
 }
 

@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 
@@ -21,26 +22,48 @@ var _ asset.ExecutorScopePort = (*AssetWriteScope)(nil)
 // errExecutorDecisionInconsistent 判定結果與拒絕值的組合不合法，不放行。
 var errExecutorDecisionInconsistent = errors.New("authz: inconsistent executor manage decision")
 
-// executorManagePrincipal 判定該用的主體：請求路徑取請求主體；背景工作（主機動作的工作）沒有請求主體，
-// 只在帶背景發起者標示時以該帳號當下的完整身分判定。兩者皆無回 nil，判定器據此拒絕。
-func executorManagePrincipal(ctx context.Context) *Principal {
-	if p := PrincipalFromContext(ctx); p != nil {
-		return p
+// executorManagePrincipal 判定該用的主體：請求路徑取請求主體；背景工作（主機動作的工作）只在帶背景發起者標示時判定，
+// 由 API token 發起的取 ctx 內帶角色限定的主體，其餘以該帳號當下的完整身分。兩者皆無回 nil，判定器據此拒絕。
+//
+// 背景的身分沒有經過認證，所以先以 db 確認帳號存在而且啟用，ctx 內的主體就是這個發起者時也一樣；不成立時 active 為
+// false，呼叫端照沒有這項能力處理。查詢失敗回錯誤，不當成停用。請求主體在認證時已經查過，不重查。
+func executorManagePrincipal(ctx context.Context, db *gorm.DB) (p *Principal, active bool, err error) {
+	bound := PrincipalFromContext(ctx)
+	id, background := model.BackgroundInitiatorFrom(ctx)
+	if !background || bound != nil && bound.UserID != id {
+		return bound, true, nil
 	}
-	id, ok := model.BackgroundInitiatorFrom(ctx)
-	if !ok {
-		return nil
+	if db == nil {
+		return nil, false, errScopeNilTx
 	}
-	p, _ := CredentialActorPrincipal(ctx, id)
-	return p
+	var n int64
+	if err := db.Model(&model.User{}).Where("id = ? AND active = ?", id, true).Count(&n).Error; err != nil {
+		return nil, false, fmt.Errorf("讀取背景發起者的帳號狀態失敗: %w", err)
+	}
+	if n == 0 {
+		return nil, false, nil
+	}
+	if bound != nil {
+		return bound, true, nil
+	}
+	p, _ = CredentialActorPrincipal(ctx, id)
+	return p, true, nil
 }
 
-// AuthorizeExecutorManage 對 assetID 判定 asset:executor-manage。
+// AuthorizeExecutorManage 對 assetID 判定 asset:executor-manage。背景發起者的帳號已停用或刪除時，
+// 回與沒有這項能力相同的拒絕。
 func (w *AssetWriteScope) AuthorizeExecutorManage(ctx context.Context, db *gorm.DB, assetID uint) error {
 	if w == nil || w.e == nil || w.e.topo == nil {
 		return errAssetWriteScopeUnwired
 	}
-	res, denied, err := w.e.DecideWithDenial(db, executorManagePrincipal(ctx), PermAssetExecutorManage, AssetTarget(assetID))
+	principal, active, err := executorManagePrincipal(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return &AssetWriteCapabilityError{Perm: PermAssetExecutorManage}
+	}
+	res, denied, err := w.e.DecideWithDenial(db, principal, PermAssetExecutorManage, AssetTarget(assetID))
 	if err != nil {
 		return err
 	}

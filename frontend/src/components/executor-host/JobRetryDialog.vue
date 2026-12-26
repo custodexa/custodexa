@@ -46,7 +46,7 @@
             :data-test="`retry-group-${g.category}-${g.reason_code}`"
             @update:model-value="(v) => toggle(g, v === true)"
           >
-            {{ retryGroupTitle(g, job.retry_groups) }}
+            {{ retryGroupTitle(g, job.retry_groups, job.action) }}
           </el-checkbox>
           <span class="n">{{ g.count }}</span>
         </div>
@@ -84,6 +84,7 @@
       v-if="changed && picked.length"
       v-model="ack"
       scope="retry"
+      :password="job.action === 'attach' && job.attach_credential?.secret_type === 'password'"
       :total="changed.total"
       :changed-from="changed.from"
       :count="count"
@@ -105,7 +106,7 @@
         data-test="retry-submit"
         @click="onSubmit"
       >
-        {{ picked.length ? t('executorHost.retry.submit', { n: count }) : t('executorHost.retry.submitNone') }}
+        {{ picked.length ? t('executorHost.retry.submit', { n: count }, count) : t('executorHost.retry.submitNone') }}
       </el-button>
     </template>
   </HostDialogShell>
@@ -240,7 +241,7 @@ function onRejected(err) {
     error.value = { title: t('executorHost.retry.invalidGroups'), body: '' }
     emit('refresh')
   } else if (code === 'NOTFOUND_BATCH_ITEMS_UNAVAILABLE') {
-    error.value = { title: failed, body: t('executorHost.retry.unavailable', { n: params?.count ?? count.value }) }
+    error.value = { title: failed, body: t('executorHost.retry.unavailable', { n: params?.count ?? count.value }, params?.count ?? count.value) }
   } else {
     error.value = { title: e.title || failed, body: e.body, removeChanged: code === REMOVE_CHANGED }
     if (code === REMOVE_CHANGED) removeNow.value = { created: params?.created || 0, adopted: params?.adopted || 0 }

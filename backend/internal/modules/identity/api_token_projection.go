@@ -17,6 +17,20 @@ import (
 // 某個授權角色「目前有效」＝所屬帳號當下至少有一筆該角色的有效指派（直接或經群組皆算）；節點範圍的
 // 指派在範圍內節點全數消失時不生效。角色被刪除後仍列出並保留當時名稱，視為不生效。
 
+// APITokenOwnerName 一把 token 所屬帳號的登入帳號，在呼叫端的交易內查；token 已撤銷、帳號已刪除時照樣查得到，
+// 查無時回空字串。
+func APITokenOwnerName(tx *gorm.DB, tokenID uint) (string, error) {
+	var names []string
+	if err := tx.Unscoped().Model(&model.User{}).Where("id IN (?)", tx.Unscoped().Model(&model.APIToken{}).Select("user_id").Where("id = ?", tokenID)).
+		Limit(1).Pluck("username", &names).Error; err != nil {
+		return "", fmt.Errorf("查詢 API token 的所屬帳號失敗: %w", err)
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	return names[0], nil
+}
+
 // APITokenStatus 清單狀態。
 type APITokenStatus string
 

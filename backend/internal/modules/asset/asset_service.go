@@ -77,6 +77,7 @@ const (
 
 // AssetService 資產管理服務
 type AssetService struct {
+	importExecutor *AssetExecutorService
 	// crypto 憑證加解密。**ColumnCodec**：
 	// 介面上**沒有** Encrypt(plaintext)，故持有者在**建構上**不可能寫出無 AAD 的
 	// enc:v 密文——「cutover 後只產 enc:a1」是結構保證而非執行期政策判斷。
@@ -504,11 +505,12 @@ var assetNameMu sync.Mutex
 // preparedAsset 交易外驗證與組裝完成、待交易內寫入的一台資產。
 // 單筆建立與批次匯入共用：交易外的驗證只供提早回報，交易內以鎖住的當下狀態重驗
 type preparedAsset struct {
-	asset              *model.Asset
-	nodeIDs            []uint
-	sharedCredentialID uint
-	passwordEnc        string
-	privateKeyEnc      string
+	executorCredentialID uint
+	asset                *model.Asset
+	nodeIDs              []uint
+	sharedCredentialID   uint
+	passwordEnc          string
+	privateKeyEnc        string
 	// privateKeyPublic 私鑰對應的公鑰（隨私鑰密文寫入版本列；無私鑰時為空）
 	privateKeyPublic string
 	createdBy        uint
@@ -962,6 +964,7 @@ func (s *AssetService) createPreparedTx(ctx context.Context, tx *gorm.DB, p *pre
 
 	// 交易以帶操作者的 ctx 寫入：AfterCreate hook 由此取操作者。以 assetInsertRow 寫入，
 	// 停用建立時資料列一寫入即為停用，hook 看到的也是停用（見該型別）
+	stampCreatedAddress(ctx, asset)
 	if err := insertAssetRowTx(tx.WithContext(ctx), asset); err != nil {
 		return preparedCreateResult{}, fmt.Errorf("建立資產失敗: %w", err)
 	}
@@ -1637,6 +1640,7 @@ func (s *AssetService) Update(ctx context.Context, id uint, req *UpdateAssetRequ
 		txCtx = context.WithValue(txCtx, "username", username)
 
 		// 儲存到資料庫（會觸發 AfterUpdate Hook；hook 與本交易同一連線，失敗即整筆回滾）
+		stampUpdatedAddress(ctx, fresh, asset)
 		if err := tx.WithContext(txCtx).Save(asset).Error; err != nil {
 			return fmt.Errorf("更新資產失敗: %w", err)
 		}
@@ -2545,7 +2549,7 @@ func (s *AssetService) testSSHDirect(ctx context.Context, assetID uint, creds *A
 	userID, username := model.UserFromContext(ctx)
 	hostKeyCB, hostKeyResult := s.hostKeys.CallbackFor(HostKeyDialContext{
 		AssetID: assetID, Path: HostKeyPathConnectionTest, UserID: userID, Username: username,
-		AccountID: creds.AccountID, ClientIP: clientIPFromContext(ctx),
+		AccountID: creds.AccountID, ClientIP: clientIPFromContext(ctx), AddressSetter: HostKeyAddressSetterOf(asset),
 	})
 	client, err := dialSSHProbe(context.Background(), fmt.Sprintf("%s:%d", asset.Host, asset.Port), creds.Username, password, creds.PrivateKey, hostKeyCB, time.Duration(timeout)*time.Second)
 	creds.Destroy()

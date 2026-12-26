@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/custodexa/backend/internal/apierror"
+	"github.com/custodexa/backend/internal/database"
 	"github.com/custodexa/backend/internal/model"
 )
 
@@ -32,6 +33,7 @@ const (
 
 // 欄名：CSV 表頭與列錯誤的 field 共用同一組機器名
 const (
+	importFieldExecutor     = "executor_credential_id"
 	importFieldName         = "name"
 	importFieldProtocol     = "protocol"
 	importFieldHost         = "host"
@@ -107,9 +109,10 @@ type ImportRow struct {
 	Port *int `json:"port"`
 	// CredentialID 共用憑證編號；null＝待配憑證。以有號整數承接，使 0 與負數
 	// 能以列錯誤回報而不是整份解碼失敗
-	CredentialID *int64 `json:"credential_id"`
-	Tags         string `json:"tags"`
-	NodeIDs      []uint `json:"node_ids"`
+	CredentialID         *int64 `json:"credential_id"`
+	ExecutorCredentialID *int64 `json:"executor_credential_id,omitempty"`
+	Tags                 string `json:"tags"`
+	NodeIDs              []uint `json:"node_ids"`
 	// NodePaths 以全路徑指定節點（CSV 來源）。帶此欄時路徑為準：預檢解析成節點，
 	// 寫入時於交易內重算每個節點的當下全路徑比對，預檢後節點被改名或搬移即本次匯入回 409
 	NodePaths    []string `json:"node_paths,omitempty"`
@@ -123,14 +126,16 @@ type ImportRow struct {
 
 // ImportRequest 預檢與寫入端點的 JSON 本文
 type ImportRequest struct {
-	Source string      `json:"source"`
-	Rows   []ImportRow `json:"rows"`
+	ConfirmedExecutorTotals map[uint]int `json:"confirmed_executor_totals"`
+	Source                  string       `json:"source"`
+	Rows                    []ImportRow  `json:"rows"`
 }
 
 // ImportBatch 一批待驗證的列（JSON 直送或 CSV 解析而來）
 type ImportBatch struct {
-	Source string
-	Rows   []ImportRow
+	ConfirmedExecutorTotals map[uint]int
+	Source                  string
+	Rows                    []ImportRow
 	// raw／parseErrs 只由 CSV 解析產生：無法轉型的格原文與其錯誤，與 Rows 同索引
 	raw       []map[string]string
 	parseErrs [][]ImportFieldError
@@ -152,6 +157,7 @@ type ImportCredentialRef struct {
 
 // ImportResolved 系統將如何解讀這一列（寫入前讓使用者看見）
 type ImportResolved struct {
+	Executor      *ImportExecutorRef   `json:"executor,omitempty"`
 	PortDefaulted bool                 `json:"port_defaulted"`
 	Credential    *ImportCredentialRef `json:"credential,omitempty"`
 	NodePaths     []string             `json:"node_paths"`
@@ -179,16 +185,18 @@ type ImportSummary struct {
 
 // ImportPreview 預檢回應
 type ImportPreview struct {
-	OK      bool              `json:"ok"`
-	Summary ImportSummary     `json:"summary"`
-	Rows    []ImportRowReport `json:"rows"`
+	ExecutorTotals map[uint]int      `json:"executor_totals,omitempty"`
+	OK             bool              `json:"ok"`
+	Summary        ImportSummary     `json:"summary"`
+	Rows           []ImportRowReport `json:"rows"`
 }
 
 // ImportResult 寫入成功回應
 type ImportResult struct {
-	Created           int    `json:"created"`
-	CredentialPending int    `json:"credential_pending"`
-	AssetIDs          []uint `json:"asset_ids"`
+	Executors         []*ImportExecutorRef `json:"executors,omitempty"`
+	Created           int                  `json:"created"`
+	CredentialPending int                  `json:"credential_pending"`
+	AssetIDs          []uint               `json:"asset_ids"`
 }
 
 // ImportFileError 檔案層錯誤：整份拒收，不做逐列驗證
@@ -206,7 +214,10 @@ type ImportRowsInvalidError struct{ Preview *ImportPreview }
 func (e *ImportRowsInvalidError) Error() string { return "asset import has invalid rows" }
 
 // ImportStateChangedError 交易內重驗失敗：整筆回滾，Rows 標出出事的列與原因
-type ImportStateChangedError struct{ Rows []ImportRowReport }
+type ImportStateChangedError struct {
+	Rows           []ImportRowReport
+	ExecutorTotals map[uint]int
+}
 
 func (e *ImportStateChangedError) Error() string { return "asset import state changed; rolled back" }
 
@@ -241,7 +252,7 @@ func DecodeImportJSON(data []byte) (*ImportBatch, error) {
 	default:
 		return nil, &ImportFileError{Code: apierror.CodeBadRequestFormat}
 	}
-	return &ImportBatch{Source: req.Source, Rows: req.Rows}, nil
+	return &ImportBatch{Source: req.Source, Rows: req.Rows, ConfirmedExecutorTotals: req.ConfirmedExecutorTotals}, nil
 }
 
 // unknownJSONField 自 encoding/json 的未知欄位錯誤取欄名（錯誤字串只含欄名、不含值）
@@ -272,7 +283,7 @@ func (s *AssetService) PreviewImport(ctx context.Context, batch *ImportBatch) (*
 		return nil, err
 	}
 	// 欄位級能力：任一列缺能力即整批拒絕，預檢與寫入套用同一判定
-	if _, err := requireFieldCapabilities(ctx, importRestrictedFields(batch.Rows)); err != nil {
+	if err := requireImportFields(ctx, batch); err != nil {
 		return nil, err
 	}
 	// 掛既有憑證的列需掛載能力：與單筆建立同一判定，先於任何憑證載入；
@@ -281,6 +292,9 @@ func (s *AssetService) PreviewImport(ctx context.Context, batch *ImportBatch) (*
 	if err := s.importCredentialScope(ctx, nil, sc, importCredentialIDs(batch.Rows)); err != nil {
 		return nil, err
 	}
-	preview, _, err := s.validateImportBatch(ctx, batch, 0, "", sc)
+	preview, prepared, err := s.validateImportBatch(ctx, batch, 0, "", sc)
+	if err == nil && preview.OK {
+		preview.ExecutorTotals, err = importExecutorTotals(database.DB, prepared)
+	}
 	return preview, err
 }

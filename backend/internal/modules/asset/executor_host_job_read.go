@@ -105,22 +105,43 @@ func (s *ExecutorHostJobService) visibleJob(ctx context.Context, db *gorm.DB, id
 	return &rows[0], v, nil
 }
 
+// APITokenLabel 發起某件事的 API token：識別與當時的名稱。由人發起的為 nil。
+type APITokenLabel struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
+func apiTokenLabel(id *uint, name *string) *APITokenLabel {
+	if id == nil {
+		return nil
+	}
+	out := &APITokenLabel{ID: *id}
+	if name != nil {
+		out.Name = *name
+	}
+	return out
+}
+
 // ExecutorHostJobRow 清單的一列。
 type ExecutorHostJobRow struct {
+	RunLoginCheck *bool `json:"run_login_check"`
 	// 範圍外的台數，不指出是哪幾台
 	disclosure.AssetCountField
-	ID              uint                   `json:"id"`
-	Action          string                 `json:"action"`
-	Status          string                 `json:"status"`
-	StopReason      string                 `json:"stop_reason"`
-	ItemCount       int                    `json:"item_count"`
-	Counts          ExecutorHostItemCounts `json:"counts"`
-	SingleAsset     *ExecutorHostAssetRef  `json:"single_asset"`
-	RetryOfJobID    *uint                  `json:"retry_of_job_id"`
-	InitiatedBy     uint                   `json:"initiated_by"`
-	InitiatedByName string                 `json:"initiated_by_name"`
-	CreatedAt       time.Time              `json:"created_at"`
-	EndedAt         *time.Time             `json:"ended_at"`
+	ID           uint                   `json:"id"`
+	Action       string                 `json:"action"`
+	Status       string                 `json:"status"`
+	StopReason   string                 `json:"stop_reason"`
+	ItemCount    int                    `json:"item_count"`
+	Counts       ExecutorHostItemCounts `json:"counts"`
+	SingleAsset  *ExecutorHostAssetRef  `json:"single_asset"`
+	RetryOfJobID *uint                  `json:"retry_of_job_id"`
+	// RetryOfAPIToken 原工作由 API token 送出時的那一把；看不到原工作的人也讀得到，用來說明這次重試沿用誰的設定
+	RetryOfAPIToken *APITokenLabel `json:"retry_of_api_token"`
+	InitiatedBy     uint           `json:"initiated_by"`
+	InitiatedByName string         `json:"initiated_by_name"`
+	APIToken        *APITokenLabel `json:"api_token"`
+	CreatedAt       time.Time      `json:"created_at"`
+	EndedAt         *time.Time     `json:"ended_at"`
 }
 
 func outOfScopeAssets(n int) disclosure.AssetCountField {
@@ -195,12 +216,28 @@ func (s *ExecutorHostJobService) jobRows(v hostJobView, jobs []model.ExecutorHos
 		counts[c.JobID].add(c.Status, c.N)
 		inScope[c.JobID] += c.N
 	}
-	var stopped, visible []uint
-	if err := s.db.Model(&model.ExecutorHostJobItem{}).Where("job_id IN ? AND reason_code = ?", ids, model.ExecutorHostConsecutiveAuthFailures).
-		Distinct().Pluck("job_id", &stopped).Error; err != nil {
+	var stops []struct {
+		JobID      uint
+		ReasonCode string
+	}
+	if err := s.db.Model(&model.ExecutorHostJobItem{}).Where("job_id IN ? AND reason_code IN ?", ids, hostJobStopReasons()).
+		Distinct("job_id", "reason_code").Order("job_id, reason_code").Scan(&stops).Error; err != nil {
 		return nil, fmt.Errorf("查詢自動停下的工作失敗: %w", err)
 	}
+	stopped := map[uint]string{}
+	for _, r := range stops {
+		stopped[r.JobID] = r.ReasonCode
+	}
+	var visible []uint
+	originTokens := map[uint]*APITokenLabel{}
 	if len(origins) > 0 {
+		var rows []model.ExecutorHostJob
+		if err := s.db.Select("id", "api_token_id", "api_token_name").Where("id IN ? AND api_token_id IS NOT NULL", origins).Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("查詢原工作的 API token 失敗: %w", err)
+		}
+		for _, r := range rows {
+			originTokens[r.ID] = apiTokenLabel(r.APITokenID, r.APITokenName)
+		}
 		if err := v.jobs(s.db).Where("executor_host_jobs.id IN ?", origins).Pluck("executor_host_jobs.id", &visible).Error; err != nil {
 			return nil, fmt.Errorf("查詢原工作失敗: %w", err)
 		}
@@ -211,19 +248,25 @@ func (s *ExecutorHostJobService) jobRows(v hostJobView, jobs []model.ExecutorHos
 	}
 	for i := range jobs {
 		j := &jobs[i]
-		out[i] = ExecutorHostJobRow{ID: j.ID, Action: j.Action, Status: j.Status, ItemCount: inScope[j.ID], AssetCountField: outOfScopeAssets(j.ItemCount - inScope[j.ID]),
-			SingleAsset: single[j.ID], InitiatedBy: j.InitiatedBy, InitiatedByName: j.InitiatedByName, CreatedAt: j.CreatedAt, EndedAt: j.EndedAt}
+		out[i] = ExecutorHostJobRow{ID: j.ID, RunLoginCheck: j.RunLoginCheck, Action: j.Action, Status: j.Status, ItemCount: inScope[j.ID], AssetCountField: outOfScopeAssets(j.ItemCount - inScope[j.ID]),
+			SingleAsset: single[j.ID], InitiatedBy: j.InitiatedBy, InitiatedByName: j.InitiatedByName, CreatedAt: j.CreatedAt, EndedAt: j.EndedAt,
+			APIToken: apiTokenLabel(j.APITokenID, j.APITokenName), StopReason: stopped[j.ID]}
 		if c := counts[j.ID]; c != nil {
 			out[i].Counts = *c
 		}
-		if slices.Contains(stopped, j.ID) {
-			out[i].StopReason = model.ExecutorHostConsecutiveAuthFailures
-		}
-		if j.RetryOfJobID != nil && slices.Contains(visible, *j.RetryOfJobID) {
-			out[i].RetryOfJobID = j.RetryOfJobID
+		if j.RetryOfJobID != nil {
+			out[i].RetryOfAPIToken = originTokens[*j.RetryOfJobID]
+			if slices.Contains(visible, *j.RetryOfJobID) {
+				out[i].RetryOfJobID = j.RetryOfJobID
+			}
 		}
 	}
 	return out, nil
+}
+
+// hostJobStopReasons 讓整個工作停下、其餘排隊中的一次取消的原因。
+func hostJobStopReasons() []string {
+	return append([]string{model.ExecutorHostConsecutiveAuthFailures}, model.ExecutorHostTokenStopReasons()...)
 }
 
 // singleAssets 只有一台的工作各是哪一台，以工作識別為鍵；範圍外的不在裡面。
@@ -286,8 +329,18 @@ type ExecutorHostReasonCount struct {
 
 // ExecutorHostAutoStop 連續驗證失敗而停下的說明。InFlight 是停下當時正在執行、之後照常做完的。
 type ExecutorHostAutoStop struct {
+	InFlightPassed *int      `json:"in_flight_passed"`
 	At             time.Time `json:"at"`
 	Threshold      int       `json:"threshold"`
+	CancelledCount int       `json:"cancelled_count"`
+	InFlightCount  int       `json:"in_flight_count"`
+	InFlightFailed int       `json:"in_flight_failed"`
+}
+
+// ExecutorHostTokenStop 因 API token 不能再使用而停下的說明。台數只計讀取者範圍內的。
+type ExecutorHostTokenStop struct {
+	ReasonCode     string    `json:"reason_code"`
+	At             time.Time `json:"at"`
 	CancelledCount int       `json:"cancelled_count"`
 	InFlightCount  int       `json:"in_flight_count"`
 	InFlightFailed int       `json:"in_flight_failed"`
@@ -314,28 +367,43 @@ type ExecutorHostNotices struct {
 	NotReady          ExecutorHostNotReady `json:"not_ready"`
 }
 
+// ExecutorHostAttachCredential 只投影可見憑證的種類與佈署資格。
+type ExecutorHostAttachCredential struct {
+	SecretType string `json:"secret_type"`
+	ExecutorDeployment
+}
+
 // ExecutorHostJobSummary 工作的摘要。
 type ExecutorHostJobSummary struct {
+	AttachCounts         map[string]int        `json:"attach_counts"`
+	AttachLoginFailures  map[string]int        `json:"attach_login_failures"`
+	AttachAssets         *ExecutorAttachAssets `json:"attach_assets"`
+	AttachInterrupted    *int                  `json:"attach_interrupted"`
+	InventoryInterrupted *int                  `json:"inventory_interrupted"`
 	ExecutorHostJobRow
-	KeySource              string                     `json:"key_source"`
-	AccountName            string                     `json:"account_name"`
-	SharedCredential       *ExecutorHostCredentialRef `json:"shared_credential"`
-	SharedCredentialHidden bool                       `json:"shared_credential_hidden"`
-	ConfirmedTotal         *int                       `json:"confirmed_total"`
-	Adopt                  bool                       `json:"adopt"`
-	LoginAccountOrigin     string                     `json:"login_account_origin"`
-	SourceMode             string                     `json:"source_mode"`
-	SourceUnknownMode      string                     `json:"source_unknown_mode"`
-	SourceCount            int                        `json:"source_count"`
-	RunInventory           bool                       `json:"run_inventory"`
-	CancelledByName        string                     `json:"cancelled_by_name"`
-	CancelledAt            *time.Time                 `json:"cancelled_at"`
-	CanCancel              bool                       `json:"can_cancel"`
-	CanRetry               bool                       `json:"can_retry"`
-	Reasons                []ExecutorHostReasonCount  `json:"reasons"`
-	AutoStop               *ExecutorHostAutoStop      `json:"auto_stop"`
-	Notices                ExecutorHostNotices        `json:"notices"`
-	RetryGroups            []ExecutorHostRetryGroup   `json:"retry_groups"`
+	KeySource              string                        `json:"key_source"`
+	AccountName            string                        `json:"account_name"`
+	AttachCredential       *ExecutorHostAttachCredential `json:"attach_credential"`
+	SharedCredential       *ExecutorHostCredentialRef    `json:"shared_credential"`
+	SharedCredentialHidden bool                          `json:"shared_credential_hidden"`
+	ConfirmedTotal         *int                          `json:"confirmed_total"`
+	Adopt                  bool                          `json:"adopt"`
+	LoginAccountOrigin     string                        `json:"login_account_origin"`
+	SourceMode             string                        `json:"source_mode"`
+	SourceUnknownMode      string                        `json:"source_unknown_mode"`
+	SourceCount            int                           `json:"source_count"`
+	RunInventory           bool                          `json:"run_inventory"`
+	CancelledByName        string                        `json:"cancelled_by_name"`
+	CancelledAt            *time.Time                    `json:"cancelled_at"`
+	CanCancel              bool                          `json:"can_cancel"`
+	CanRetry               bool                          `json:"can_retry"`
+	Reasons                []ExecutorHostReasonCount     `json:"reasons"`
+	AutoStop               *ExecutorHostAutoStop         `json:"auto_stop"`
+	TokenStop              *ExecutorHostTokenStop        `json:"token_stop"`
+	Notices                ExecutorHostNotices           `json:"notices"`
+	RetryGroups            []ExecutorHostRetryGroup      `json:"retry_groups"`
+	// FirstTrust 沒有主機金鑰紀錄的那些台後來怎麼了；沒有記這項資料的舊工作為空
+	FirstTrust *ExecutorHostFirstTrustSummary `json:"first_trust"`
 }
 
 // hostNoticeAssets 提示裡列出的資產數。
@@ -358,7 +426,7 @@ func (s *ExecutorHostJobService) Get(ctx context.Context, id uint) (*ExecutorHos
 	out := &ExecutorHostJobSummary{ExecutorHostJobRow: rows[0], KeySource: job.KeySource, Adopt: job.Adopt,
 		LoginAccountOrigin: model.ExecutorHostAccountOriginDefault, SourceMode: job.SourceMode, SourceUnknownMode: job.SourceUnknownMode,
 		SourceCount: len(splitSources(job.SourceRestriction)), RunInventory: job.WantsInventory(), CancelledAt: job.CancelledAt,
-		Reasons: hostReasonCounts(items), AutoStop: hostAutoStop(items), RetryGroups: []ExecutorHostRetryGroup{}}
+		Reasons: hostReasonCounts(items), AutoStop: hostAutoStop(job.Action, items), TokenStop: hostTokenStop(items), RetryGroups: []ExecutorHostRetryGroup{}}
 	if len(items) > 0 && !slices.ContainsFunc(items, func(i hostJobItem) bool { return i.SourceAccountOrigin == model.ExecutorHostAccountOriginDefault }) {
 		out.LoginAccountOrigin = model.ExecutorHostAccountOriginSpecified
 	}
@@ -372,6 +440,17 @@ func (s *ExecutorHostJobService) Get(ctx context.Context, id uint) (*ExecutorHos
 		if cred.Name != nil {
 			out.SharedCredential.Name = *cred.Name
 		}
+		if job.Action == model.ExecutorHostActionAttach && !cred.DeletedAt.Valid {
+			out.AttachCredential, err = s.attachCredential(cred)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if job.Action == model.ExecutorHostActionAttach {
+		if err := out.describeAttach(s.db, items); err != nil {
+			return nil, err
+		}
 	}
 	if job.CancelledBy != nil {
 		if out.CancelledByName, err = s.scope.Username(ctx, *job.CancelledBy); err != nil {
@@ -381,18 +460,28 @@ func (s *ExecutorHostJobService) Get(ctx context.Context, id uint) (*ExecutorHos
 	if out.Notices, err = s.notices(items); err != nil {
 		return nil, err
 	}
+	if out.FirstTrust, err = s.firstTrustSummary(v, job, items); err != nil {
+		return nil, err
+	}
 	ended := job.Status != model.ExecutorHostJobRunning
 	if ended {
 		out.RetryGroups = retryGroups(job, items)
 	}
 	if v.owns(job) {
-		out.ConfirmedTotal = job.ConfirmedTotal
+		// 以 API token 讀取時，總台數要這個工作的每一台都在範圍內才給
+		if _, byToken := model.APITokenRefFrom(ctx); !byToken || len(items) == job.ItemCount {
+			out.ConfirmedTotal = job.ConfirmedTotal
+		}
 		out.CanRetry = ended && len(out.RetryGroups) > 0
 		var queued int64
 		if err := s.db.Model(&model.ExecutorHostJobItem{}).Where("job_id = ? AND status = ?", job.ID, model.ExecutorHostItemQueued).Count(&queued).Error; err != nil {
 			return nil, fmt.Errorf("計算排隊中的項目失敗: %w", err)
 		}
-		out.CanCancel = queued > 0
+		if out.CanCancel = queued > 0; out.CanCancel {
+			if out.CanCancel, err = s.tokenMayCancel(ctx, s.db, job); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return out, nil
 }
@@ -403,7 +492,7 @@ func (s *ExecutorHostJobService) jobCredential(ctx context.Context, job *model.E
 		return nil, false, nil
 	}
 	var rows []model.Credential
-	if err := s.db.Unscoped().Select("id", "name", "username").Where("id = ?", *job.SharedCredentialID).Limit(1).Find(&rows).Error; err != nil {
+	if err := s.db.Unscoped().Select("id", "name", "username", "secret_type", "current_version_id", "deleted_at").Where("id = ?", *job.SharedCredentialID).Limit(1).Find(&rows).Error; err != nil {
 		return nil, false, fmt.Errorf("查詢工作的共用憑證失敗: %w", err)
 	}
 	if len(rows) == 0 {
@@ -411,6 +500,21 @@ func (s *ExecutorHostJobService) jobCredential(ctx context.Context, job *model.E
 	}
 	visible, err := s.executors.sharedCredentialVisible(ctx, s.db, rows[0].ID)
 	return &rows[0], visible, err
+}
+
+// 可見性判定後才查公鑰，不讀取秘密內容。
+func (s *ExecutorHostJobService) attachCredential(c *model.Credential) (*ExecutorHostAttachCredential, error) {
+	kind := c.SecretType
+	var key string
+	if kind == model.ChangeSecretTypeSSHKey {
+		kind = "private_key"
+		if c.CurrentVersionID != nil {
+			if err := s.db.Model(&model.CredentialSecretVersion{}).Where("id=? AND credential_id=?", *c.CurrentVersionID, c.ID).Select("public_key").Scan(&key).Error; err != nil {
+				return nil, err
+			}
+		}
+	}
+	return &ExecutorHostAttachCredential{SecretType: kind, ExecutorDeployment: executorDeployment(c, usablePublicKey(key))}, nil
 }
 
 // jobAccountName 專用帳號名。選用既有共用鑰匙的取自憑證，憑證看不到就不給。
@@ -539,6 +643,10 @@ func describeItems(db *gorm.DB, job *model.ExecutorHostJob, rows []model.Executo
 	if err != nil {
 		return nil, err
 	}
+	blocked, err := attachPasswordRejected(db, job)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]hostJobItem, len(rows))
 	for i := range rows {
 		out[i] = hostJobItem{ExecutorHostJobItem: rows[i], now: states[rows[i].AssetID]}
@@ -547,7 +655,7 @@ func describeItems(db *gorm.DB, job *model.ExecutorHostJob, rows []model.Executo
 			out[i].steps = nil
 		}
 		if job.Status != model.ExecutorHostJobRunning {
-			out[i].retry = retryCategory(&out[i])
+			out[i].retry = out[i].retryForJob(job.Action == model.ExecutorHostActionAttach, blocked)
 		}
 	}
 	return out, nil
@@ -571,14 +679,43 @@ func hostReasonCounts(items []hostJobItem) []ExecutorHostReasonCount {
 	return out
 }
 
-func hostAutoStop(items []hostJobItem) *ExecutorHostAutoStop {
-	var out *ExecutorHostAutoStop
+func hostAutoStop(action string, items []hostJobItem) *ExecutorHostAutoStop {
+	v := hostStopOf(items, model.ExecutorHostConsecutiveAuthFailures)
+	if v == nil {
+		return nil
+	}
+	var passed *int
+	if action == model.ExecutorHostActionAttach {
+		n := 0
+		for i := range items {
+			it := &items[i]
+			if step := it.step(model.ExecutorHostStepLoginCheck); it.inFlightAt(v.At) && step != nil && step.LoginCheck != nil && step.Result == model.ExecutorHostStepResultOK {
+				n++
+			}
+		}
+		passed = &n
+	}
+	return &ExecutorHostAutoStop{InFlightPassed: passed, At: v.At, Threshold: hostAuthFailureLimit, CancelledCount: v.CancelledCount,
+		InFlightCount: v.InFlightCount, InFlightFailed: v.InFlightFailed}
+}
+
+func hostTokenStop(items []hostJobItem) *ExecutorHostTokenStop {
+	return hostStopOf(items, model.ExecutorHostTokenStopReasons()...)
+}
+
+func (i *hostJobItem) inFlightAt(at time.Time) bool {
+	return i.StartedAt != nil && !i.StartedAt.After(at) && (i.EndedAt == nil || i.EndedAt.After(at))
+}
+
+// hostStopOf 因 reasons 之一而一次取消其餘項目的說明；沒有項目是這樣取消的為 nil。
+func hostStopOf(items []hostJobItem, reasons ...string) *ExecutorHostTokenStop {
+	var out *ExecutorHostTokenStop
 	for i := range items {
-		if items[i].ReasonCode != model.ExecutorHostConsecutiveAuthFailures || items[i].EndedAt == nil {
+		if !slices.Contains(reasons, items[i].ReasonCode) || items[i].EndedAt == nil {
 			continue
 		}
 		if out == nil {
-			out = &ExecutorHostAutoStop{At: *items[i].EndedAt, Threshold: hostAuthFailureLimit}
+			out = &ExecutorHostTokenStop{ReasonCode: items[i].ReasonCode, At: *items[i].EndedAt}
 		}
 		if items[i].EndedAt.Before(out.At) {
 			out.At = *items[i].EndedAt
@@ -590,7 +727,7 @@ func hostAutoStop(items []hostJobItem) *ExecutorHostAutoStop {
 	}
 	for i := range items {
 		it := &items[i]
-		if it.StartedAt == nil || it.StartedAt.After(out.At) || it.EndedAt != nil && !it.EndedAt.After(out.At) {
+		if !it.inFlightAt(out.At) {
 			continue
 		}
 		out.InFlightCount++
@@ -655,6 +792,8 @@ type ExecutorHostItemQuery struct {
 	AssetID uint
 	// Category 重試類別；工作進行中不生效
 	Category string
+	// FirstTrust 只取平台第一次記下主機金鑰的那些台，位址由 API token 設定的排在前面，同一組依記下的先後
+	FirstTrust bool
 }
 
 // ExecutorHostStepView 一個步驟的結果。
@@ -665,8 +804,42 @@ type ExecutorHostStepView struct {
 	At         time.Time `json:"at"`
 }
 
+// ExecutorHostInventoryCancelled 盤點因 API token 不能再使用，或不再具有所需權限而取消。
+type ExecutorHostInventoryCancelled struct {
+	ReasonCode string    `json:"reason_code"`
+	At         time.Time `json:"at"`
+}
+
+// cancelledInventories 項目排入的盤點裡已取消的，以盤點識別為鍵。
+func cancelledInventories(db *gorm.DB, items []hostJobItem) (map[uint]*ExecutorHostInventoryCancelled, error) {
+	var ids []uint
+	for i := range items {
+		if items[i].InventoryScanID != nil {
+			ids = append(ids, *items[i].InventoryScanID)
+		}
+	}
+	out := map[uint]*ExecutorHostInventoryCancelled{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var scans []model.HostAccountScan
+	if err := db.Select("id", "failure_reason", "finished_at").Where("id IN ? AND status = ?", ids, model.HostAccountScanCancelled).
+		Find(&scans).Error; err != nil {
+		return nil, fmt.Errorf("查詢取消的盤點失敗: %w", err)
+	}
+	for _, v := range scans {
+		c := &ExecutorHostInventoryCancelled{ReasonCode: v.FailureReason}
+		if v.FinishedAt != nil {
+			c.At = *v.FinishedAt
+		}
+		out[v.ID] = c
+	}
+	return out, nil
+}
+
 // ExecutorHostItemView 逐台項目。
 type ExecutorHostItemView struct {
+	AttachResult           string                        `json:"attach_result,omitempty"`
 	ID                     uint                          `json:"id"`
 	JobID                  uint                          `json:"job_id"`
 	Asset                  ExecutorHostAssetRef          `json:"asset"`
@@ -688,11 +861,15 @@ type ExecutorHostItemView struct {
 	SourceRestricted       bool                          `json:"source_restricted"`
 	SourceCount            int                           `json:"source_count"`
 	InventoryScanID        *uint                         `json:"inventory_scan_id"`
-	Diagnostic             string                        `json:"diagnostic"`
-	DiagnosticExpired      bool                          `json:"diagnostic_expired"`
-	RetryCategory          string                        `json:"retry_category"`
-	StartedAt              *time.Time                    `json:"started_at"`
-	EndedAt                *time.Time                    `json:"ended_at"`
+	// InventoryCancelled 這一台排入的盤點在連線之前就取消；項目本身的結果不受影響
+	InventoryCancelled *ExecutorHostInventoryCancelled `json:"inventory_cancelled"`
+	Diagnostic         string                          `json:"diagnostic"`
+	DiagnosticExpired  bool                            `json:"diagnostic_expired"`
+	RetryCategory      string                          `json:"retry_category"`
+	StartedAt          *time.Time                      `json:"started_at"`
+	EndedAt            *time.Time                      `json:"ended_at"`
+	// FirstTrust 這一台的連線讓平台第一次記下主機金鑰時的紀錄；沒有發生為空
+	FirstTrust *ExecutorHostFirstTrust `json:"first_trust"`
 }
 
 // hostItemRank 項目的排序：執行中、失敗與中斷、成功、排隊中、略過、已取消。
@@ -737,16 +914,21 @@ func (s *ExecutorHostJobService) Items(ctx context.Context, jobID uint, q Execut
 	ended := job.Status != model.ExecutorHostJobRunning
 	items = slices.DeleteFunc(items, func(i hostJobItem) bool {
 		return q.AssetID != 0 && i.AssetID != q.AssetID || len(q.Statuses) > 0 && !slices.Contains(q.Statuses, i.Status) || q.ReasonCode != "" && i.ReasonCode != q.ReasonCode ||
-			ended && q.Category != "" && i.retry != q.Category
+			ended && q.Category != "" && i.retry != q.Category || q.FirstTrust && i.FirstTrustAt == nil
 	})
-	slices.SortFunc(items, compareHostItems)
+	order := compareHostItems
+	if q.FirstTrust {
+		order = compareFirstTrust
+	}
+	slices.SortFunc(items, order)
 	total := len(items)
 	from := min((q.Page-1)*q.PageSize, total)
 	views, err := s.itemViews(ctx, job, items[from:min(from+q.PageSize, total)])
 	return views, int64(total), err
 }
 
-// itemViews 項目對外的樣子。呼叫端只給讀取者範圍內的項目：主機回報的訊息只給管理得到這台的人。
+// itemViews 項目對外的樣子。呼叫端只給讀取者範圍內的項目：主機回報的訊息只給管理得到這台的人，以 API token
+// 讀取時不給，也不標示為已清除。
 func (s *ExecutorHostJobService) itemViews(ctx context.Context, job *model.ExecutorHostJob, items []hostJobItem) ([]ExecutorHostItemView, error) {
 	out := make([]ExecutorHostItemView, len(items))
 	if len(items) == 0 {
@@ -774,9 +956,16 @@ func (s *ExecutorHostJobService) itemViews(ctx context.Context, job *model.Execu
 		ID         uint
 		Diagnostic string
 	}
-	if err := s.db.Model(&model.ExecutorHostJobItem{}).Select("id", "diagnostic").
-		Where("id IN ? AND diagnostic <> '' AND ended_at > ?", ids, diagnosticCutoff()).Scan(&messages).Error; err != nil {
-		return nil, fmt.Errorf("查詢主機回報的訊息失敗: %w", err)
+	_, byToken := model.APITokenRefFrom(ctx)
+	if !byToken {
+		if err := s.db.Model(&model.ExecutorHostJobItem{}).Select("id", "diagnostic").
+			Where("id IN ? AND diagnostic <> '' AND ended_at > ?", ids, diagnosticCutoff()).Scan(&messages).Error; err != nil {
+			return nil, fmt.Errorf("查詢主機回報的訊息失敗: %w", err)
+		}
+	}
+	cancelledScans, err := cancelledInventories(s.db, items)
+	if err != nil {
+		return nil, err
 	}
 	visible, err := s.scope.AccountVisibleAssets(ctx, assetIDs)
 	if err != nil {
@@ -798,7 +987,10 @@ func (s *ExecutorHostJobService) itemViews(ctx context.Context, job *model.Execu
 			CurrentStep: i.CurrentStep, FailedStep: i.FailedStep, ReasonCode: i.ReasonCode, Flags: i.flags(), Steps: []ExecutorHostStepView{},
 			OutcomeUnknown: i.outcomeUnknown(), NotReady: i.notReady(), SourceRestricted: i.SourceRestriction != "",
 			SourceCount: len(splitSources(i.SourceRestriction)), InventoryScanID: i.InventoryScanID, RetryCategory: i.retry,
-			StartedAt: i.StartedAt, EndedAt: i.EndedAt}
+			StartedAt: i.StartedAt, EndedAt: i.EndedAt, FirstTrust: i.firstTrust()}
+		if job.Action == model.ExecutorHostActionAttach {
+			row.AttachResult = i.attachResult(i.InventoryScanID != nil && cancelledScans[*i.InventoryScanID] != nil)
+		}
 		if i.SourceAccountID != nil && visible[i.AssetID] {
 			row.LoginAccount = &ExecutorHostLoginAccount{ID: i.SourceAccountID, Origin: i.SourceAccountOrigin}
 			if a := account(func(a *model.AssetAccount) bool { return a.ID == *i.SourceAccountID && !a.DeletedAt.Valid }); a != nil {
@@ -815,16 +1007,19 @@ func (s *ExecutorHostJobService) itemViews(ctx context.Context, job *model.Execu
 			if a := account(func(a *model.AssetAccount) bool { return a.ID == *i.ExecutorAccountID }); a != nil {
 				row.ExecutorUsername = a.Username
 			}
-		} else if job.Action != model.ExecutorHostActionProvision && i.now.exec != nil {
+		} else if job.Action != model.ExecutorHostActionProvision && job.Action != model.ExecutorHostActionAttach && i.now.exec != nil {
 			row.ExecutorUsername = i.now.exec.Username
 		}
 		if v := i.step(model.ExecutorHostStepHost); v != nil {
 			row.HostOrigin = v.Origin
 		}
+		if i.InventoryScanID != nil {
+			row.InventoryCancelled = cancelledScans[*i.InventoryScanID]
+		}
 		for _, v := range i.steps {
 			row.Steps = append(row.Steps, ExecutorHostStepView{Step: v.Step, Result: v.Result, ReasonCode: v.Reason, At: v.At})
 			row.Reverted = row.Reverted || v.Result == model.ExecutorHostStepResultReverted
-			row.DiagnosticExpired = row.DiagnosticExpired || v.HasDiagnostic
+			row.DiagnosticExpired = row.DiagnosticExpired || v.HasDiagnostic && !byToken
 			if v.LoginCheck != nil {
 				row.LoginCheck = v.LoginCheck
 			}

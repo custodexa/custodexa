@@ -374,6 +374,8 @@ var baselineCheckConstraints = map[string]string{
 	"executor_host_job_items_source_account_origin_check": "executor_host_job_items",
 	// 項目送出移除時的佈署來源：被放寬時不認得的值也能寫入，執行前的比對會落空
 	"executor_host_job_items_provision_origin_check": "executor_host_job_items",
+	// 項目最近的主機金鑰判定：被放寬時不認得的值也能寫入，摘要分類會落到錯的一類
+	"executor_host_job_items_host_key_decision_check": "executor_host_job_items",
 }
 
 func TestBaselineStructuralInvariantsPostgres(t *testing.T) {

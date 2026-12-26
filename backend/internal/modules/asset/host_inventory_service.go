@@ -51,6 +51,8 @@ type InventoryActor struct {
 	APIToken model.APITokenRef
 	// HostJobID 由專用帳號主機動作的工作發起時的工作識別，供稽核歸因；人員直接操作時為零值。
 	HostJobID uint
+	// HostItemID 上述工作的項目識別：撥號之前記下該項目已開始連線。不進稽核。
+	HostItemID uint
 	// HostExecutorID、HostExecutorUsername 由上述工作發起時，那個項目處理的專用帳號（掛載識別與帳號名）；現在的不是
 	// 這一個就不發起。人員直接操作時為零值，不比對。不進稽核。
 	HostExecutorID       uint
@@ -110,6 +112,9 @@ type HostAccountInventoryService struct {
 	auditTx  port.TxSink
 	alerts   port.SystemAlertSink
 	limiter  *executorCheckLimiter
+	// tokens、scope 由 API token 發起的盤點在撥號之前重驗用，見 UseAPITokenRecheck
+	tokens APITokenRecheckPort
+	scope  inventoryScope
 
 	collect inventoryCollector
 	// executorLockWait 盤點等專用帳號互斥的上限（0＝預設 30 秒）；beforeExecutorLock 僅供測試，
@@ -145,6 +150,45 @@ func NewHostAccountInventoryService(db *gorm.DB, creds inventoryCredentialFetche
 func (s *HostAccountInventoryService) UseExecutorIdentity(resolver inventoryExecutorResolver, limiter *executorCheckLimiter) {
 	s.identity = newExecutorAwareIdentitySource(s.db, s.identity, resolver)
 	s.limiter = limiter
+}
+
+// CapAccountDiscover 發起主機帳號盤點的能力。
+const CapAccountDiscover = "account:discover"
+
+// inventoryScope 逐資產的能力與範圍判定（消費者側窄介面，與主機動作的工作同一個實作）。
+type inventoryScope interface {
+	ManageableAssets(ctx context.Context, db *gorm.DB, capabilities []string, ids []uint) (map[uint]bool, error)
+}
+
+// UseAPITokenRecheck 注入 API token 的重驗與範圍判定。組裝根在受理請求之前呼叫一次；沒有注入時，由 API token 發起的
+// 盤點不撥號，以失敗結束。
+func (s *HostAccountInventoryService) UseAPITokenRecheck(tokens APITokenRecheckPort, scope inventoryScope) {
+	s.tokens, s.scope = tokens, scope
+}
+
+// recheckToken 由 API token 發起的盤點在撥號之前重驗：token 仍可使用，而且它當下的授權仍具有發起這次盤點所需的能力。
+// 直接發起的看主機帳號盤點；工作帶起的看專用帳號管理，與工作本身相同，送出工作時本來就不另外要求盤點的能力。
+// 回傳非空的原因碼表示不成立；由人發起的一律成立。
+func (s *HostAccountInventoryService) recheckToken(scan *model.HostAccountScan, hostItemID uint) (string, error) {
+	if scan.APITokenID == nil {
+		return "", nil
+	}
+	ctx, stop, err := recheckAPIToken(backgroundInitiatorContext(scan.InitiatedBy, scan.InitiatedByName), s.tokens, s.db, scan.APITokenID)
+	if err != nil || stop != "" {
+		return stop, err
+	}
+	if s.scope == nil {
+		return "", ErrExecutorScopePortMissing
+	}
+	capability := CapAccountDiscover
+	if hostItemID != 0 {
+		capability = CapExecutorManage
+	}
+	covered, err := s.scope.ManageableAssets(ctx, s.db, []string{capability}, []uint{scan.AssetID})
+	if err != nil || covered[scan.AssetID] {
+		return "", err
+	}
+	return model.ExecutorHostTokenScopeLost, nil
 }
 
 func (s *HostAccountInventoryService) setActive(id uint, on bool) {
@@ -196,10 +240,12 @@ func (s *HostAccountInventoryService) Initiate(assetID uint, actor InventoryActo
 		if err := s.collectOrphans(tx, assetID); err != nil {
 			return err
 		}
+		tokenID, tokenName := actor.APIToken.Columns()
 		scan = model.HostAccountScan{
 			AssetID: assetID, Platform: model.HostAccountPlatformPOSIX, IdentityMode: id.Mode,
 			IdentityAccountID: id.AccountID, InitiatedBy: actor.UserID, InitiatedByName: actor.Username,
 			Status: model.HostAccountScanQueued, PrivilegedGroups: s.privilegedGroups(), Coverage: "[]",
+			APITokenID: tokenID, APITokenName: tokenName,
 		}
 		if err := tx.Create(&scan).Error; err != nil {
 			if isInventoryActiveConflict(err) {
@@ -221,7 +267,7 @@ func (s *HostAccountInventoryService) Initiate(assetID uint, actor InventoryActo
 		}
 		return nil, err
 	}
-	s.dispatch(scan.ID, executorName)
+	s.dispatch(scan.ID, executorName, actor.HostItemID)
 	return &scan, nil
 }
 
@@ -297,8 +343,9 @@ func (s *HostAccountInventoryService) RecoverInterrupted() (int, error) {
 }
 
 // dispatch 交給工作池；每個工作以 recover 包住，panic 只結束該筆。executorName 是受理時的專用帳號名（以預設帳號盤點時為
-// 空），只留在記憶體：重啟時未結束的一律收為中斷，不會重新排隊。
-func (s *HostAccountInventoryService) dispatch(scanID uint, executorName string) {
+// 空），hostItemID 是發起這次盤點的工作項目（人員直接發起時為 0）；兩者只留在記憶體：重啟時未結束的一律收為中斷，
+// 不會重新排隊。
+func (s *HostAccountInventoryService) dispatch(scanID uint, executorName string, hostItemID uint) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -311,7 +358,7 @@ func (s *HostAccountInventoryService) dispatch(scanID uint, executorName string)
 				s.finishInterrupted(scanID)
 			}
 		}()
-		s.run(scanID, executorName)
+		s.run(scanID, executorName, hostItemID)
 	}()
 }
 
@@ -337,7 +384,7 @@ func (s *HostAccountInventoryService) defaultIdentitySource() inventoryIdentityS
 }
 
 // run 執行一筆盤點：開頭重新判定資產與身分、撥號與判定、結束交易。
-func (s *HostAccountInventoryService) run(scanID uint, executorName string) {
+func (s *HostAccountInventoryService) run(scanID uint, executorName string, hostItemID uint) {
 	var scan model.HostAccountScan
 	var a model.Asset
 	var id inventoryIdentity
@@ -428,8 +475,24 @@ func (s *HostAccountInventoryService) run(scanID uint, executorName string) {
 	hostKey := s.hostKeyFor(HostKeyDialContext{
 		AssetID: a.ID, Path: HostKeyPathAccountInventory, UserID: scan.InitiatedBy, Username: scan.InitiatedByName,
 		AccountID: id.AccountID, ConnectionRef: fmt.Sprintf("inventory:%d", scanID),
+		APIToken:      model.APITokenRefOfColumns(scan.APITokenID, scan.APITokenName),
+		AddressSetter: HostKeyAddressSetterOf(&a), HostItemID: hostItemID,
 	})
 	addr := fmt.Sprintf("%s:%d", a.Host, a.Port)
+	// 在取得專用帳號的互斥與憑證之後才看：等互斥最長可達數十秒，在那之前看的話，等待期間撤銷的 token 仍會連線
+	if stop, err := s.recheckToken(&scan, hostItemID); err != nil {
+		log.Printf("[HostAccountInventory] scan=%d api token recheck failed: %v", scanID, err)
+		s.finishFailed(scanID, model.InventoryPersistFailed)
+		return
+	} else if stop != "" {
+		s.finishWithoutResult(scanID, model.HostAccountScanCancelled, stop)
+		return
+	}
+	if err := markHostItemDialing(s.db, hostItemID); err != nil {
+		log.Printf("[HostAccountInventory] scan=%d dial not recorded", scanID)
+		s.finishFailed(scanID, model.InventoryPersistFailed)
+		return
+	}
 	res, ierr := s.collect(ctx, scanID, addr, creds, hostKey, scan.PrivilegedGroups)
 	if ierr != nil {
 		s.finishFailed(scanID, ierr.Reason)
@@ -443,13 +506,17 @@ func (s *HostAccountInventoryService) run(scanID uint, executorName string) {
 	}
 }
 
-// finishFailed 以失敗結束（另一交易），不動既有結果。
 func (s *HostAccountInventoryService) finishFailed(scanID uint, reason string) {
+	s.finishWithoutResult(scanID, model.HostAccountScanFailed, reason)
+}
+
+// finishWithoutResult 以失敗或已取消結束（另一交易），不動既有結果。
+func (s *HostAccountInventoryService) finishWithoutResult(scanID uint, status, reason string) {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		res := tx.Model(&model.HostAccountScan{}).
 			Where("id = ? AND status IN ?", scanID, []string{model.HostAccountScanQueued, model.HostAccountScanRunning}).
-			Updates(map[string]any{"status": model.HostAccountScanFailed, "failure_reason": reason, "finished_at": now})
+			Updates(map[string]any{"status": status, "failure_reason": reason, "finished_at": now})
 		if res.Error != nil || res.RowsAffected == 0 {
 			return res.Error
 		}
@@ -460,7 +527,7 @@ func (s *HostAccountInventoryService) finishFailed(scanID uint, reason string) {
 		return s.writeDoneAudit(tx, &r, nil, "")
 	})
 	if err != nil {
-		log.Printf("[HostAccountInventory] scan=%d failure close failed", scanID)
+		log.Printf("[HostAccountInventory] scan=%d close as %s failed", scanID, status)
 	}
 }
 
@@ -503,5 +570,6 @@ func (s *HostAccountInventoryService) writeDoneAudit(tx *gorm.DB, r *model.HostA
 		return err
 	}
 	return s.writeScanAudit(tx, model.ActionInventoryScanDone, r,
-		InventoryActor{UserID: r.InitiatedBy, Username: r.InitiatedByName}, string(details))
+		InventoryActor{UserID: r.InitiatedBy, Username: r.InitiatedByName,
+			APIToken: model.APITokenRefOfColumns(r.APITokenID, r.APITokenName)}, string(details))
 }

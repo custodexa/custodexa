@@ -56,6 +56,8 @@ type InventoryFindingQuery struct {
 type InventoryScanView struct {
 	model.HostAccountScan
 	IdentityUsername string `json:"identity_username"`
+	// APIToken 發起這次盤點的 API token；由人發起為 nil
+	APIToken *APITokenLabel `json:"api_token"`
 }
 
 // InventoryNextIdentity 現在發起盤點會用誰登入。專用帳號模式的 Username 一律為空字串。
@@ -147,7 +149,7 @@ func (s *HostAccountInventoryService) GetAssetInventory(assetID uint, q Inventor
 	err = s.db.Where("asset_id = ?", assetID).Order("id DESC").Limit(1).Take(&scan).Error
 	switch {
 	case err == nil:
-		sv := &InventoryScanView{HostAccountScan: scan}
+		sv := &InventoryScanView{HostAccountScan: scan, APIToken: apiTokenLabel(scan.APITokenID, scan.APITokenName)}
 		if scan.IdentityMode == model.HostAccountIdentityDefault {
 			sv.IdentityUsername = s.defaultIdentityName(scan.IdentityAccountID)
 		}

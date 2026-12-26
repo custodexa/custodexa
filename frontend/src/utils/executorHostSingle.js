@@ -1,5 +1,6 @@
 // 資產抽屜裡單台主機動作的文字與判斷：進行中、停下、完成三種框各寫什麼，以及重試要送什麼。
 // 是否退回、是否就緒、結果是否確定都取自伺服器欄位。
+import { cancelledScan } from '@/utils/executorHostItem'
 import { t, te } from '@/i18n'
 import { provisionRequest } from '@/utils/executorHostForm'
 import { joinSentences, reasonView, removedAdoptedText, ruleNotRestored, rulesAlreadyOnHost, stepLabel } from '@/utils/executorHostText'
@@ -120,13 +121,14 @@ export function resultView({ item, job }, before = {}) {
     const r = reasonView(item.reason_code)
     return view(t('executorHost.item.skipped', { reason: r.title }), r.detail, { tone: 'info' })
   }
-  const inventory = ['provision', 'verify'].includes(job.action) && job.run_inventory !== false
+  const scan = cancelledScan(item, job)
+  const inventory = !scan && ['provision', 'verify'].includes(job.action) && job.run_inventory !== false
   const suffix = inventory ? '' : 'NoInventory'
   if (job.action === 'redeploy') return view(t(`${S}.redeployed`, { account }))
-  if (job.action === 'verify') return view(t(`${S}.verified${suffix}`, { account }), '', { inventory })
+  if (job.action === 'verify') return view(t(`${S}.verified${suffix}`, { account }), scan, { inventory })
   if (job.action === 'remove') return removedView(item, account, before, view)
   const login = item.login_account?.username
-  const untouched = login ? t(`${S}.createdLogin`, { login }) : ''
+  const untouched = [login && t(`${S}.createdLogin`, { login }), scan].filter(Boolean).join(' ')
   if (job.adopt) return view(t(`${S}.adopted${suffix}`, { account }), untouched, { inventory })
   return view(t(`${S}.created${suffix}`, { account }), untouched, { inventory, created: true })
 }

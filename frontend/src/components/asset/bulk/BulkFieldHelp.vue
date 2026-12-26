@@ -7,7 +7,7 @@
   >
     <el-table-column
       :label="t('assets.bulk.helpColumn')"
-      width="140"
+      width="190"
     >
       <template #default="{ row }">
         <span class="mono">{{ row.field }}</span>
@@ -26,7 +26,9 @@
       min-width="320"
     >
       <template #default="{ row }">
-        {{ t(`assets.bulk.fields.${row.field}.desc`) }}
+        <template v-if="row.field">
+          {{ t(`assets.bulk.fields.${row.field}.desc`) }}
+        </template>
       </template>
     </el-table-column>
     <el-table-column
@@ -34,7 +36,10 @@
       width="150"
     >
       <template #default="{ row }">
-        <span class="mono">{{ t(`assets.bulk.fields.${row.field}.example`) }}</span>
+        <span
+          v-if="row.field"
+          class="mono"
+        >{{ t(`assets.bulk.fields.${row.field}.example`) }}</span>
       </template>
     </el-table-column>
   </el-table>
@@ -42,7 +47,7 @@
 
 <script setup>
 /**
- * 批次新增的欄位說明表（13 欄）。
+ * 批次新增的欄位說明表（14 欄）。
  * 上傳 CSV 模式展開於範本說明下方，線上填寫模式由右上「欄位說明」以浮層開啟
  */
 import { computed } from 'vue'

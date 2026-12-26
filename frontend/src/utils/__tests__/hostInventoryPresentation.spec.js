@@ -21,8 +21,8 @@ const hasModel = fs.existsSync(MODEL)
 const modelSrc = hasModel ? fs.readFileSync(MODEL, 'utf8') : ''
 
 describe('hostInventoryPresentation 值域', () => {
-  it('結束原因碼 16 個，逐一有說明', () => {
-    expect(FAILURE_REASONS).toHaveLength(16)
+  it('結束原因碼 21 個，逐一有說明', () => {
+    expect(FAILURE_REASONS).toHaveLength(21)
     for (const code of FAILURE_REASONS) {
       expect(te(`hostInventory.failure.${code}`), code).toBe(true)
     }
@@ -48,7 +48,10 @@ describe('hostInventoryPresentation 值域', () => {
 
   it.skipIf(!hasModel)('原因碼與理由碼和後端常數一致', () => {
     const backendReasons = [...modelSrc.matchAll(/= "(INVENTORY_[A-Z_]+)"/g)].map((m) => m[1])
-    expect([...backendReasons].sort()).toEqual([...FAILURE_REASONS].sort())
+    expect([...backendReasons].sort()).toEqual(FAILURE_REASONS.filter(code => code.startsWith('INVENTORY_')).sort())
+    const jobModel = fs.readFileSync('/repo/backend/internal/model/executor_host_job.go', 'utf8')
+    const tokenReasons = [...jobModel.matchAll(/= "(EXECUTOR_HOST_TOKEN_[A-Z_]+)"/g)].map(m => m[1])
+    expect(tokenReasons.sort()).toEqual(FAILURE_REASONS.filter(code => code.startsWith('EXECUTOR_HOST_TOKEN_')).sort())
     const backendKinds = [...modelSrc.matchAll(/PrivReason\w+\s+= "([a-z0-9_]+)"/g)].map((m) => m[1])
     expect([...backendKinds].sort()).toEqual(Object.keys(REASON_KINDS).sort())
   })

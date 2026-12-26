@@ -199,7 +199,7 @@ func runLockOrderWithDispatch(t *testing.T, e *pgBatchEnv) {
 	require.NoError(t, err)
 	sshPub, err := ssh.NewPublicKey(pub)
 	require.NoError(t, err)
-	_, err = e.svc2.Evaluate(assetID, "10.38.9.1", 22, sshPub)
+	_, err = e.svc2.Evaluate(HostKeyDialContext{AssetID: assetID}, "10.38.9.1", 22, sshPub)
 	require.NoError(t, err)
 	var own model.AssetHostKey
 	require.NoError(t, e.db2.Where("asset_id = ?", assetID).First(&own).Error)

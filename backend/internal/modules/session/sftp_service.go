@@ -142,10 +142,11 @@ type FileOpContext struct {
 	ClientIP  string
 }
 
-func (op FileOpContext) hostKeyDialContext(assetID, accountID uint) asset.HostKeyDialContext {
+func (op FileOpContext) hostKeyDialContext(a *model.Asset, accountID uint) asset.HostKeyDialContext {
 	dc := asset.HostKeyDialContext{
-		AssetID: assetID, Path: asset.HostKeyPathFileTransfer,
+		AssetID: a.ID, Path: asset.HostKeyPathFileTransfer,
 		UserID: op.UserID, Username: op.Username, AccountID: accountID, ClientIP: op.ClientIP,
+		AddressSetter: asset.HostKeyAddressSetterOf(a),
 	}
 	if op.SessionID != 0 {
 		dc.ConnectionRef = fmt.Sprintf("%d", op.SessionID)
@@ -182,7 +183,7 @@ func (s *SFTPService) connect(assetID, accountID uint, op FileOpContext) (*sftp.
 	}
 
 	password := sshmaterial.NewPassword(creds.Password)
-	hostKeyCB, hostKeyResult := s.hostKeys.CallbackFor(op.hostKeyDialContext(assetRow.ID, creds.AccountID))
+	hostKeyCB, hostKeyResult := s.hostKeys.CallbackFor(op.hostKeyDialContext(assetRow, creds.AccountID))
 	sshClient, err := dialSFTP(context.Background(), creds, password, hostKeyCB)
 	creds.Destroy()
 	// 不符放行後憑證已實際送出：無論認證結果都補記（同 correlation_id）

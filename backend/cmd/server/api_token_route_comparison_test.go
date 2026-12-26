@@ -7,6 +7,7 @@ import (
 
 	"github.com/custodexa/backend/internal/apierror"
 	"github.com/custodexa/backend/internal/model"
+	"github.com/custodexa/backend/internal/modules/audit/port"
 	"github.com/custodexa/backend/internal/modules/authz"
 )
 
@@ -44,6 +45,9 @@ var apiTokenTokenSpecific = map[string]string{
 	"protected POST /api/v1/change-secret-plans":    string(apierror.CodePermissionDenied),
 	"protected PUT /api/v1/change-secret-plans/:id": string(apierror.CodePermissionDenied),
 }
+
+// apiTokenOwnSecretAlertRoutes 對照輸入以呼叫端自帶的秘密設定專用帳號：token 成功時多出恰一則告警。
+var apiTokenOwnSecretAlertRoutes = map[string]bool{"PUT /api/v1/assets/:id/executor": true}
 
 // apiTokenOnlyRoutes 只對 API token 有意義的端點：token 成功、人類工作階段以該錯誤碼被拒。
 // 鍵為「方法 樣板路徑」，值為人類側回應的錯誤碼。
@@ -86,6 +90,8 @@ func TestAPITokenRouteComparisonAndScope(t *testing.T) {
 		attachSeen := map[string]bool{}
 		specificSeen := map[string]bool{}
 		tokenOnlySeen := map[string]bool{}
+		addressStamped := 0
+		jobStamped := 0
 		for _, p := range pairs {
 			classes := map[int]int{}
 			writes, specific := 0, 0
@@ -124,6 +130,19 @@ func TestAPITokenRouteComparisonAndScope(t *testing.T) {
 					}
 					attachSeen[p.name+" "+key] = is2xx(tr.Status)
 				}
+				if apiTokenOwnSecretAlertRoutes[key] {
+					want := 0
+					if is2xx(tr.Status) {
+						want = 1
+					}
+					n, byHuman := cmpTakeAlert(&tr, string(port.SystemAlertAPITokenExecutorOwnSecret)), cmpTakeAlert(&hr, string(port.SystemAlertAPITokenExecutorOwnSecret))
+					if n != want || byHuman != 0 {
+						t.Errorf("[%s] %s：自帶秘密的告警 token %d 則、人類 %d 則，應為 %d 與 0（狀態 %d）", p.name, key, n, byHuman, want, tr.Status)
+					}
+					attachSeen[p.name+" "+key] = is2xx(tr.Status)
+				}
+				addressStamped += assertAddressToken(t, "["+p.name+"] "+key, p, &tr, &hr)
+				jobStamped += assertJobToken(t, "["+p.name+"] "+key, p, &tr, &hr)
 				covered[key] = true
 				classes[hr.Status/100]++
 				if len(hr.DB) > 0 {
@@ -162,10 +181,21 @@ func TestAPITokenRouteComparisonAndScope(t *testing.T) {
 				}
 			}
 		}
+		if jobStamped == 0 {
+			t.Errorf("沒有任何 token 送出主機動作工作的情境走到成功分支，工作的 token 標示沒有被驗到")
+		}
+		if addressStamped == 0 {
+			t.Errorf("沒有任何 token 建立資產的情境走到成功分支，位址標記的預期差異沒有被驗到")
+		}
 		// 授權超級管理者的 token 掛載與更換憑證應走到成功分支（否則告警的預期差異沒有被驗到）
 		for k := range apiTokenAttachAlertRoutes {
 			if !attachSeen["super "+k] {
 				t.Errorf("[super] %s：token 應成功並產生掛載告警", k)
+			}
+		}
+		for k := range apiTokenOwnSecretAlertRoutes {
+			if !attachSeen["super "+k] {
+				t.Errorf("[super] %s：token 應成功並產生自帶秘密的告警", k)
 			}
 		}
 		// 預期差異沒有出現＝token 專屬限制失效（或清單過期）

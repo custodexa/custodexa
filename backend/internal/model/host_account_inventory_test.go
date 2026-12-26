@@ -3,8 +3,8 @@ package model
 import "testing"
 
 func TestHostAccountInventoryConstants(t *testing.T) {
-	if got := len(InventoryFailureReasons); got != 16 {
-		t.Fatalf("結束原因碼 = %d, want 16", got)
+	if got := len(InventoryFailureReasons); got != 21 {
+		t.Fatalf("結束原因碼 = %d, want 21", got)
 	}
 	seen := map[string]bool{}
 	for _, c := range InventoryFailureReasons {

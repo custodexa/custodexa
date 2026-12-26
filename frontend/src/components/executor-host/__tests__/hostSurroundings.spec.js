@@ -140,7 +140,7 @@ describe('列尾選單', () => {
     expect(enabled({ id: 2, protocol: 'rdp' }, 'ready', null)).toEqual([])
   })
 
-  it.each([{ id: 2, protocol: 'rdp' }, { id: 3, protocol: 'ssh', rotation_channel: 'windows_ssh' }])('不支援的主機沒有查詢專用帳號：四個都寫不支援，不說還沒有專用帳號 %o', async (asset) => {
+  it.each([{ id: 2, protocol: 'rdp' }, { id: 3, protocol: 'ssh', rotation_channel: 'windows_ssh' }, { id: 4, protocol: 'ssh', rotation_channel: 'windows_winrm' }])('不支援的主機沒有查詢專用帳號：四個都寫不支援，不說還沒有專用帳號 %o', async (asset) => {
     const menu = useRowHostMenu()
     await menu.open(asset)
     expect(getAssetExecutor).not.toHaveBeenCalled()

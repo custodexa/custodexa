@@ -42,6 +42,11 @@ const (
 	// ActionHostKeyCredSent 主機金鑰不符放行後，登入憑證已實際送到該主機（認證階段完成）：
 	// 與不符審計同 correlation_id，details 記認證結果。18 字元
 	ActionHostKeyCredSent AuditAction = "host_key_cred_sent"
+	// ActionHostKeyFirstTrust 沒有可比對的紀錄（或紀錄已重置）時記下主機出示的金鑰，而且撥號由 API token 觸發，
+	// 或資產的連線位址由 API token 設定；與信任紀錄、系統告警同交易。20 字元，剛好是欄位上限
+	ActionHostKeyFirstTrust AuditAction = "host_key_first_trust"
+	// ActionHostKeyReused 同樣的條件下，沿用同一位址既有的紀錄為資產建立信任紀錄；只寫稽核。15 字元
+	ActionHostKeyReused AuditAction = "host_key_reused"
 	// 主機帳號盤點（resource 為 host_account_scan／host_account_finding）：
 	// 發起與建列同交易；結束與結果、告警同交易（中斷與殘留收尾亦寫）；忽略與手動重開與處置同交易。
 	// details 不含帳號名清單，只有單筆處置記該帳號名。皆在 varchar(20) 內

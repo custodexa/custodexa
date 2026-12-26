@@ -106,6 +106,10 @@
               {{ severityLabel(event.severity) }}
             </el-tag>
           </div>
+          <TokenAuditDetail
+            v-if="event.api_token_id && canEnter(ENTRY_RULES['/audit-logs'])"
+            :event="event"
+          />
           <div
             v-if="detailText(event)"
             class="event-detail"
@@ -267,6 +271,8 @@
 </template>
 
 <script setup>
+import TokenAuditDetail from './TokenAuditDetail.vue'
+import { canEnter, ENTRY_RULES } from '@/router/entryRules'
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Info, TriangleAlert } from 'lucide-vue-next'

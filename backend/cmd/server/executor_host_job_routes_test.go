@@ -98,10 +98,14 @@ func TestExecutorHostJobRoutes(t *testing.T) {
 	bare, far := h.asset("ehj-bare", "ehj-in"), h.asset("ehj-far", "ehj-out")
 	perms := []authz.Permission{authz.PermAssetView, authz.PermAssetExecutorManage, authz.PermCredentialCreate}
 	none, scoped, outsider, global := h.user("ehj-none"), h.user("ehj-scoped"), h.user("ehj-outsider"), h.user("ehj-global")
+	// wide：全域持有專用帳號管理，另以節點範圍指派取得兩個最上層節點的資產檢視
+	wide, loose := h.user("ehj-wide"), h.asset("ehj-loose")
 	h.grantGlobal(none, h.role(authz.PermAssetView, authz.PermAssetUpdate, authz.PermCredentialCreate))
 	h.grantNodes(scoped, h.role(perms...), "ehj-in")
 	h.grantNodes(outsider, h.role(perms...), "ehj-out")
 	h.grantGlobal(global, h.role(perms...))
+	h.grantGlobal(wide, h.role(perms...))
+	h.grantNodes(wide, h.role(authz.PermAssetView), "ehj-in", "ehj-out")
 	body := func(ids ...uint) string {
 		raw, err := json.Marshal(map[string]any{"action": "provision", "asset_ids": ids, "key_source": "generate", "account_name": "cx-exec", "source_mode": "none"})
 		require.NoError(t, err)
@@ -140,7 +144,7 @@ func TestExecutorHostJobRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, denied.code)
 		assert.Equal(t, "NOTFOUND_BATCH_ITEMS_UNAVAILABLE", denied.json["code"])
 
-		for _, u := range []uint{scoped, global} {
+		for _, u := range []uint{scoped, global, wide} {
 			list := h.do(u, "GET", base, "")
 			assert.Equal(t, 1.0, list.json["total"], list.body)
 			assert.Equal(t, 2.0, h.do(u, "GET", one+"/items", "").json["total"])
@@ -165,8 +169,30 @@ func TestExecutorHostJobRoutes(t *testing.T) {
 		assert.Equal(t, map[string]any{"created": 0.0, "adopted": 0.0}, got.json["params"])
 	})
 
+	t.Run("全域指派的資產檢視不構成看得到", func(t *testing.T) {
+		jobs := func() (n int64) {
+			require.NoError(t, h.db.Model(&model.ExecutorHostJob{}).Count(&n).Error)
+			return n
+		}
+		before := jobs()
+		for _, c := range []struct {
+			user        uint
+			ids         []uint
+			unavailable float64
+		}{{global, []uint{target, far}, 2}, {wide, []uint{far, loose}, 1}} {
+			pre := h.do(c.user, "POST", base+"/precheck", body(c.ids...))
+			require.Equal(t, http.StatusOK, pre.code, pre.body)
+			assert.Equal(t, c.unavailable, pre.data("unavailable_count"), pre.body)
+			got := h.do(c.user, "POST", base, body(c.ids...))
+			assert.Equal(t, http.StatusNotFound, got.code, got.body)
+			assert.Equal(t, "NOTFOUND_BATCH_ITEMS_UNAVAILABLE", got.json["code"])
+			assert.Equal(t, map[string]any{"count": c.unavailable}, got.json["params"])
+		}
+		assert.Equal(t, before, jobs(), "被拒的送出不建立工作")
+	})
+
 	t.Run("以資產查項目", func(t *testing.T) {
-		mixed := h.do(global, "POST", base, body(far, bare))
+		mixed := h.do(wide, "POST", base, body(far, bare))
 		require.Equal(t, http.StatusAccepted, mixed.code, mixed.body)
 		items := fmt.Sprintf("%s/%v/items?asset_id=", base, mixed.data("id"))
 		found := h.do(scoped, "GET", items+fmt.Sprint(bare), "")
@@ -189,6 +215,7 @@ func TestExecutorHostJobRoutes(t *testing.T) {
 			{"GET", one + "/items?status=done", "", "VALIDATION_BAD_PARAMS", nil},
 			{"GET", one + "/items?asset_id=0", "", "VALIDATION_BAD_PARAMS", nil},
 			{"GET", one + "/items?asset_id=x", "", "VALIDATION_BAD_PARAMS", nil},
+			{"GET", one + "/items?first_trust=x", "", "VALIDATION_BAD_PARAMS", nil},
 			{"POST", base, fmt.Sprintf(`{"action":"remove","asset_ids":[%d]}`, bare), "VALIDATION_EXECUTOR_HOST_JOB_FIELD", map[string]any{"field": "confirmed_remove"}},
 			{"POST", base, fmt.Sprintf(`{"action":"remove","asset_ids":[%d],"confirmed_remove":{"created":0,"adopted":0}}`, bare), "VALIDATION_EXECUTOR_HOST_JOB_FIELD", map[string]any{"field": "confirmed_remove"}},
 			{"POST", one + "/retry", `{"group":[]}`, "VALIDATION_BAD_REQUEST", nil},
@@ -202,6 +229,8 @@ func TestExecutorHostJobRoutes(t *testing.T) {
 		}
 		got := h.do(scoped, "GET", one+"/items?page=0&page_size=900&status=queued&status=failed", "")
 		assert.Equal(t, []any{1.0, 1.0, 100.0}, []any{got.json["total"], got.json["page"], got.json["page_size"]}, got.body)
+		assert.Equal(t, 0.0, h.do(scoped, "GET", one+"/items?first_trust=true", "").json["total"], "還沒有連過任何一台")
+		assert.Equal(t, h.do(scoped, "GET", one+"/items", "").json["total"], h.do(scoped, "GET", one+"/items?first_trust=false", "").json["total"])
 	})
 
 	t.Run("資產詳情上的佈署摘要", func(t *testing.T) {
@@ -235,7 +264,12 @@ func TestExecutorHostJobRoutes(t *testing.T) {
 		require.Len(t, groups, 1, sum.body)
 		g := groups[0].(map[string]any)
 		assert.Equal(t, []any{"not_started", false, true}, []any{g["category"], g["default_selected"], sum.data("can_retry")})
-		again := h.do(global, "POST", one+"/retry", fmt.Sprintf(`{"groups":[{"category":"not_started","reason_code":%q}]}`, g["reason_code"]))
+		retry := fmt.Sprintf(`{"groups":[{"category":"not_started","reason_code":%q}]}`, g["reason_code"])
+		// 全域持有專用帳號管理者讀得到工作，但看不到其中的資產，重試整個拒絕
+		unseen := h.do(global, "POST", one+"/retry", retry)
+		assert.Equal(t, http.StatusNotFound, unseen.code, unseen.body)
+		assert.Equal(t, "NOTFOUND_BATCH_ITEMS_UNAVAILABLE", unseen.json["code"])
+		again := h.do(wide, "POST", one+"/retry", retry)
 		require.Equal(t, http.StatusAccepted, again.code, again.body)
 		assert.Equal(t, []any{float64(id), 1.0, "running"}, []any{again.data("retry_of_job_id"), again.data("item_count"), again.data("status")})
 

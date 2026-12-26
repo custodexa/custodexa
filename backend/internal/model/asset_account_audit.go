@@ -52,6 +52,10 @@ type ExecutorHostActionAudit struct {
 	// Step／ReasonCode 停在哪一步與原因碼，只在沒有成功的結束稽核上有值
 	Step       string `json:"step,omitempty"`
 	ReasonCode string `json:"reason_code,omitempty"`
+	// NotConnected 這一台沒有開始連線就結束，沒有對應的開始稽核；ItemStatus 是結束時的項目狀態
+	// （failed｜skipped｜interrupted），稽核狀態一律記為失敗
+	NotConnected bool   `json:"not_connected,omitempty"`
+	ItemStatus   string `json:"item_status,omitempty"`
 }
 
 // AssetAccountAudit 一次帳號操作的可稽核事實
@@ -79,6 +83,7 @@ type AssetAccountAudit struct {
 	// ExecutorSource／HostCount／PreviousAccountID／PreviousCredentialID 執行身分事件專用：
 	// 設定來源（generate｜inline｜shared｜convert）、共用來源確認的總台數、更換前的掛載與憑證識別
 	ExecutorSource       string
+	ExecutorEntry        string
 	HostCount            int
 	PreviousAccountID    uint
 	PreviousCredentialID uint
@@ -106,6 +111,7 @@ type AssetAccountAuditDetails struct {
 	SecretSource    string `json:"secret_source,omitempty"`
 	// 執行身分事件專用（見 AssetAccountAudit 的同名欄位）；不含任何秘密或公鑰內容
 	Source               string `json:"source,omitempty"`
+	ExecutorEntry        string `json:"executor_source,omitempty"`
 	HostCount            int    `json:"host_count,omitempty"`
 	PreviousAccountID    uint   `json:"previous_account_id,omitempty"`
 	PreviousCredentialID uint   `json:"previous_credential_id,omitempty"`

@@ -325,12 +325,76 @@
     "import": {
       "title": "API トークンによる保存済み認証情報の割り当て",
       "text": "{actor} が API トークン「{token_name}」で資産をインポートし、そのうち {asset_count} 台が保存済みの認証情報 {credential_count} 件を参照しています。"
+    },
+    "executor_set": {
+      "title": "API トークンによる保存済み認証情報の割り当て",
+      "text": "{actor} が API トークン「{token_name}」で認証情報「{credential_name}」を資産「{asset_name}」に割り当てました（{entry}）。"
+    },
+    "executor_rebind": {
+      "title": "API トークンによる保存済み認証情報の割り当て",
+      "text": "{actor} が API トークン「{token_name}」で認証情報「{credential_name}」を資産「{asset_name}」に割り当てました（{entry}）。"
+    },
+    "host_job": {
+      "title": "API トークンによる保存済み認証情報の割り当て",
+      "text": "{actor} が API token「{token_name}」で専用アカウントのデプロイジョブ #{job_id} を送信しました。そのうち {asset_count} 台が保存済みの認証情報 {credential_count} 件を参照しています。"
     }
   },
   "shared_drive_low_space": {
     "default": {
       "title": "Shared のディスク空き容量不足",
       "text": "Shared があるディスクの空き容量は {free_bytes} で、設定値の {min_free_bytes} を下回っています。新しい RDP 接続では Shared を利用できません。すでに Shared がある接続では新しいアップロードを停止していますが、ダウンロードできていた接続では引き続きダウンロードできます。Shared がある接続では、リモートから引き続きコピーできます。データベースも同じディスクにある場合、満杯になるとプラットフォーム全体が停止するおそれがあります。早めに空き容量を確保してください。"
+    }
+  },
+  "api_token_host_key_first_trust": {
+    "token_call": {
+      "title": "API token による初回のホスト鍵記録",
+      "text": "{actor} が API token「{token_name}」で資産「{asset_name}」の{path}を開始した際、この資産のホスト鍵を初めて記録しました（照合できる記録はありませんでした）。詳細はシステムアラートの詳細と操作ログを確認してください。"
+    },
+    "address_setter": {
+      "title": "API token による初回のホスト鍵記録",
+      "text": "資産「{asset_name}」のアドレスは、最後に {address_token_owner} の API token「{address_token_name}」で設定されました。{path}で初めて接続した際、ホスト鍵を記録しました。詳細はシステムアラートの詳細と操作ログを確認してください。"
+    },
+    "token_job": {
+      "title": "API token による初回のホスト鍵記録",
+      "text": "{actor} が API token「{token_name}」で送信したジョブ #{job_id} では、{asset_count} 台の資産にホスト鍵の記録がありません。各ホストへの初回接続時に、提示された鍵をそのまま記録します。ジョブ画面で初回記録のアドレスとフィンガープリントを確認してください。この {asset_count} 台について 1 台ずつの通知は送りません。"
+    },
+    "token_job_late": {
+      "title": "API token による初回のホスト鍵記録",
+      "text": "{actor} が API token「{token_name}」で送信したジョブ #{job_id} で、送信後に初回接続となった資産があります（ホスト鍵の記録がリセットされたか、アドレスが記録のないホストに変更されました）。相手が提示した鍵をそのまま記録しました。ジョブ画面でアドレスとフィンガープリントを確認してください。このジョブで同様の資産が出ても通知は送りません。"
+    },
+    "user_job": {
+      "title": "API token による初回のホスト鍵記録",
+      "text": "{actor} が送信したジョブ #{job_id} では、{asset_count} 台の資産にホスト鍵の記録がなく、そのうち {address_asset_count} 台のアドレスは、最後に {address_token_owner} の API token「{address_token_name}」で設定されました。各ホストへの初回接続時に、提示された鍵をそのまま記録します。ジョブ画面で初回記録のアドレスとフィンガープリントを確認してください。この {asset_count} 台について 1 台ずつの通知は送りません。"
+    },
+    "user_job_many": {
+      "title": "API token による初回のホスト鍵記録",
+      "text": "{actor} が送信したジョブ #{job_id} では、{asset_count} 台の資産にホスト鍵の記録がなく、そのうち {address_asset_count} 台のアドレスは、最後に {address_token_count} 件の API token のいずれかで設定されました。各ホストへの初回接続時に、提示された鍵をそのまま記録します。ジョブ画面で初回記録のアドレスとフィンガープリントを確認してください。この {asset_count} 台について 1 台ずつの通知は送りません。"
+    },
+    "user_job_late": {
+      "title": "API token による初回のホスト鍵記録",
+      "text": "{actor} が送信したジョブ #{job_id} で、資産「{asset_name}」が送信後に初回接続となりました（ホスト鍵の記録がリセットされたか、アドレスが記録のないホストに変更されました）。アドレスは、最後に {address_token_owner} の API token「{address_token_name}」で設定されました。相手が提示した鍵をそのまま記録しました。ジョブ画面でアドレスとフィンガープリントを確認してください。このジョブで同様の資産が出ても通知は送りません。"
+    }
+  },
+  "api_token_executor_own_secret": {
+    "inline": {
+      "title": "API token による専用アカウントのシークレット直接入力",
+      "text": "{actor} が API token「{token_name}」で資産「{asset_name}」の踏み台専用アカウントを設定しました。{secret_type}は呼び出し側が直接指定したため、プラットフォーム以外も保持しています。詳細はシステムアラートの詳細と操作ログを確認してください。"
+    },
+    "convert": {
+      "title": "API token による専用アカウントのシークレット直接入力",
+      "text": "{actor} が API token「{token_name}」で資産「{asset_name}」のログインアカウント「{account_name}」を踏み台専用アカウントに変換しました。{secret_type}はプラットフォーム以外も保持している可能性があります。詳細はシステムアラートの詳細と操作ログを確認してください。"
+    },
+    "shared_credential": {
+      "title": "API token による専用アカウントのシークレット直接入力",
+      "text": "{actor} が API token「{token_name}」で、プラットフォームが生成していない共有認証情報「{credential_name}」を資産「{asset_name}」の踏み台専用アカウントに設定しました。{secret_type}はプラットフォーム以外も保持している可能性があります。詳細はシステムアラートの詳細と操作ログを確認してください。"
+    },
+    "host_job": {
+      "title": "API token による専用アカウントのシークレット直接入力",
+      "text": "{actor} が API token「{token_name}」でジョブ #{job_id} を送信し、プラットフォームが生成していない共有認証情報「{credential_name}」を {asset_count} 台の資産の踏み台専用アカウントに設定しようとしています。{secret_type}はプラットフォーム以外も保持している可能性があります。ジョブ画面で 1 台ずつ確認してください。"
+    },
+    "import": {
+      "title": "API token による専用アカウントのシークレット直接入力",
+      "text": "{actor} が API token「{token_name}」で資産を取り込む際、プラットフォームが生成していない共有認証情報 {credential_count} 件を {asset_count} 台の資産の踏み台専用アカウントに設定しました。これらはプラットフォーム以外も保持している可能性があります。詳細はシステムアラートの詳細と操作ログを確認してください。"
     }
   },
   "passkey_only_admin": {

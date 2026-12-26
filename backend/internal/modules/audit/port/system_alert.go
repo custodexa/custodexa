@@ -39,6 +39,8 @@ const (
 	SystemAlertPrivilegedAPITokenCreated    SystemAlertType = "privileged_api_token_created"
 	SystemAlertAPITokenCredentialAttached   SystemAlertType = "api_token_credential_attached"
 	SystemAlertPasskeyOnlyAdmin             SystemAlertType = "passkey_only_admin"
+	SystemAlertAPITokenHostKeyFirstTrust    SystemAlertType = "api_token_host_key_first_trust"
+	SystemAlertAPITokenExecutorOwnSecret    SystemAlertType = "api_token_executor_own_secret"
 )
 
 // SystemAlertTargetKind 告警目標種類。每個類型在目錄中宣告自己允許的目標種類。
@@ -55,6 +57,7 @@ const (
 	SystemAlertTargetNotificationChannel SystemAlertTargetKind = "notification_channel"
 	SystemAlertTargetSession             SystemAlertTargetKind = "session"
 	SystemAlertTargetSystemSetting       SystemAlertTargetKind = "system_setting"
+	SystemAlertTargetExecutorHostJob     SystemAlertTargetKind = "executor_host_job"
 )
 
 // SystemAlertSystemActorName 系統主體的操作者名（user_id 為 0）。只有目錄登錄項帶 SystemActor 旗標的類型接受。

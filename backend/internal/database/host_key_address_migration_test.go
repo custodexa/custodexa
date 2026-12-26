@@ -43,7 +43,7 @@ func TestHostKeyAddressMigration(t *testing.T) {
 			t.Helper()
 			a.CreatedBy = 1
 			// 不觸發審計 hook：以歷史結構建表，審計列的形狀以目前的 model 為準
-			if err := db.Session(&gorm.Session{SkipHooks: true}).Create(a).Error; err != nil {
+			if err := db.Session(&gorm.Session{SkipHooks: true}).Omit(assetColumnsAfterHistory...).Create(a).Error; err != nil {
 				t.Fatal(err)
 			}
 			return a.ID

@@ -71,6 +71,7 @@ var lockSitesOtherLayers = map[string]struct {
 	"internal/modules/asset/asset_account_service.go:lockAssetForAccountMutation":              {1, "assets 列（業務列）"},
 	"internal/modules/asset/credential_resolver.go:lockCredentialRow":                          {1, "credentials 列（業務列）"},
 	"internal/modules/asset/hostkey_service.go:lockAssetHostKey":                               {1, "主機金鑰的資產級 advisory 鎖（業務層）"},
+	"internal/modules/asset/hostkey_first_trust.go:lockHostKeyAddress":                         {1, "主機金鑰的位址級 advisory 鎖，資產級 advisory 鎖之後（業務層）"},
 	"internal/modules/asset/asset_service.go:lockAssetForUpdateTx":                             {1, "assets 列（業務列）"},
 	"internal/modules/asset/hostkey_binding.go:HostKeyService.bindWorkRow":                     {1, "asset_host_keys 列（主機身分綁定的自身列，資產級 advisory 鎖之後；業務層）"},
 	"internal/modules/asset/hostkey_identity_takeover_create.go:checkConfirmedIdentity":        {1, "asset_host_keys 列（主機身分承接確認的自身列，資產級 advisory 鎖之後；業務層）"},

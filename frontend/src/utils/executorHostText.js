@@ -63,6 +63,7 @@ export function flagViews(flags, params = {}) {
 const normalizeStep = (step) => (step === 'record' ? 'host' : step || '')
 
 export function stepLabel(step, action) {
+  if (step === 'register' && action === 'attach') return t('executorHost.attach.register')
   const s = normalizeStep(step)
   if (s === 'host') {
     const a = ['provision', 'redeploy', 'remove'].includes(action) ? action : 'provision'
@@ -95,7 +96,7 @@ export function stepTrack(item, action, runInventory = true) {
 
   return steps.map((step, i) => {
     let state = 'pending'
-    if (item?.status === 'succeeded') state = 'done'
+    if (item?.status === 'succeeded') state = step === 'inventory' && item.inventory_cancelled ? 'pending' : 'done'
     else if (stopIndex >= 0) {
       if (i < stopIndex) state = 'done'
       else if (i === stopIndex) state = stopState(item)

@@ -35,16 +35,10 @@ func (s *AssetService) loadImportLookups(ctx context.Context, db *gorm.DB, rows 
 		credentials: map[uint]*model.Credential{}}
 
 	names := make([]string, 0, len(rows))
-	credIDs := make([]uint, 0, len(rows))
+	credIDs := importCredentialIDs(rows)
 	for i := range rows {
 		if rows[i].Name != "" {
 			names = append(names, rows[i].Name)
-		}
-		if rows[i].CredentialID == nil {
-			continue
-		}
-		if id := *rows[i].CredentialID; id > 0 && id <= math.MaxUint32 {
-			credIDs = append(credIDs, uint(id))
 		}
 	}
 	if len(names) > 0 {
@@ -165,6 +159,12 @@ func (s *AssetService) validateImportBatch(ctx context.Context, batch *ImportBat
 		return nil, nil, err
 	}
 
+	if err := s.checkExecutorNodes(ctx, database.DB, reports); err != nil {
+		return nil, nil, err
+	}
+	if err := validateImportExecutors(database.DB, reports, lk.credentials, sc); err != nil {
+		return nil, nil, err
+	}
 	markBatchDuplicateNames(rows, reports, lk)
 	normalizeBatchTags(rows, reports, lk)
 
@@ -183,6 +183,9 @@ func (s *AssetService) validateImportBatch(ctx context.Context, batch *ImportBat
 			}
 			reports[i].Errors = append(reports[i].Errors, fe)
 			continue
+		}
+		if ref := reports[i].Resolved.Executor; ref != nil {
+			p.executorCredentialID = ref.CredentialID
 		}
 		prepared[i] = p
 	}

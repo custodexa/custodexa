@@ -837,11 +837,11 @@ func (r *ChangeSecretRunner) runTargetSteps(job rotationJob, tgt changeSecretTar
 
 // bindingCallback 首次派送的主機金鑰回呼：第一次握手把當下的主機身分綁定到候選列，其後只比對該快照。
 // 候選必須已落庫（綁定寫到該列）。
-func (r *ChangeSecretRunner) bindingCallback(job rotationJob, tgt changeSecretTarget, candidateID uint) ssh.HostKeyCallback {
+func (r *ChangeSecretRunner) bindingCallback(job rotationJob, tgt changeSecretTarget, a *model.Asset, candidateID uint) ssh.HostKeyCallback {
 	cb, _ := r.hostKeys.CallbackForBinding(HostKeyDialContext{
 		AssetID: tgt.assetID, Path: HostKeyPathCredentialChange,
 		UserID: job.initiatorID, Username: job.initiatorName, AccountID: tgt.accountID,
-		ConnectionRef: changeSecretJobRef(job),
+		ConnectionRef: changeSecretJobRef(job), AddressSetter: HostKeyAddressSetterOf(a),
 	}, HostKeyBindTarget{CandidateID: candidateID})
 	return cb
 }
@@ -915,7 +915,7 @@ func (r *ChangeSecretRunner) rotatePassword(job rotationJob, tgt changeSecretTar
 			return finish(model.ChangeSecretFailed, model.ChangeSecretReasonHostKeyCheckFailed)
 		}
 	} else {
-		rt.hostKeyCB = r.bindingCallback(job, tgt, cand.ID)
+		rt.hostKeyCB = r.bindingCallback(job, tgt, rt.asset, cand.ID)
 	}
 	// 候選落庫後、以舊密碼認證與送出新密碼之前再重驗一次：未通過即丟棄候選（尚未派送），遠端零觸碰
 	if reason := recheck(dispatchStageCandidate); reason != "" {
@@ -1069,7 +1069,7 @@ func (r *ChangeSecretRunner) rotateKey(job rotationJob, tgt changeSecretTarget,
 		return finish(model.ChangeSecretFailed, model.ChangeSecretReasonCandidatePersistFailed)
 	}
 
-	rt.hostKeyCB = r.bindingCallback(job, tgt, cand.ID)
+	rt.hostKeyCB = r.bindingCallback(job, tgt, rt.asset, cand.ID)
 	guard := r.candidateVerifyGuard(job, tgt, cand.ID)
 	rt.verifyHostKeyCB = func() (ssh.HostKeyCallback, error) { return guard.prepare(rt.asset) }
 	// 候選落庫後、以舊憑證認證之前再重驗一次：未通過即丟棄候選（尚未派送），遠端零觸碰

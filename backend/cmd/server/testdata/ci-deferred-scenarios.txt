@@ -6,4 +6,5 @@
 TestManagedResourceReadContract
 TestAssetListPageSizeCapAcrossPaths
 TestSingleReadMatchesList
-TestExecutorHostJobRoutesRejectAutomation
+TestExecutorHostJobRoutesForAutomation
+TestExecutorHostJobTokenCancelOutOfReach

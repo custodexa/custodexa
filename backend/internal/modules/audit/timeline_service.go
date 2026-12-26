@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -527,6 +528,17 @@ func (s *TimelineService) fetchAuditLogs(t TimelineEventType, q TimelineQuery, f
 				"path":     r.Path,
 			},
 			Refs: TimelineRefs{AssetID: r.AssetID},
+		}
+		// 專用帳號與資產共用新增、刪除動作。時間軸只帶區分這兩種事件的代碼。
+		if r.Resource == model.ResourceAsset && (r.Action == model.ActionCreate || r.Action == model.ActionDelete) {
+			var detail struct {
+				Operation string `json:"operation"`
+			}
+			if json.Unmarshal([]byte(r.Details), &detail) == nil &&
+				((r.Action == model.ActionCreate && detail.Operation == model.AccountOpExecutorSet) ||
+					(r.Action == model.ActionDelete && detail.Operation == model.AccountOpExecutorClear)) {
+				ev.Params["operation"] = detail.Operation
+			}
 		}
 		ev.ClientIP, ev.ClientIPReason = eventClientIP(r.ClientIP, auditLogReason(r.UserID))
 		if r.APITokenID != nil && r.APITokenName != nil && *r.APITokenName != "" {

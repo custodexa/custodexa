@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="t('credentials.rotateDialog.title')"
+    :title="t(`${copyPrefix}.title`)"
     width="560px"
     :close-on-click-modal="false"
     @update:model-value="close"
@@ -11,15 +11,15 @@
         class="summary"
         data-test="rotate-summary"
       >
-        {{ t('credentials.rotateDialog.summary', { count: totalCount }) }}
+        {{ t(`${copyPrefix}.summary`, { count: totalCount }, totalCount) }}
       </p>
       <ExecutorNoticeBox
         v-if="executorCount > 0"
         tone="warning"
-        :title="t('credentials.rotateDialog.executorTitle', { count: executorCount })"
+        :title="t(`${copyPrefix}.executorTitle`, { count: executorCount }, executorCount)"
         data-test="rotate-executor-hint"
       >
-        <p>{{ t('credentials.rotateDialog.executorBody', { count: executorCount }) }}</p>
+        <p>{{ t(`${copyPrefix}.executorBody`, { count: executorCount }, executorCount) }}</p>
       </ExecutorNoticeBox>
       <!-- 範圍外台數取自伺服器：送出前先讓人知道這一次會碰到不在自己範圍內的主機 -->
       <el-alert
@@ -27,7 +27,7 @@
         type="warning"
         :closable="false"
         show-icon
-        :title="t('credentials.rotateDialog.outOfScopeHint', { total: totalCount, out: outOfScopeCount })"
+        :title="t(`${copyPrefix}.outOfScopeHint`, { total: totalCount, out: outOfScopeCount }, outOfScopeCount)"
         data-test="rotate-out-of-scope-hint"
       />
 
@@ -35,7 +35,7 @@
         label-position="top"
         @submit.prevent
       >
-        <el-form-item :label="t('credentials.rotateDialog.modeLabel')">
+        <el-form-item :label="t(`${copyPrefix}.modeLabel`)">
           <el-radio-group
             v-model="form.mode"
             class="mode-group"
@@ -49,8 +49,8 @@
                 {{ t('enum.credentialRotationMode.group') }}
               </el-radio>
               <span class="mode-hint">
-                {{ t('credentials.rotateDialog.groupHint',
-                     { count: bindingCount, name: credentialName }) }}
+                {{ t(`${copyPrefix}.groupHint`,
+                     { count: groupCount, name: credentialName }, groupCount) }}
               </span>
             </div>
             <div
@@ -60,47 +60,60 @@
               <el-radio value="split">
                 {{ t('enum.credentialRotationMode.split') }}
               </el-radio>
-              <span class="mode-hint">{{ t('credentials.rotateDialog.splitHint') }}</span>
+              <span class="mode-hint">{{ t(`${copyPrefix}.splitHint`) }}</span>
               <el-alert
                 v-if="form.mode === 'split'"
                 type="error"
                 :closable="false"
                 show-icon
                 data-test="split-warning"
-                :title="t('credentials.rotateDialog.splitWarning', { name: credentialName })"
+                :title="t(`${copyPrefix}.splitWarning`, { name: credentialName })"
               />
             </div>
           </el-radio-group>
         </el-form-item>
 
-        <el-form-item :label="t('credentials.rotateDialog.length')">
-          <div class="length-row">
-            <el-input-number
-              v-model="form.password_length"
-              :min="PASSWORD_LENGTH_MIN"
-              :max="PASSWORD_LENGTH_MAX"
-              data-test="rotate-length"
-            />
-            <span class="hint">{{ t('credentials.rotateDialog.lengthHint') }}</span>
-          </div>
-        </el-form-item>
+        <section
+          v-if="isKey"
+          class="key-steps"
+        >
+          <strong>{{ t('credentials.rotateDialog.key.doTitle') }}</strong>
+          <ol>
+            <li>{{ t('credentials.rotateDialog.key.do1') }}</li>
+            <li>{{ t('credentials.rotateDialog.key.do2') }}</li>
+            <li>{{ t('credentials.rotateDialog.key.do3') }}</li>
+          </ol>
+        </section>
+        <template v-else>
+          <el-form-item :label="t('credentials.rotateDialog.length')">
+            <div class="length-row">
+              <el-input-number
+                v-model="form.password_length"
+                :min="PASSWORD_LENGTH_MIN"
+                :max="PASSWORD_LENGTH_MAX"
+                data-test="rotate-length"
+              />
+              <span class="hint">{{ t('credentials.rotateDialog.lengthHint') }}</span>
+            </div>
+          </el-form-item>
 
-        <el-form-item :label="t('credentials.rotateDialog.chars')">
-          <div class="char-row">
-            <el-checkbox
-              v-model="form.include_symbol"
-              data-test="rotate-include-symbol"
-            >
-              {{ t('credentials.rotateDialog.includeSymbol') }}
-            </el-checkbox>
-            <el-checkbox
-              v-model="form.exclude_ambiguous"
-              data-test="rotate-exclude-ambiguous"
-            >
-              {{ t('credentials.rotateDialog.excludeAmbiguous') }}
-            </el-checkbox>
-          </div>
-        </el-form-item>
+          <el-form-item :label="t('credentials.rotateDialog.chars')">
+            <div class="char-row">
+              <el-checkbox
+                v-model="form.include_symbol"
+                data-test="rotate-include-symbol"
+              >
+                {{ t('credentials.rotateDialog.includeSymbol') }}
+              </el-checkbox>
+              <el-checkbox
+                v-model="form.exclude_ambiguous"
+                data-test="rotate-exclude-ambiguous"
+              >
+                {{ t('credentials.rotateDialog.excludeAmbiguous') }}
+              </el-checkbox>
+            </div>
+          </el-form-item>
+        </template>
       </el-form>
     </div>
 
@@ -117,13 +130,14 @@
         data-test="rotate-submit"
         @click="submit"
       >
-        {{ t('credentials.rotateDialog.submit') }}
+        {{ t(`${copyPrefix}.submit`) }}
       </el-button>
     </template>
 
     <CredentialImpactDialog
       :model-value="impactVisible"
       operation="rotate"
+      :secret-type="secretType"
       :credential-name="credentialName"
       :username="username"
       :assets="bindings"
@@ -160,6 +174,7 @@ import {
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
+  secretType: { type: String, default: 'password' },
   credentialId: { type: [Number, String], default: 0 },
   credentialName: { type: String, default: '' },
   // 範圍內的掛載列數；範圍化檢視者看不到範圍外的列
@@ -178,7 +193,11 @@ const emit = defineEmits(['update:modelValue', 'submitted'])
 const { t } = useI18n()
 
 const submitting = ref(false)
+const isKey = computed(() => props.secretType === 'ssh_key')
+const copyPrefix = computed(() => isKey.value ? 'credentials.rotateDialog.key' : 'credentials.rotateDialog')
 const totalCount = computed(() => props.bindingCount + props.outOfScopeCount)
+
+const groupCount = computed(() => isKey.value ? totalCount.value : props.bindingCount)
 
 // 範圍外影響確認：台數與清單取自伺服器，勾選知情後才以確認識別送出
 const flow = useCredentialImpactFlow(() => props.credentialId, 'rotate')
@@ -216,7 +235,7 @@ async function sendRotation(extra) {
     ...extra,
   }, { skipErrorToast: skipImpactConflictToast })
   close(false)
-  ElMessage.success(t('credentials.rotateDialog.accepted'))
+  ElMessage.success(t(`${copyPrefix.value}.accepted`))
   emit('submitted', res?.data || null)
 }
 
@@ -284,6 +303,21 @@ defineExpose({ form, submit, confirmImpact, flow, PASSWORD_LENGTH_MIN, PASSWORD_
   color: var(--ot-text-secondary);
   line-height: 1.6;
   white-space: normal;
+}
+
+.key-steps {
+  padding: var(--ot-space-md);
+  border: 1px solid var(--ot-border-subtle);
+  border-radius: var(--ot-radius-md);
+  background: var(--ot-bg-surface);
+  font-size: var(--ot-font-size-sm);
+  line-height: 1.6;
+}
+
+.key-steps ol {
+  margin: var(--ot-space-xs) 0 0;
+  padding-inline-start: 1.5em;
+  color: var(--ot-text-secondary);
 }
 
 .length-row,

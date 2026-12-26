@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import CredentialDetailPanel from '@/components/credential/CredentialDetailPanel.vue'
+import { resetCapabilities, setCapabilitiesForTests } from '@/composables/useCapabilities'
 import ElementPlus from 'element-plus'
 import i18n from '@/i18n'
 import CredentialSecretFixDialog from '@/components/credential/CredentialSecretFixDialog.vue'
@@ -29,7 +31,8 @@ vi.stubGlobal('ResizeObserver', ObserverStub)
 const getMock = vi.fn()
 const setSecretMock = vi.fn()
 const impactMock = vi.fn()
-vi.mock('@/api/credentials', () => ({
+vi.mock('@/api/credentials', async (original) => ({
+  ...(await original()),
   getCredential: (...a) => getMock(...a),
   setCredentialSecret: (...a) => setSecretMock(...a),
   confirmCredentialImpact: (...a) => impactMock(...a),
@@ -272,5 +275,31 @@ describe('套用清單與改密入口', () => {
     i18n.global.locale.value = 'en-US'
     const wrapper = await mountDialog({ credential: credentialFixture() })
     expect(wrapper.find('[data-test="secret-fix-submit"]').text()).toBe('Save and apply to 3 asset(s)')
+  })
+})
+
+describe('更正登記值的輪替入口', () => {
+  afterEach(resetCapabilities)
+  it.each([['password', '改密'], ['ssh_key', '輪替金鑰']])('%s 詳情連結開啟同名對話框', async (secret_type, title) => {
+    setCapabilitiesForTests(['credential:set-secret', 'credential:rotate'])
+    const w = mount(CredentialDetailPanel, {
+      global: { plugins: [ElementPlus], stubs: { 'el-dialog': dialogStub } },
+      props: { credential: credentialFixture({ secret_type, binding_count: 3 }) },
+    })
+    expect(w.get('[data-test="action-rotate"]').text()).toBe(title)
+    await w.get('[data-test="action-secret-fix"]').trigger('click')
+    await flushPromises()
+    const link = w.get('[data-test="secret-fix-rotate-link"]')
+    expect(link.text()).toBe(title)
+    expect(w.get('[data-test="secret-fix-rotate-hint"]').text()).toContain(secret_type === 'ssh_key' ? '替主機換一把新金鑰' : '到主機換一組新密碼')
+    await link.trigger('click')
+    await flushPromises()
+    expect(w.get('.dialog-title').text()).toBe(title)
+  })
+
+  it.each([['password', '改密'], ['ssh_key', '輪替金鑰']])('%s 抽屜只說明憑證庫入口', async (secret_type, title) => {
+    const w = await mountDialog({ credential: credentialFixture({ secret_type }) })
+    expect(w.find('[data-test="secret-fix-rotate-link"]').exists()).toBe(false)
+    expect(w.get('[data-test="secret-fix-rotate-hint"]').text()).toContain('「帳號憑證庫」對這組憑證用「' + title + '」')
   })
 })

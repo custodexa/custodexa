@@ -54,6 +54,18 @@ func retryCategory(i *hostJobItem) string {
 	return ExecutorHostRetryReady
 }
 
+// retrySource 將分組或送出時的掛載現況套在原項目的副本上。已清除的帳號不能沿用登錄或後續步驟。
+// 仍有帳號時保留原識別，執行時核對，避免操作後來換上的帳號。
+func (i *hostJobItem) retrySource(action string) (model.ExecutorHostJobItem, []model.ExecutorHostStepResult) {
+	row := i.ExecutorHostJobItem
+	if action == model.ExecutorHostActionAttach && i.now.exec == nil {
+		row.ExecutorAccountID, row.ProvisionRef = nil, ""
+		row.StepResults, row.InventoryScanID = "[]", nil
+		return row, nil
+	}
+	return row, i.steps
+}
+
 // newRetryItem 重試時由原項目帶過去的內容。
 func newRetryItem(it *model.ExecutorHostJobItem, steps []model.ExecutorHostStepResult) hostRetryItem {
 	r := hostRetryItem{itemID: it.ID, executorRef: it.ProvisionRef, inventoryScanID: it.InventoryScanID, steps: steps}
@@ -72,14 +84,18 @@ func newRetryItem(it *model.ExecutorHostJobItem, steps []model.ExecutorHostStepR
 // 那一步做完了、仍要重寫：測試登入被拒，而原工作套用來源清單，清單沒有列到平台的位址正是被拒的原因之一，所以以當下的
 // 清單重寫。此時只沿用平台登錄。
 func (r hostRetryItem) resume(action, sourceMode string, assetID uint, now hostAssetState) (kept []model.ExecutorHostStepResult, rewrite bool) {
-	last := model.ExecutorHostStepRecord
+	var completed bool
 	switch action {
+	case model.ExecutorHostActionAttach:
+		completed = r.resumed(action)
 	case model.ExecutorHostActionRemove:
-		last = model.ExecutorHostStepHost
+		completed = hostStepDone(r.steps, model.ExecutorHostStepHost)
 	case model.ExecutorHostActionVerify:
-		last = model.ExecutorHostStepLoginCheck
+		completed = hostStepDone(r.steps, model.ExecutorHostStepLoginCheck)
+	default:
+		completed = hostStepDone(r.steps, model.ExecutorHostStepRecord)
 	}
-	if now.exec == nil || now.exec.ID != r.executorAccountID || !hostStepDone(r.steps, last) {
+	if !completed || now.exec == nil || now.exec.ID != r.executorAccountID {
 		return nil, false
 	}
 	if action == model.ExecutorHostActionRemove {
@@ -137,8 +153,11 @@ func removedOnHosts(db *gorm.DB, assetIDs []uint, except uint) (map[uint]removed
 	return out, nil
 }
 
-// ExecutorHostRetryGroup 可以重試的一組：同一類別、同一原因碼。三個「怎麼做」的台數相加等於 Count。
+// ExecutorHostRetryGroup 可以重試的一組：同一類別、同一原因碼。各動作的重試方式台數相加等於 Count。
 type ExecutorHostRetryGroup struct {
+	AttachCount               int    `json:"attach_count"`
+	InventoryOnlyCount        int    `json:"inventory_only_count"`
+	AlreadyAcceptedCount      int    `json:"already_accepted_count"`
 	Category                  string `json:"category"`
 	ReasonCode                string `json:"reason_code"`
 	Count                     int    `json:"count"`
@@ -169,11 +188,24 @@ func retryGroups(job *model.ExecutorHostJob, items []hostJobItem) []ExecutorHost
 		if i.notReady() {
 			g.NotReadyCount++
 		}
-		kept, rewrite := newRetryItem(&i.ExecutorHostJobItem, i.steps).resume(job.Action, job.SourceMode, i.AssetID, i.now)
+		row, steps := i.retrySource(job.Action)
+		retry := newRetryItem(&row, steps)
+		kept, rewrite := retry.resume(job.Action, job.SourceMode, i.AssetID, i.now)
 		if kept == nil && i.now.prov != nil {
 			removals[n].add(i.AssetID, i.now.exec, i.now.prov)
 		}
 		switch {
+		case job.Action == model.ExecutorHostActionAttach:
+			switch {
+			case !retry.resumed(job.Action):
+				g.AttachCount++
+			case hostStepDone(kept, model.ExecutorHostStepInventory):
+				g.AlreadyAcceptedCount++
+			case hostStepDone(kept, model.ExecutorHostStepLoginCheck):
+				g.InventoryOnlyCount++
+			default:
+				g.CheckOnlyCount++
+			}
 		case job.Action == model.ExecutorHostActionVerify:
 			g.CheckOnlyCount++
 		case rewrite:
@@ -240,12 +272,28 @@ func (s *ExecutorHostJobService) ownedJob(ctx context.Context, tx *gorm.DB, id u
 	return job, v, err
 }
 
-// Retry 把一個已結束的工作裡沒有成功的項目開成新工作。要重試的資產有不在範圍內或已刪除的，整個拒絕，只回台數。
+// Retry 把一個已結束的工作裡沒有成功的項目開成新工作。要重試的資產有不在範圍內、看不到或已刪除的，整個拒絕，只回台數。
 func (s *ExecutorHostJobService) Retry(ctx context.Context, jobID uint, req *ExecutorHostRetryRequest) (*ExecutorHostRetrySubmission, error) {
 	if err := req.check(); err != nil {
 		return nil, err
 	}
-	out, err := s.submitWith(ctx, func(tx *gorm.DB) (*hostJobSpec, error) { return s.retryTx(ctx, tx, jobID, req) })
+	// 項目的資產在送出時就定下、不會再變，所以可以在交易之前先算看不看得到。看不看得到這個工作仍在交易內判定，
+	// 這裡讀到的內容不回應
+	var ids []uint
+	if err := s.db.Model(&model.ExecutorHostJobItem{}).Where("job_id = ?", jobID).Pluck("asset_id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("讀取工作的資產失敗: %w", err)
+	}
+	visible, err := s.visibleAssets(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.submitWith(ctx, func(tx *gorm.DB) (*hostJobSpec, error) {
+		spec, err := s.retryTx(ctx, tx, jobID, req)
+		if err == nil {
+			spec.visible = visible
+		}
+		return spec, err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +337,8 @@ func (s *ExecutorHostJobService) retryTx(ctx context.Context, tx *gorm.DB, jobID
 	var items []model.ExecutorHostJobItem
 	for i := range all {
 		if all[i].retry != "" && slices.Contains(picked, ExecutorHostRetryKey{all[i].retry, all[i].ReasonCode}) {
-			items = append(items, all[i].ExecutorHostJobItem)
+			row, _ := all[i].retrySource(job.Action)
+			items = append(items, row)
 		}
 	}
 	spec, err := retrySpec(job, items)
@@ -333,6 +382,35 @@ func retrySpec(job *model.ExecutorHostJob, items []model.ExecutorHostJobItem) (*
 	return s, nil
 }
 
+// tokenMayCancel 以 API token 操作時，它當下的範圍（只計讀寫層級的角色）是否涵蓋這個工作排隊中的全部項目。取消與摘要的
+// 「可以取消」共用這個判定；發起者與全域持有者的資格由呼叫端另外判定。由人操作的一律成立。
+func (s *ExecutorHostJobService) tokenMayCancel(ctx context.Context, db *gorm.DB, job *model.ExecutorHostJob) (bool, error) {
+	ref, byToken := model.APITokenRefFrom(ctx)
+	if !byToken {
+		return true, nil
+	}
+	bound, stopReason, err := recheckAPIToken(ctx, s.tokens, db, &ref.ID)
+	if err != nil || stopReason != "" {
+		return false, err
+	}
+	v, err := s.view(bound, db)
+	if err != nil {
+		return false, err
+	}
+	if v.reach.All {
+		return true, nil
+	}
+	if !v.owns(job) {
+		return false, nil
+	}
+	var outside int64
+	if err := db.Model(&model.ExecutorHostJobItem{}).Where("job_id = ? AND status = ?", job.ID, model.ExecutorHostItemQueued).
+		Where("asset_id NOT IN (?)", v.reach.AssetIDs).Count(&outside).Error; err != nil {
+		return false, fmt.Errorf("判定取消的範圍失敗: %w", err)
+	}
+	return outside == 0, nil
+}
+
 // ExecutorHostCancellation 取消的結果。CancelledCount 是這一次改為已取消的台數；執行中的會做完。
 type ExecutorHostCancellation struct {
 	ID             uint   `json:"id"`
@@ -351,6 +429,14 @@ func (s *ExecutorHostJobService) Cancel(ctx context.Context, jobID uint) (*Execu
 		job, _, err := s.ownedJob(ctx, tx, jobID)
 		if err != nil {
 			return err
+		}
+		// 範圍不足的 token 與看不到這個工作同樣回應，一個項目都不取消
+		allowed, err := s.tokenMayCancel(ctx, tx, job)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrExecutorHostJobNotFound
 		}
 		userID, username := model.UserFromContext(ctx)
 		now := time.Now()

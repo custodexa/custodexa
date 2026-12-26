@@ -42,8 +42,7 @@ func (s *ExecutorHostJobService) interruptItem(itemID uint) error {
 	if err := s.db.First(&job, item.JobID).Error; err != nil {
 		return fmt.Errorf("查詢主機動作的工作失敗: %w", err)
 	}
-	initiator := backgroundInitiatorContext(job.InitiatedBy, job.InitiatedByName)
-	return s.db.WithContext(model.AuditAttributionContext(initiator)).Transaction(func(tx *gorm.DB) error {
+	return s.db.WithContext(hostJobAttribution(&job)).Transaction(func(tx *gorm.DB) error {
 		var steps []model.ExecutorHostStepResult
 		fields := map[string]any{"status": model.ExecutorHostItemInterrupted, "reason_code": model.ExecutorHostInterrupted,
 			"failed_step": item.CurrentStep, "current_step": "", "ended_at": time.Now()}
@@ -63,8 +62,14 @@ func (s *ExecutorHostJobService) interruptItem(itemID uint) error {
 		if res.Error != nil {
 			return fmt.Errorf("收束中斷的主機動作失敗: %w", res.Error)
 		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		if item.CorrelationID == "" {
+			return auditHostNotConnected(s.executors.accounts.auditTx, tx, item.ID)
+		}
 		// 開始稽核與關聯識別同一交易寫入；佈署紀錄更新完成（record）時已寫過結束
-		if res.RowsAffected == 0 || item.CorrelationID == "" || hostStepDone(steps, model.ExecutorHostStepRecord) {
+		if hostStepDone(steps, model.ExecutorHostStepRecord) {
 			return nil
 		}
 		return s.writeInterruptedAudit(tx, &job, &item)
@@ -73,20 +78,9 @@ func (s *ExecutorHostJobService) interruptItem(itemID uint) error {
 
 // writeInterruptedAudit 補一筆結束稽核，內容與開始那一筆相同。
 func (s *ExecutorHostJobService) writeInterruptedAudit(tx *gorm.DB, job *model.ExecutorHostJob, item *model.ExecutorHostJobItem) error {
-	exec := &model.AssetAccount{}
-	origin := ""
-	if item.ExecutorAccountID != nil {
-		// 專用帳號可能在這之後被清除，照樣要能記下當時是哪一個
-		if err := tx.Unscoped().Where("id = ?", *item.ExecutorAccountID).Limit(1).Find(exec).Error; err != nil {
-			return fmt.Errorf("查詢專用帳號失敗: %w", err)
-		}
-		prov, err := findHostProvision(tx, *item.ExecutorAccountID)
-		if err != nil {
-			return err
-		}
-		if prov != nil {
-			origin = prov.Origin
-		}
+	exec, origin, err := hostItemExecutor(tx, item)
+	if err != nil {
+		return err
 	}
 	registered := item.ClaimedAt != nil && !exec.CreatedAt.Before(*item.ClaimedAt)
 	a, err := hostActionAudit(tx, job, item, exec, origin, registered)

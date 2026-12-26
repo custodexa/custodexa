@@ -26,8 +26,9 @@ const BACKEND_ACTIONS = [
   'unlock', 'pw_noncompliant', 'recording_failed',
   // 來源限定功能：新來源位址的登入標記（只留審計、不告警）
   'new_source_ip',
+  'inventory_scan_done',
   // host-key-verification：主機金鑰不符（互動放行、背景拒絕皆留痕）與採用觀察到的指紋
-  'host_key_mismatch', 'host_key_cred_sent', 'host_key_adopt',
+  'host_key_first_trust', 'host_key_reused', 'host_key_mismatch', 'host_key_cred_sent', 'host_key_adopt',
   // 保留下限：升級對帳的抬升紀錄
   'retention_floor_raised',
   'file_list', 'file_upload', 'file_download', 'file_mkdir', 'file_delete',
@@ -169,6 +170,7 @@ const BACKEND_CAUSES = [
   'recording_metadata_update_failed',
   'recording_file_missing',
   'session_record_create_failed',
+  'host_key_first_trust_record_failed',
   'host_key_mismatch_record_failed',
   'command_audit_write_refused',
   'command_blocker_unavailable',
@@ -205,7 +207,7 @@ const BACKEND_CAUSES = [
 ]
 
 describe('audit-enums 完備性（前後端值域一致）', () => {
-  it('AUDIT_ACTIONS 與後端 29 動作互為全集', () => {
+  it('AUDIT_ACTIONS 與後端動作互為全集', () => {
     expect(Object.keys(AUDIT_ACTIONS).sort()).toEqual([...BACKEND_ACTIONS].sort())
     for (const a of BACKEND_ACTIONS) {
       expect(AUDIT_ACTIONS[a]?.label, `${a} 缺 label`).toBeTruthy()
@@ -253,7 +255,7 @@ describe('audit-enums 完備性（前後端值域一致）', () => {
 
   it('AUDIT_CAUSES 與後端失效原因互為全集', () => {
     expect(Object.keys(AUDIT_CAUSES).sort()).toEqual([...BACKEND_CAUSES].sort())
-    expect(AUDIT_CAUSE_VALUES).toHaveLength(44)
+    expect(AUDIT_CAUSE_VALUES).toHaveLength(45)
   })
 
   it.skipIf(!backendSourcePath)(

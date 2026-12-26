@@ -465,12 +465,17 @@ func TestHostZeroWrite(t *testing.T) {
 func TestHostRequestDrain(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason string
+		// total 是連線的總期限，limit 是測試願意等的上限。limit 多留數秒給忙碌的機器；
+		// 不靠總期限收尾的情形，limit 要小於 total，才分得出是不是等到總期限才回傳。
 		total, limit time.Duration
 	}{
-		{"before-exec", model.ExecutorHostRootNotReady, time.Second, 400 * time.Millisecond},
-		{"blocked-write", model.ExecutorHostTimeout, time.Second, time.Second},
-		// 寫入停住時收到結束碼，同樣五秒收尾，不必等到總期限。
-		{"blocked-exit", model.ExecutorHostInterrupted, 7 * time.Second, 5200 * time.Millisecond},
+		// 準備階段 0.4 秒收尾。
+		{"before-exec", model.ExecutorHostRootNotReady, 10 * time.Second, 3 * time.Second},
+		// 總期限 1 秒收尾。
+		{"blocked-write", model.ExecutorHostTimeout, time.Second, 4 * time.Second},
+		// 寫入停住時收到結束碼，同樣五秒收尾，不必等到總期限。limit 還要小於假主機的 8 秒連線期限，
+		// 否則沒有收尾也會因對端斷線而回傳。
+		{"blocked-exit", model.ExecutorHostInterrupted, 15 * time.Second, 7 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.name == "before-exec"
@@ -520,7 +525,7 @@ func TestHostRequestDrain(t *testing.T) {
 				if r.Reason != tc.reason || r.ScriptSent == before || r.Unknown == before {
 					t.Errorf("回傳原因 %s，送出 %t", r.Reason, r.ScriptSent)
 				}
-			case <-time.After(tc.limit + 300*time.Millisecond):
+			case <-time.After(tc.limit):
 				t.Fatal("通道請求阻塞，期限後仍未回傳")
 			}
 			close(release)

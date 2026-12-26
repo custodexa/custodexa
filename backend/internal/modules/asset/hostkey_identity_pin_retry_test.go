@@ -108,7 +108,7 @@ func adoptBackToKey(t *testing.T, s *retryScenario, signer ssh.Signer) {
 func rerecordCurrentKey(t *testing.T, s *retryScenario) {
 	t.Helper()
 	host, port := serverAddr(t, s.f)
-	_, err := s.f.hostKeys.Evaluate(s.f.assetID, host, port, s.f.server.currentHostKey().PublicKey())
+	_, err := s.f.hostKeys.Evaluate(HostKeyDialContext{AssetID: s.f.assetID}, host, port, s.f.server.currentHostKey().PublicKey())
 	require.NoError(t, err)
 }
 

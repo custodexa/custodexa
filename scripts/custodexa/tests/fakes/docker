@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fake docker for the custodexa.sh tests. Records each call and replays canned output.
 #   log line: ARGS<TAB>arg1 arg2 ...<TAB>IMG_BACKEND=<$CUSTODEXA_IMAGE_BACKEND>
-#   replay:   $FAKE_DOCKER_REPLAY/<key>.out / .rc where key is the arguments joined by '_'
+#   replay:   $FAKE_DOCKER_REPLAY/<key>.out / .err / .rc where key is the arguments joined by '_'
 #             with '/' and ' ' replaced; the longest matching prefix wins.
 #   hook:     $FAKE_DOCKER_REPLAY/hook, when present and executable, answers first (see below).
 #   strict:   FAKE_DOCKER_STRICT=1 makes a call that neither the hook nor a replay file answers exit
@@ -19,7 +19,7 @@ fi
 key=""; best=""
 for a in "$@"; do
   key="${key:+${key}_}$(printf '%s' "$a" | tr '/ :@' '----')"
-  [ -e "$dir/$key.out" ] || [ -e "$dir/$key.rc" ] && best=$key
+  [ -e "$dir/$key.out" ] || [ -e "$dir/$key.err" ] || [ -e "$dir/$key.rc" ] && best=$key
 done
 if [ -z "$best" ]; then
   [ "${FAKE_DOCKER_STRICT:-0}" = 1 ] || exit 0
@@ -27,5 +27,6 @@ if [ -z "$best" ]; then
   exit 99
 fi
 [ -e "$dir/$best.out" ] && cat "$dir/$best.out"
+[ -e "$dir/$best.err" ] && cat "$dir/$best.err" >&2
 [ -e "$dir/$best.rc" ] && exit "$(cat "$dir/$best.rc")"
 exit 0

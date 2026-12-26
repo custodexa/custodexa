@@ -3,8 +3,8 @@
 # Steps 5 and 6 of upgrade: stop the old version, then prove it is gone.
 #   5  stop backend, guacd and frontend (SIGTERM: the graceful shutdown drains the audit queue;
 #      postgres keeps running for the backup). Then the backend's log of the run that just ended:
-#      "稽核佇列排空逾時" means some audit rows were not confirmed written; the upgrade stops there
-#      with the counts from that line and where the fallback file is.
+#      "稽核佇列排空逾時" stops the upgrade unless all four counts are explicitly zero
+#      and the shutdown log has no other sign of unconfirmed writes.
 #   6  the application account has no connection left on the database (the query of the upgrade
 #      guide, excluding its own). Anything else, a query that fails included, stops the upgrade.
 #      An external database is asked through the client the checks chose (lib/dbext.sh); without
@@ -15,6 +15,9 @@
 
 # shellcheck source=lib/pgresume.sh
 . "${BASH_SOURCE[0]%/*}/pgresume.sh"
+
+# shellcheck source=lib/drain_result.sh
+. "${BASH_SOURCE[0]%/*}/drain_result.sh"
 
 readonly CX_UP_DRAIN_TIMEOUT_MARK='稽核佇列排空逾時'
 
@@ -39,7 +42,7 @@ cx_up_resume_cmd() {
 
 # cx_up_stop <step>: step 5. 0 = stopped and drained; 1 = failed (the screen says why).
 cx_up_stop() {
-  local n=$1 t0 started line
+  local n=$1 t0 line
   t0=$(cx_now)
   # shellcheck disable=SC2086,SC2046
   if ! cx_up_compose stop $(cx_up_services)>/dev/null 2>&1; then
@@ -49,16 +52,14 @@ cx_up_stop() {
   fi
   # The proof the next upgrade needs if the conversion is cut short: when, and which containers.
   cx_pgr_record_stop
-  if ! started=$(docker container inspect --format '{{.State.StartedAt}}' custodexa-backend 2>/dev/null) \
-    || [ -z "$started" ]; then
-    cx_up_step_line FAIL "$n" "$(cx_msg st_log_unreadable)"
-    cx_up_resume_cmd
-    return 1
-  fi
-  line=$(docker logs --since "$started" custodexa-backend 2>&1 | grep -F "$CX_UP_DRAIN_TIMEOUT_MARK" | tail -n 1) || true
-  if [ -n "$line" ]; then
-    cx_log FAIL "stop: $line"
-    cx_up_step_line FAIL "$n" "$(cx_msg st_drain_timeout)"
+  if ! cx_drain_confirmed upgrade; then
+    line=$CX_DRAIN_FAILURE
+    cx_log FAIL "stop: $CX_DRAIN_MSG $line"
+    cx_up_step_line FAIL "$n" "$(cx_msg "$CX_DRAIN_MSG")"
+    if [ "$CX_DRAIN_MSG" != st_drain_timeout ]; then
+      cx_up_resume_cmd
+      return 1
+    fi
     if [[ $line =~ ([0-9]+)\ 列未確認落地（已降級寫檔\ ([0-9]+)\ 列、worker\ 持有中未回報\ ([0-9]+)\ 列、確定遺失\ ([0-9]+)\ 列） ]]; then
       printf '%s\n' "$(cx_up_par "$(cx_msg st_drain_counts "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" \
         "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}")")"

@@ -94,6 +94,9 @@ const genericText = (item) => {
 export function reasonText(item) {
   const code = item?.reason_code || ''
   if (knownCode(code)) {
+    if (['event.auth_rejected', 'event.auth_rejected_aggregate'].includes(code) && item.reason_params?.reason === 'source_not_allowed') {
+      return t(`${REASON_PREFIX}${code}`, { ...item.reason_params, reason: t('executorHost.token.sourceReason') })
+    }
     return t(`${REASON_PREFIX}${code}`, localizeParams(item.reason_params || {}))
   }
   if (code) return genericText(item)

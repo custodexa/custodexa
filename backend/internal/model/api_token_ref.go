@@ -63,6 +63,24 @@ func APITokenRefOf(id *uint, name string) (APITokenRef, bool) {
 	return APITokenRef{ID: *id, Name: name}, true
 }
 
+// APITokenRefOfColumns 由資料列上的識別與名稱快照組出標示；沒有標示（任一欄為空）時回零值。
+func APITokenRefOfColumns(id *uint, name *string) APITokenRef {
+	if name == nil {
+		return APITokenRef{}
+	}
+	ref, _ := APITokenRefOf(id, *name)
+	return ref
+}
+
+// Columns 寫入資料列的識別與名稱快照；無效的標示兩欄都為空，不留半套。
+func (r APITokenRef) Columns() (*uint, *string) {
+	if r.ID == 0 || r.Name == "" {
+		return nil, nil
+	}
+	id, name := r.ID, r.Name
+	return &id, &name
+}
+
 // AttributeToAPIToken 在稽核列填入經由的 token 識別與名稱快照。列已帶標示時不覆寫；
 // ref 無效時不動。名稱一律非空：空字串在逐列完整性的涵蓋內容中等同沒有，不得寫入。
 func (a *AuditLog) AttributeToAPIToken(ref APITokenRef) {
@@ -130,11 +148,28 @@ type auditAttribution struct {
 // 交易內其他依 context 判斷的邏輯（掛鉤、主體重解）與綁定前相同，請求結束也不中斷交易。
 // 非 API token 請求回 context.Background()。標示另帶這次請求的識別與來源位址：交易內寫下的稽核列
 // 沒有這兩欄時補上，與稽核中介層為同一次請求寫的那一列共用同一個 request_id。
+//
+// ctx 已只帶歸因標示時（見 WithAuditAttribution）沿用那一個標示：服務層把交易綁上時會再轉換一次，標示不能在這裡掉。
 func AuditAttributionContext(ctx context.Context) context.Context {
 	ref, ok := APITokenRefFrom(ctx)
 	if !ok {
+		if ctx != nil {
+			if at, ok := ctx.Value(auditAttributionKey{}).(auditAttribution); ok {
+				return context.WithValue(context.Background(), auditAttributionKey{}, at)
+			}
+		}
 		return context.Background()
 	}
 	origin, _ := RequestOriginFrom(ctx)
 	return context.WithValue(context.Background(), auditAttributionKey{}, auditAttribution{ref: ref, origin: origin})
+}
+
+// WithAuditAttribution 在背景工作的 ctx 加上稽核歸因標示：請求已經結束，標示取自資料列上的快照。
+// 只影響稽核列入庫時的歸因，不代表這是一次 API token 請求：APITokenRefFrom 對它不成立，依請求憑證種類判斷的
+// 邏輯不受影響。ref 無效時原樣回傳 ctx。
+func WithAuditAttribution(ctx context.Context, ref APITokenRef) context.Context {
+	if ref.ID == 0 || ref.Name == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, auditAttributionKey{}, auditAttribution{ref: APITokenRef{ID: ref.ID, Name: ref.Name}})
 }

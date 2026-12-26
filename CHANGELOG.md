@@ -2,6 +2,220 @@
 
 All notable changes to Custodexa will be documented in this file.
 
+## 1.30.0 — bastion service accounts through API tokens, imports and shared credentials (2026-12-26)
+
+Schema change. 1.30.0 adds two migrations. They add columns that may be empty and change checks; no
+existing row is rewritten. A 1.17.x to 1.29.x package deployment upgrades with
+`custodexa.sh upgrade 1.30.0`.
+
+### What you need to do
+
+Before the upgrade:
+
+- **Check that you can restore your backup, and that the deployment host has Bash 4.4 or later.**
+  When you come from 1.29.0, `custodexa.sh rollback` cannot take you back. CentOS 7 has an older
+  Bash and cannot run the platform, but it can still be a managed host.
+- **Find the accounts and API tokens that lose access to some hosts.** Test sign-ins, inventories
+  and deployment jobs now require that the account or token can view the asset. Asset viewing
+  assigned to the whole system does not count. Run the query in [Finding the affected accounts and
+  API tokens][1300-query] and check each match, because it can list too many. For the ones that are
+  affected, assign a role with only asset viewing for the nodes they need. A connection grant also
+  works, but it lets the person sign in to the host. An existing token does not get a role added
+  later: create it again with both roles.
+- **Review your read-write API tokens.** A token whose read-write roles include
+  `asset:executor-manage` or `account:discover` can use the new abilities below without being
+  created again. That includes signing in to hosts and, with the first permission, creating and
+  removing accounts on them. Revoke the tokens that should not.
+- **Update scripts** that rely on one of the changed responses listed under "API".
+- **From 1.28.x or earlier,** the upgrade also runs the migrations of the releases in between. Read
+  "What you need to do" in each of those releases' notes below. From 1.22.x or earlier with the
+  bundled database, it also converts the database to PostgreSQL 18. From 1.17.x, read [Upgrading to
+  1.18.0][1300-sop-1180] as well.
+
+After the upgrade:
+
+- **Check the password rotation channel of SSH and RDP assets that were edited before.** Saving such
+  an asset could reset a WinRM or disabled channel, even when only its name was changed. The upgrade
+  does not restore the settings.
+
+### Going back
+
+- **The database was not converted:** once either migration has run, restore the backup taken before
+  the upgrade ([Upgrading to 1.30.0][1300-sop]).
+- **The same upgrade converted the database to PostgreSQL 18:** follow the final screen of the
+  upgrade. It shows `rollback` only if it can confirm that this works.
+
+What was recorded after the backup is lost, and changes made on hosts stay. Before you go back,
+[write down the state of the hosts and export the two lists][1300-records]; compare the hosts with
+them afterwards. Do not start an earlier release on a database that 1.30.0 has migrated. 1.29.0
+refuses import files that have the new column.
+
+### New capabilities
+
+#### API tokens for bastion service accounts
+
+- An API token can now set and replace a bastion service account, run the test sign-in, start a host
+  account inventory, and pre-check, submit, retry and cancel deployment jobs. It needs the same
+  permissions as in the web interface. Read [What a read-write token can make the platform
+  do][1300-token] before you hand out such a token.
+- **Revoking a token cancels the work that has not started.** The same happens when it expires or
+  its account is disabled or deleted. Hosts in progress normally finish. Narrowing the allowed
+  source ranges does not stop a job that was already submitted.
+- **After revoking, check each host and its inventory.** A host can be shown as successful although
+  its inventory was canceled. If the account was disabled or deleted while the platform was removing
+  an account that had been taken over, one of the platform's keys can stay on the host. The steps
+  are in [After revoking an API token: what to check][1300-revoke].
+- Jobs, inventories and the operation log show the API token that started them.
+- **Host keys recorded for the first time** are listed on the page of a job, with the address and
+  the fingerprint. Compare them with the real hosts. For hosts outside your range, the page shows
+  only their number; have someone who manages them check.
+- Two new system security alerts, both high by default: "Host key first recorded via API token" and
+  "Bastion service account secret supplied via API token". One alert can cover several hosts of a
+  job.
+
+#### Shared credentials on many hosts
+
+- **Import.** The asset import has a new optional column, `executor_credential_id`, that sets a
+  shared SSH credential as the bastion service account of an `ssh` asset. The import does not
+  connect to the host. The credential must not be in use for a sign-in account. You also need the
+  permissions to manage bastion service accounts and to attach the credential, both covering the
+  asset. One invalid row stops the whole import. Older import files still work.
+- **Attach a shared credential** to up to 500 assets at once from the Assets page. Assets that
+  already have a bastion service account are skipped. Attaching writes nothing to the hosts, **but
+  by default the job then signs in to each host**, and starts an inventory if that succeeds. To
+  attach only, clear "After attaching, run the test sign-in and inventory".
+- **Try a shared password on a few hosts first.** A job stops only after five hosts in a row refused
+  a password, and a host that signs in or cannot be reached starts the count again. If the hosts
+  check the account against one directory service, the refusals can lock it. See [Using a shared key
+  you already have][1300-shared].
+
+### Changes
+
+- **Assets you cannot view.** A test sign-in or an inventory on such an asset now answers 404. One
+  such asset is enough to refuse a job or a retry. For the built-in asset administrator, only
+  inventories are affected. Viewing and canceling jobs work as before. Super administrators and
+  auditors are not affected; a token needs that role among its selected roles.
+- **"First connection" counts only hosts the job will connect to.** Skipped hosts, and removals that
+  only clear the setting on the platform, are no longer counted.
+- **Operation log.** A host that fails or is skipped after the job was submitted, but before the
+  platform connects to it, now has its own entry. Hosts skipped at submission are only counted.
+- **The final screen of an upgrade** suggests `rollback` only after it has confirmed that going back
+  directly is possible. Otherwise it shows the `restore` command or the manual steps.
+
+### API
+
+Changed responses:
+
+- **Assets the caller cannot view.** Tokens that could read the latest test sign-in result, or
+  ignore or reopen an inventory finding, in 1.29.0 now get 404 for such an asset.
+- **Host messages are no longer returned to API tokens.** In `latest_host_item` of
+  `GET /api/v1/assets/:id/executor`, `diagnostic` is always an empty string and `diagnostic_expired`
+  is always `false`. Use the step and the reason code. The items of a job do the same.
+- **`acknowledged_host_count` includes scheduled hosts.** When you set the bastion service account
+  of one asset with a shared credential, also count the hosts that unfinished jobs have yet to set
+  up with it. Otherwise the answer is 409 with the current number in `params.count`.
+- **A valid token used from an address that is not allowed gets 403** with
+  `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED` instead of 401. `params.source_ip` is the address the platform
+  sees. Invalid tokens still get 401.
+
+New for API tokens:
+
+- These endpoints now accept API tokens. Requests that change something need a read-write role:
+  - `PUT /api/v1/assets/:id/executor`
+  - `POST /api/v1/assets/:id/executor/login-check`
+  - `POST /api/v1/assets/:id/account-inventory/scans`
+  - all seven endpoints under `/api/v1/executor-host-jobs`
+- To cancel a job, a token also has to cover every host that is still waiting.
+
+New fields and values:
+
+- `POST /api/v1/executor-host-jobs` and its pre-check accept the action `attach`, with
+  `shared_credential_id`. Send `run_login_check: false` to attach without connecting. When the
+  pre-check returns a number in `shared_key_total`, zero included, review it and send it as
+  `confirmed_total`.
+- The import accepts `executor_credential_id` in each row. When it is used, the preview returns
+  `executor_totals`; review it and send all of it as `confirmed_executor_totals`.
+- Jobs and inventories add `api_token`. Jobs also add `token_stop` and `first_trust`, their items
+  add `inventory_cancelled`, and inventories can have the status `cancelled`. Five new reason codes
+  start with `EXECUTOR_HOST_TOKEN_`.
+- `GET /api/v1/audit/timeline` adds `params.operation`, `executor_set` or `executor_clear`, to the
+  events for setting and clearing a bastion service account.
+- `GET /api/v1/system-alert-types` lists `api_token_executor_own_secret` and
+  `api_token_host_key_first_trust`.
+- See the [API reference][1300-api].
+
+### Fixes
+
+- Editing an SSH or RDP asset without touching its password rotation channel no longer changes the
+  channel settings.
+- The Investigation Workbench no longer describes setting or clearing a bastion service account as
+  creating or deleting the asset. Entries recorded before the upgrade are shown correctly too. The
+  operation log was not affected.
+- When you add many assets with a CSV file, the page now stops responding for a much shorter time
+  before it shows the rows and the result of the check. With 500 assets, the wait went from about
+  40 seconds to less than 4 in our test.
+- When a CSV file has empty rows or line breaks inside a cell, the row numbers in error messages now
+  match the spreadsheet.
+- When 1.30.0 is restarted or later upgraded, deployment jobs that are still running no longer use up
+  the time for writing the remaining audit records. The upgrade from 1.29.0 still stops the old
+  version, so let running jobs finish first.
+- The upgrade now stops, instead of continuing, when it cannot read the backend log, when the backend
+  was ended by force because it did not stop in time, or when audit records could not be written while
+  it was stopping.
+- The dialog for rotating a key no longer shows password options and describes what happens to the
+  key.
+- Windows assets now say that the test sign-in is not supported there, WinRM included, and no longer
+  show instructions for Linux sudo rules.
+- The operation log calls the cancellation of a deployment job by its name and shows the job number,
+  instead of describing it as a withdrawn request.
+- On the pages for bastion service accounts, English texts use the singular for one host, and
+  Japanese texts use one term for signing in to a host.
+- The license notices now include `sqlcmd` and the components it uses.
+
+### Known limitations
+
+The following have not been verified. Try the ones you use before you rely on them:
+
+- **File transfer:** Windows hosts; RDP was tested with an xrdp host only. Regular browser windows
+  of Chrome, Edge, Firefox and Safari, and browsers on phones and tablets; only headless Chrome was
+  tested. The file panel has not been checked with a screen reader such as VoiceOver.
+- **Service account deployment:** physical and virtual hosts, x86-64 hosts, hosts with SELinux in
+  enforcing mode, and hosts with password or account expiry policies.
+- **When a token becomes invalid during a job:** on a running system, revoking the token, an
+  expired token, a disabled account and lost permissions were tried, each with 200 addresses that
+  led to 20 containers. A restored backup was covered by automated tests only.
+- **The asset import table** has not been checked with a screen reader.
+
+Other limits to know about:
+
+- In a browser window about 1024 pixels wide, the timeline of the Investigation Workbench leaves almost
+  no room for the description of each event. Use a wider window.
+- With 500 rows in the import table, each key you type in a cell can take one to three seconds to
+  appear. For large lists, edit the CSV file instead.
+- **The items of a deployment job do not depend on whether you can view the asset.** People who may
+  manage the bastion service account of an asset still see its name, address and result there.
+- **Assets whose address an API token set before the upgrade carry no mark of it.** The alert about
+  the first recorded host key is raised for them only when a token starts that connection.
+- Connections without an SSH host key, such as WinRM and databases, do not raise that alert.
+- Test sign-ins and inventories with the bastion service account share a limit for each combination
+  of host, port and account name. After several in a row, wait a few minutes before you retry.
+- **A request that finishes at the very moment the platform stops can be missing from the operation
+  log.** An upgrade from 1.29.0 or earlier does not always notice this. Ask users to end their work
+  before you upgrade.
+- `can_retry` in a job does not guarantee that a retry is accepted.
+- The operation log page cannot be filtered by API token. Use
+  `GET /api/v1/audit-logs?api_token_id=<token ID>` in a signed-in session; it does not accept API
+  tokens.
+
+[1300-api]: docs/API_SPEC.md
+[1300-sop]: docs/ops/upgrade-sop.md#upgrading-to-1300
+[1300-sop-1180]: docs/ops/upgrade-sop.md#upgrading-to-1180-the-permission-model-migration
+[1300-records]: docs/ops/upgrade-sop.md#before-a-restore-or-a-rollback-keep-records
+[1300-query]: docs/ops/upgrade-sop.md#finding-the-affected-accounts-and-api-tokens
+[1300-shared]: docs/ops/upgrade-sop.md#using-a-shared-key-you-already-have
+[1300-token]: docs/ops/deployment-topology-limits.md#what-a-read-write-token-can-make-the-platform-do
+[1300-revoke]: docs/ops/deployment-topology-limits.md#after-revoking-an-api-token-what-to-check
+
 ## 1.29.0 — bastion service accounts deployed by the platform, and file downloads in RDP and VNC sessions (2026-12-25)
 
 Schema change. 1.29.0 adds six migrations. They add one column to the details of system security

@@ -1,0 +1,27 @@
+
+[ OK ] The new version has started: 1.16.2. Unsealing and the checks
+       below are still required before users can connect
+
+Checks
+  [ OK ] Version         the backend reports 1.16.2
+  [ OK ] Database        1 structure change applied:
+                         new_structure
+
+Still to do
+  1. The system is sealed. Enter the master key at
+     https://10.0.0.12/unseal
+  2. After unsealing, and before letting users connect, check by hand
+     (the script cannot do these):
+     - The audit chain verification passes
+     - A recording from before the upgrade plays
+     - Open a test connection, run a few commands, and confirm they
+       show up in the audit records (do not skip this: a working
+       connection does not prove audit records are being written)
+
+  To go back to 1.16.1, restore the backup taken before the upgrade. The
+  restore asks you first, then returns both the data and the version to
+  how they were before the upgrade; the data created since the upgrade is
+  replaced.
+    sudo /opt/custodexa/custodexa.sh restore /opt/custodexa/backups/custodexa-backup-1.16.1-20260930-101502.tar --lang en
+  Backup       /opt/custodexa/backups/custodexa-backup-1.16.1-20260930-101502.tar
+  Log file     /opt/custodexa/logs/upgrade-20260930-101502.log

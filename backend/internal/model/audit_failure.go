@@ -165,6 +165,9 @@ const (
 	// CauseHostKeyMismatchRecordFailed 主機金鑰不符的留痕（審計、觀察紀錄、告警）寫入失敗，
 	// 連線在送出憑證之前中止（host-key-verification；mechanism audit_write）
 	CauseHostKeyMismatchRecordFailed = "host_key_mismatch_record_failed"
+	// CauseHostKeyFirstTrustRecordFailed 首次記下（或沿用）主機金鑰的留痕寫入失敗，
+	// 連線在送出憑證之前中止（mechanism audit_write）
+	CauseHostKeyFirstTrustRecordFailed = "host_key_first_trust_record_failed"
 	// CauseAuditWriteFallbackFile 審計批次寫庫失敗、已降級至檔案
 	CauseAuditWriteFallbackFile = "audit_write_fallback_file"
 	// CauseAuditWriteBatchDropped 審計批次寫庫失敗且檔案降級關閉，批次丟棄

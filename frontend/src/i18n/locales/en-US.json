@@ -352,7 +352,9 @@
       "role_definition_copy": "Role definition copied",
       "role_definition_update": "Role definition updated",
       "role_definition_delete": "Role definition deleted",
-      "api_token_revoked": "API token revoked"
+      "api_token_revoked": "API token revoked",
+      "host_key_first_trust": "Host key first recorded",
+      "host_key_reused": "Host key record reused"
     },
     "auditResource": {
       "agent_token": "Agent token",
@@ -475,7 +477,8 @@
       "KEYSTROKE_WRITE_FAILED": "Writing the keystroke record failed",
       "KEYSTROKE_WRITER_STALLED": "The keystroke record writer stalled (no progress for a long time)",
       "notification_enqueue_failed": "The notification could not be written (the operation itself completed; this notification was lost)",
-      "notification_dispatch_failed": "Notification dispatch failed repeatedly and was stopped"
+      "notification_dispatch_failed": "Notification dispatch failed repeatedly and was stopped",
+      "host_key_first_trust_record_failed": "First-time host key record could not be logged; the connection was stopped before any credentials were sent"
     },
     "keystrokeCoverageReason": {
       "k8s_logs_readonly": "Read-only Kubernetes logs have no input channel",
@@ -1773,9 +1776,101 @@
         "db_tls_mode": {
           "desc": "For mysql, postgres, redis, mssql. disable, require, verify-ca, or verify-full; blank uses the client default. With verify-ca or verify-full, if the server uses a self-signed or private CA, paste the CA certificate in Edit after importing",
           "example": "require"
+        },
+        "executor_credential_id": {
+          "desc": "Shared credential ID for the bastion service account, optionally prefixed with #; blank means none. For ssh only. The account name comes from that credential and is not entered separately. Importing only attaches it on the platform and does not connect to the host: prepare the account on the host, or have the platform deploy it after importing.",
+          "example": "41"
         }
       },
-      "accessPolicyReadonly": "Filling in the connection policy requires the access-policy management permission, so it cannot be set here"
+      "accessPolicyReadonly": "Filling in the connection policy requires the access-policy management permission, so it cannot be set here",
+      "executor": {
+        "label": "Bastion service account",
+        "none": "None",
+        "noneHelp": "No bastion service account for now; set it later in the asset's service account section",
+        "used": "Account {account} · used on {n} host | Account {account} · used on {n} hosts",
+        "unused": "Account {account} · not used on any host yet",
+        "deploy": "Platform can deploy",
+        "attach": "Attach only",
+        "only": "Only shared credentials that can be a bastion service account are listed.",
+        "deployHelp": "The platform can use it to create the account on the host and add the public key (\"Redeploy\"), or just attach it.",
+        "attachHelp": "The platform only signs in with it and cannot create the account on the host: it is a password, a key without a saved public key, or its account name does not meet the platform's rules for creating accounts. Your team prepares the account on the host.",
+        "empty": "There are no shared credentials that can be a bastion service account yet. Open the credential library in a new tab",
+        "readonly": "Filling this in requires permission to manage bastion service accounts, so it cannot be set here",
+        "csv": "For the bastion service account, also enter a shared credential ID; the account name comes from that credential. Importing does not connect to any host.",
+        "scroll": "Scroll the table sideways for more columns: tags, description, access policy and others.",
+        "jump": "The table scrolls sideways. Select a row number in the error list to jump to that cell and place the cursor in it.",
+        "purpose": "This credential is for people to connect, so it cannot be a bastion service account. Enter a shared credential meant for the bastion service account.",
+        "collision": "This row's login credential is also the account {account}. Account names must be unique on a host, so enter another credential or change the login credential.",
+        "denied": "The \"executor_credential_id\" column in this file has values. Filling it in requires permission to manage bastion service accounts: leave the column blank and upload again, or ask an administrator with that permission to import it.",
+        "formDenied": "Rows with a bastion service account require permission to manage bastion service accounts on that row's node. Clear the column, choose a node you manage, or ask an administrator with that permission to import them.",
+        "loadFailed": "The shared credential list did not load. Try again.",
+        "quantity": "{n} host | {n} hosts",
+        "rowDeploy": "Service account {account} · Platform can deploy",
+        "rowAttach": "Service account {account} · Attach only",
+        "all": "This asset will also get a bastion service account | These {n} assets will also get a bastion service account",
+        "partial": "{n} of them will also get a bastion service account",
+        "summary": "Importing only attaches it on the platform and does not connect to these hosts. After importing, you can continue with \"Redeploy\" (the platform creates the account on the hosts) or \"Test sign-in and inventory only\".",
+        "credential": "Shared credential",
+        "account": "Account name",
+        "platform": "Platform deploy",
+        "adding": "Adding",
+        "total": "Total after",
+        "allNote": "When you select Import, you will be asked to confirm the total hosts for the shared credential.",
+        "partialNote": "Assets without a value in this column get no service account: {n} (of these, not applicable because they do not use ssh: {m}). When you select Import, you will confirm the total hosts for each shared credential.",
+        "password": "This password will be used for the bastion service account. Total hosts after import: {count} (included in this import: {add}).",
+        "changedKey": "Not imported: confirm the host count for key {id} again",
+        "changedBody": "You confirmed a total of {from}. The total is now {to}. No assets were created; confirm again.",
+        "next": "Next (optional)",
+        "restricted": "Next",
+        "intro": "The import did not connect to any host. To continue, choose below: each button opens the bastion service account wizard for the selected assets with the action already chosen. Nothing is submitted until you check and confirm. You can also skip this and select these assets from the asset list later.",
+        "attached": "{n} asset has the bastion service account {account} | {n} assets have the bastion service account {account}",
+        "source": "Shared credential {id} {name}",
+        "missing": "{n} asset without a bastion service account | {n} assets without a bastion service account",
+        "missingNote": "Protocol ssh; this import did not set one.",
+        "nonSSH": "{n} more asset does not use ssh, so this does not apply. | {n} more assets do not use ssh, so this does not apply.",
+        "selected": "{n} selected",
+        "whole": "{n} selected (whole group)",
+        "choose": "Choose assets",
+        "name": "Name",
+        "host": "Host",
+        "job": "Job submitted from here",
+        "sent": "Submitted #{id} {action}",
+        "ready": "{account} is already set up on the hosts",
+        "readyKey": "The account and the platform's public key are already on the hosts: only checks that sign-in works, then takes an inventory. Connects to the hosts; writes nothing.",
+        "readyPassword": "The account and password are already set on the hosts: only checks that sign-in works, then takes an inventory. Connects to the hosts; writes nothing.",
+        "readyMissing": "The account and the matching public key are already on the hosts: only checks that sign-in works, then takes an inventory. Connects to the hosts; writes nothing.",
+        "readyInvalid": "The account and this key's public key are already on the hosts: only checks that sign-in works, then takes an inventory. Connects to the hosts; writes nothing.",
+        "verify": "Test sign-in and inventory only ({n})",
+        "notReady": "Not on the hosts yet, or rewrite the rules and public key",
+        "redeployNote": "Has the platform deploy to the hosts: signs in with each host's sign-in account, creates {account} and its sudo rules, adds this key's public key, then tests the sign-in.",
+        "redeploy": "Redeploy ({n})",
+        "absent": "{account} is not on the hosts yet",
+        "create": "Have the platform create the bastion service account on the hosts",
+        "createNote": "Creates a key for each host (you can change this in the wizard), signs in with each host's sign-in account to create custodexa-exec, then tests the sign-in and takes an inventory. You can also set it per asset later.",
+        "provision": "Create on hosts ({n})",
+        "noPermission": "Working with the bastion service account on hosts requires permission to manage bastion service accounts. Ask an administrator with that permission to select these assets in the asset list.",
+        "close": "This list is not kept after you close. Select these assets from the asset list later.",
+        "progress": "Submitted job #{id}: {action}, {n} asset. View progress | Submitted job #{id}: {action}, {n} assets. View progress",
+        "wizard": "Bastion service account: {n} asset (from this import) | Bastion service account: {n} assets (from this import)",
+        "return": "Opened from the import result: assets and action are filled in. Cancel returns to the import result.",
+        "existing": "Uses the public key of the attached shared credential {id}; not replaced",
+        "noRecord": "This asset has no platform deployment record, so the platform does not know whether the host restricts sources now; choose one. If {account} is not on a host, the platform creates it. If an account with that name exists and was not created by the platform, that host stops and the account is left alone; to take it over, work on that asset by itself. | These {n} have no platform deployment record, so the platform does not know whether the hosts restrict sources now; choose one. If {account} is not on a host, the platform creates it. If an account with that name exists and was not created by the platform, that host stops and the account is left alone; to take it over, work on that asset by itself.",
+        "unknown": "Known only after connecting",
+        "unknownNote": "This asset has no platform deployment record. Whether {account} exists and who created it is decided per host when the job runs. | These {n} have no platform deployment record. Whether {account} exists and who created it is decided per host when the job runs.",
+        "write": "Redeploy (writes to the hosts)",
+        "test": "Test sign-in",
+        "submitNote": "After submitting, you return to the import result to handle the rest; track progress on the job page under \"Account deployment\". The job continues in the background even if you leave.",
+        "key": "This key will be used for the bastion service account. Total hosts after import: {count} (included in this import: {add}).",
+        "changedPassword": "Not imported: confirm the host count for password {id} again",
+        "partialNoRdp": "The other asset has no value in this column and gets no service account. When you select Import, you will confirm the total hosts for each shared credential. | The other {n} have no value in this column and get no service account. When you select Import, you will confirm the total hosts for each shared credential.",
+        "passwordReason": "This credential is a password. There is no public key to place on the hosts, so the platform cannot deploy it.",
+        "passwordPrepare": "Set up the account {account} and this password on the hosts yourself, then run the test sign-in.",
+        "missing_public_keyReason": "No public key was saved for this key. There is nothing to place on the hosts, so the platform cannot deploy it.",
+        "missing_public_keyPrepare": "Set up the account {account} on the hosts yourself and add the public key that matches this private key, then run the test sign-in.",
+        "invalid_account_nameReason": "The account name does not meet the platform's rules for creating accounts (starts with a lowercase letter or underscore; only lowercase letters, digits, underscores and hyphens; up to 32 characters), so the platform cannot deploy it.",
+        "invalid_account_namePrepare": "Set up the account {account} on the hosts yourself and add this key's public key, then run the test sign-in.",
+        "clear": "Clear"
+      }
     },
     "credentialPending": "Credential needed",
     "credentialPendingTooltip": "No login credential yet. Ask an administrator to set one under Edit → Accounts.",
@@ -2102,7 +2197,8 @@
       "ticket_expired": "download ticket expired",
       "ticket_purpose_mismatch": "download ticket belongs to another download",
       "ticket_browser_mismatch": "not the browser that requested the download"
-    }
+    },
+    "actionFilterCancel": "Withdraw Request / Cancel Host Job"
   },
   "commands": {
     "headerDesc": "Search command and statement records across connections. Command-line entries are reconstructed from keystrokes and recordings are authoritative; query console statements are recorded when submitted.",
@@ -5090,7 +5186,24 @@
       "accepted": "Rotation started; progress appears in the detail panel",
       "outOfScopeHint": "{out} of the {total} attached hosts are outside your scope. You will be asked to confirm the impact before submitting.",
       "executorTitle": "This secret is the bastion service account on {count} hosts; all {count} will change together.",
-      "executorBody": "The new password is sent to every one of the {count} hosts. With \"Random per host\", each host gets its own dedicated credential and stays its bastion service account."
+      "executorBody": "The new password is sent to every one of the {count} hosts. With \"Random per host\", each host gets its own dedicated credential and stays its bastion service account.",
+      "key": {
+        "title": "Rotate key",
+        "summary": "Attached to {count} host. The key is changed and then verified. | Attached to {count} hosts. Each host is changed and then verified on its own; one failure does not affect the others.",
+        "modeLabel": "How the new keys are assigned",
+        "groupHint": "{count} host gets the new key and \"{name}\" stays shared. It switches to the new version once it verifies; until then it connects with the old one. | All {count} hosts get the same new key and \"{name}\" stays shared. A host switches to the new version once it verifies; until then it connects with the old one.",
+        "splitHint": "Each host gets a different new key.",
+        "splitWarning": "Every host that succeeds leaves \"{name}\" and switches to its own dedicated credential; once they all succeed this shared credential is gone. This cannot be undone.",
+        "doTitle": "What happens after you start, in order",
+        "do1": "The platform creates a new key. The private key is stored encrypted on the platform and is never sent to the host.",
+        "do2": "It signs in with the current key and adds the new public key to the account's authorized_keys. Limits on the current line, such as source addresses, are carried over. Public keys added by others are left alone.",
+        "do3": "It signs in with the new key to verify it, and only after that passes does it try to remove the platform's old public key. A host that does not pass keeps using the old key.",
+        "submit": "Start rotation",
+        "accepted": "Rotation started; progress appears in the detail panel",
+        "executorTitle": "The bastion service account on {count} host uses this key. | The bastion service accounts on {count} hosts use this key; all {count} will change together.",
+        "executorBody": "The new public key is added to that host; the private key stays on the platform. With \"A different secret per host\", the host switches to its own dedicated credential, and the account is still its bastion service account. | The new public key is added to every one of the {count} hosts; the private key stays on the platform. With \"A different secret per host\", each host switches to its own dedicated credential, and the account is still its bastion service account.",
+        "outOfScopeHint": "{out} of the {total} attached hosts is outside your scope. You will be asked to confirm the impact before submitting. | {out} of the {total} attached hosts are outside your scope. You will be asked to confirm the impact before submitting."
+      }
     },
     "detachDialog": {
       "title": "Detach from shared",
@@ -5193,7 +5306,10 @@
       "editHint": "This only changes the name and note. If the registered {noun} is wrong, close this dialog and use \"{entry}\" in the details.",
       "drawerHint": "{actions} only changes the value registered on the platform; the {noun} on the host is untouched. For a shared credential it applies to every asset it is mounted on.",
       "actionQuoted": "\"{entry}\"",
-      "actionSeparator": ", "
+      "actionSeparator": ", ",
+      "rotateHintKey": "To have the platform replace the key on the hosts, use",
+      "rotateLinkKey": "Rotate key",
+      "rotateHintDrawerKey": "To have the platform replace the key on the hosts, use \"Rotate key\" on this credential in the Credential library."
     },
     "security": {
       "customSecretWarning": "Entering a custom secret is a sensitive action: it is recorded and raises an alert. You keep custody of the value, and the system cannot vouch for its strength.",
@@ -5254,7 +5370,11 @@
       "ackRotate": "I understand the {count} host(s) outside my scope will also be rotated",
       "detachHint": "Only want to change hosts in your scope? Use \"Leave shared\" on each asset.",
       "submitFix": "Save and apply to {total} host(s)",
-      "submitRotate": "Rotate and apply to {total} host(s)"
+      "submitRotate": "Rotate and apply to {total} host(s)",
+      "opRotateKey": "- Rotate the key for the whole group",
+      "leadRotateKey": "After submitting, the key is changed on all {total} hosts attached to this credential, one by one.",
+      "ackRotateKey": "I understand the key also changes on {count} host outside my scope | I understand the key also changes on {count} hosts outside my scope",
+      "submitRotateKey": "Rotate the key on {total} hosts"
     },
     "bindingPurpose": {
       "header": {
@@ -5267,7 +5387,8 @@
       "login": "User connections"
     },
     "bindingUnbindExecutor": "A bastion service account can't be unbound here. Manage it from the asset's Edit asset panel.",
-    "bindingUnbindExecutorLink": "Open Edit asset for {asset}"
+    "bindingUnbindExecutorLink": "Open Edit asset for {asset}",
+    "rotateKey": "Rotate key"
   },
   "notFound": {
     "title": "Page not found",
@@ -6386,7 +6507,8 @@
     "RULE_SESSION_DOWNLOAD_ACTIVE": "A download is already in progress in this connection. Try again after it ends.",
     "RULE_SESSION_DOWNLOAD_LIMIT": "Too many downloads are waiting to start. Try again later.",
     "INTERNAL_SESSION_DOWNLOAD": "The download did not start (internal server error). Try again later.",
-    "AUTH_DOWNLOAD_TICKET_INVALID": "This download link is no longer valid. Return to the connection page and download the file again."
+    "AUTH_DOWNLOAD_TICKET_INVALID": "This download link is no longer valid. Return to the connection page and download the file again.",
+    "AUTH_API_TOKEN_SOURCE_NOT_ALLOWED": "The API token is valid, but source address {source_ip} is not in the owning account's allowed source ranges"
   },
   "warnings": {
     "MAPPING_GROUPS_SCOPE_MISSING": "This provider has a groups claim name set, but the groups scope is not requested. Most providers will not emit group claims, so no mapping rule will match and roles already granted by rules are revoked.",
@@ -7875,6 +7997,8 @@
       "truncated": "This period holds more events than the page loads at once, so you are not yet seeing all of them. The per-category counts in the filter bar are the real totals for this period — check against those. To see the rest, use \"Load more\" below, or narrow the time range and search again.",
       "truncatedBrief": "Not all events are shown. The per-category counts in the filter bar are the real totals; use \"Load more\" below or narrow the time range to see the rest.",
       "focusNotFound": "The event you came here to see was not found. It may fall outside the current time range, belong to a category that is switched off, or simply not be loaded yet in a period this busy. Adjust the time range and the categories in the filter bar, then search again. This does not mean the record was deleted; for operation logs and file transfers, whether records have been removed or altered is answered on the Checkpoint Verification page.",
+      "executorSet": "Set the dedicated bastion account",
+      "executorClear": "Cleared the dedicated bastion account",
       "openSession": "Session detail",
       "counterpartUser": "User: {name}",
       "counterpartAsset": "Asset: {name}",
@@ -7967,7 +8091,9 @@
         "role_definition_update": "Updated a role definition",
         "role_definition_delete": "Deleted a role definition",
         "migration": "Converted {resource} during upgrade",
-        "assign": "Assigned {resource}"
+        "assign": "Assigned {resource}",
+        "host_key_first_trust": "Host key first recorded",
+        "host_key_reused": "Host key record reused"
       },
       "session": {
         "start": "Started {protocol} session"
@@ -9690,6 +9816,14 @@
       "shared_drive_low_space": {
         "name": "Low disk space for Shared",
         "description": "Free space on the disk that holds Shared fell below the configured minimum"
+      },
+      "api_token_host_key_first_trust": {
+        "name": "Host key first recorded via API token",
+        "description": "On the first connection triggered by an API token, or to an asset whose address was set by an API token, the platform recorded the host key the host presented"
+      },
+      "api_token_executor_own_secret": {
+        "name": "Bastion service account secret supplied via API token",
+        "description": "An API token set or replaced a bastion service account with a private key or password that the caller supplied, that came from an existing login account, or that came from a shared credential the platform did not generate; the platform may not be its only holder"
       }
     },
     "groups": {
@@ -9805,7 +9939,7 @@
       "createdSuperRole": "{role} (super administrator)",
       "viewTokens": "View {user}'s API tokens",
       "attachSummary": "{actor} used API token \"{token_name}\" to attach credential \"{credential_name}\" to asset \"{asset_name}\"",
-      "attachImportSummary": "{actor} used API token \"{token_name}\" to import assets; {asset_count} of them reference {credential_count} stored credential(s)",
+      "attachImportSummary": "{actor} used API token \"{token_name}\" to import assets. Assets referencing stored credentials: {asset_count}. Stored credentials: {credential_count}.",
       "attachWarnTitle": "This credential will be used to sign in to this asset",
       "attachWarnBody": "When a scheduled rotation runs or someone connects, the system signs in to the asset's address with it. Confirm the address is correct and that this attachment was approved.",
       "attachImportWarnTitle": "These credentials will be used to sign in to these assets",
@@ -9827,7 +9961,10 @@
         "account_create": "Referenced when creating the asset account",
         "bind": "Attached to asset",
         "rebind": "Credential replaced",
-        "import": "Asset import"
+        "import": "Asset import",
+        "executor_set": "Set as bastion service account",
+        "executor_rebind": "Replaced bastion service account",
+        "host_job": "Service account deployment job"
       },
       "position": "{i} of {n} in this group",
       "prev": "Previous",
@@ -9846,7 +9983,121 @@
       "sharedDriveSummary": "The disk that holds Shared has {free} free, below the configured {min}. New RDP connections have no Shared drive. Connections that already have Shared cannot start new uploads; those that could download still can.",
       "sharedDriveWarnTitle": "Connections with Shared can still copy files to it from the remote",
       "sharedDriveWarnBody": "If the database is on the same disk, filling it can stop the whole platform. Free up space; the limits are lifted at {back} or more. Users who connected without Shared must reconnect. You can also act on active connections. First ask users to confirm their files were saved; then they can delete the copies in Shared (not the originals) on the remote, or disconnect. If needed, ask a super administrator to use Terminate in Sessions. Files that a connection left on Shared cannot be recovered after it ends.",
-      "sharedDriveAuditLog": "Generated when the system checked disk space. There is no matching operation log entry."
+      "sharedDriveAuditLog": "Generated when the system checked disk space. There is no matching operation log entry.",
+      "firstTrustJobSummary": "{actor} submitted job #{job_id} ({action}, assets: {item_count}) with API token \"{token_name}\". Assets without a host key record: {asset_count}. The platform records the host key each host presents on its first connection. This alert was raised when the first one was recorded and covers the assets without a record ({asset_count}); assets that become a first connection after submission are reported in one separate alert.",
+      "firstTrustLateSummary": "{actor} submitted job #{job_id} ({action}, {item_count} asset) with API token \"{token_name}\". After submission, an asset became a first connection: its host key record was reset, or its address was changed to a host with no record. The platform recorded the key it presented. No further alerts are sent for such assets in this job; see all of them on the job page. | {actor} submitted job #{job_id} ({action}, {item_count} assets) with API token \"{token_name}\". After submission, an asset became a first connection: its host key record was reset, or its address was changed to a host with no record. The platform recorded the key it presented. No further alerts are sent for such assets in this job; see all of them on the job page.",
+      "firstTrustJobSummaryByUser": "{actor} submitted job #{job_id} ({action}, assets: {item_count}). Assets without a host key record: {asset_count}; for {address_asset_count} of these, the address was last set by {address_token_owner}'s API token \"{address_token_name}\". The platform records the host key each host presents on its first connection. This alert was raised when the first asset of this kind was recorded and covers the assets without a record ({asset_count}); assets that become a first connection after submission are reported in one separate alert.",
+      "firstTrustJobSummaryByUserMany": "{actor} submitted job #{job_id} ({action}, assets: {item_count}). Assets without a host key record: {asset_count}; for {address_asset_count} of these, the address was last set by one of {address_token_count} API tokens. The platform records the host key each host presents on its first connection. This alert was raised when the first asset of this kind was recorded and covers the assets without a record ({asset_count}); assets that become a first connection after submission are reported in one separate alert.",
+      "firstTrustLateSummaryByUser": "{actor} submitted job #{job_id} ({action}, {item_count} asset). After submission, asset \"{asset_name}\" became a first connection: its host key record was reset, or its address was changed to a host with no record. Its address was last set by {address_token_owner}'s API token \"{address_token_name}\". The platform recorded the key it presented. No further alerts are sent for such assets in this job; see all of them on the job page. | {actor} submitted job #{job_id} ({action}, {item_count} assets). After submission, asset \"{asset_name}\" became a first connection: its host key record was reset, or its address was changed to a host with no record. Its address was last set by {address_token_owner}'s API token \"{address_token_name}\". The platform recorded the key it presented. No further alerts are sent for such assets in this job; see all of them on the job page.",
+      "firstTrustSummary": "{actor} started {trigger} on asset \"{asset_name}\" with API token \"{token_name}\". This asset had no host key record, so the platform recorded the key it presented.",
+      "firstTrustAddressSummary": "The address of asset \"{asset_name}\" was last set by {address_token_owner}'s API token \"{address_token_name}\". When {trigger} first connected to it, the platform recorded the host key it presented. This connection was not started by that API token.",
+      "firstTrustWarnTitleJob": "These hosts' identities were not verified",
+      "firstTrustWarnBodyJob": "The first time the platform connects to a host with no record, it accepts the host key that host presents and trusts it from then on. If an address points to a different host, the platform records that host's key just the same and sends credentials to it. Check the recorded addresses and fingerprints on the job page, and confirm that these assets were created with approval.",
+      "firstTrustWarnBodyJobNoAccess": "The first time the platform connects to a host with no record, it accepts the host key that host presents and trusts it from then on. If an address points to a different host, the platform records that host's key just the same and sends credentials to it. Confirm that the recorded addresses and fingerprints are as expected and that these assets were created with approval.",
+      "firstTrustWarnBodyLate": "The first time the platform connects to a host with no record, it accepts the host key that host presents and trusts it from then on. If an address points to a different host, the platform records that host's key just the same and sends credentials to it. Check the recorded addresses and fingerprints on the job page, and confirm that resetting the record or changing the address was approved.",
+      "firstTrustWarnTitle": "This host's identity was not verified",
+      "firstTrustWarnBody": "On its first connection the platform accepted the host key this host presented and will trust it from now on. If the address points to a different host, the platform records that host's key just the same and sends credentials to it. Confirm that this asset's address is correct and that this action was approved.",
+      "firstTrustTitle": "Record details",
+      "firstTrustJob": "Job",
+      "firstTrustJobValue": "#{job_id} {action} ({item_count} asset) | #{job_id} {action} ({item_count} assets)",
+      "firstTrustNoRecord": "Assets with no host key record",
+      "firstTrustNoRecordValue": "{count} (when submitted)",
+      "firstTrustTrigger": "Triggered by",
+      "firstTrustTriggers": {
+        "host_job": "A job submitted with an API token",
+        "user_job": "A job submitted by a signed-in user",
+        "executor_login_check": "Test sign-in",
+        "account_inventory": "Host account inventory",
+        "credential_rotation": "Credential rotation",
+        "terminal": "Terminal",
+        "agent_terminal": "Agent terminal (automation)",
+        "file_transfer": "File transfer",
+        "connection_test": "Connection test",
+        "credential_change": "Credential change",
+        "executor_host_provision": "Dedicated bastion account deployment",
+        "graphics_file_download": "File download in graphical sessions"
+      },
+      "firstTrustAddressSetter": "Address set by",
+      "firstTrustAddressSetterValue": "{address_token_owner}, API token \"{address_token_name}\"\nSet the address at {address_set_at}; this connection was not started by it",
+      "firstTrustAddressSetterOther": "{address_token_owner}, API token \"{address_token_name}\"\nSet this asset's address at {address_set_at}; not the token that submitted the job",
+      "firstTrustAddressSetterByUser": "{address_token_owner}, API token \"{address_token_name}\"\nSet this asset's address at {address_set_at}; the job was submitted by a signed-in user",
+      "firstTrustAddressByToken": "Address set by API token",
+      "firstTrustAddressByTokenValueOne": "{address_asset_count} of them, by {address_token_owner}'s API token \"{address_token_name}\"\nSee the list on the job page for each address and fingerprint",
+      "firstTrustAddressByTokenValue": "{address_asset_count} of them, by {address_token_count} API tokens\nSee the list on the job page for which one",
+      "firstTrustKindValue": "Became a first connection after submission\nNot counted when submitted; see the job page for the number",
+      "firstTrustKind": "Kind",
+      "firstTrustLateAsset": "Asset that raised this alert",
+      "firstTrustViewJob": "Open job #{job_id} to see the assets, addresses and fingerprints recorded for the first time",
+      "firstTrustViewHostKey": "View this asset's host key",
+      "firstTrustNoJobAccess": "The job page is available only to people who manage these assets' service accounts. The operation log has an entry with the address and fingerprint of each asset; check them there.",
+      "firstTrustViewLogs": "View each first-time host key record in the operation log",
+      "firstTrustNoJobAccessByUser": "The operation log covers only assets whose addresses were set by API tokens. Ask someone with permission to manage service accounts to check the rest on the job page.",
+      "firstTrustViewLogsByUser": "View first-time records for addresses set by API tokens in the operation log",
+      "firstTrustNoDestinations": "Ask someone with permission to manage service accounts to check the addresses and fingerprints.",
+      "firstTrustKindNoAccess": "Became a first connection after submission\nNot counted when submitted",
+      "firstTrustWarnBodyLateNoAccess": "The first time the platform connects to a host with no record, it accepts the host key that host presents and trusts it from then on. If an address points to a different host, the platform records that host's key just the same and sends credentials to it. Confirm that the recorded addresses and fingerprints are as expected and that resetting the record or changing the address was approved.",
+      "firstTrustLateSummaryNoAccess": "{actor} submitted job #{job_id} ({action}, {item_count} asset) with API token \"{token_name}\". After submission, an asset became a first connection: its host key record was reset, or its address was changed to a host with no record. The platform recorded the key it presented. No further alerts are sent for such assets in this job. | {actor} submitted job #{job_id} ({action}, {item_count} assets) with API token \"{token_name}\". After submission, an asset became a first connection: its host key record was reset, or its address was changed to a host with no record. The platform recorded the key it presented. No further alerts are sent for such assets in this job.",
+      "firstTrustLateSummaryByUserNoAccess": "{actor} submitted job #{job_id} ({action}, {item_count} asset). After submission, asset \"{asset_name}\" became a first connection: its host key record was reset, or its address was changed to a host with no record. Its address was last set by {address_token_owner}'s API token \"{address_token_name}\". The platform recorded the key it presented. No further alerts are sent for such assets in this job. | {actor} submitted job #{job_id} ({action}, {item_count} assets). After submission, asset \"{asset_name}\" became a first connection: its host key record was reset, or its address was changed to a host with no record. Its address was last set by {address_token_owner}'s API token \"{address_token_name}\". The platform recorded the key it presented. No further alerts are sent for such assets in this job.",
+      "firstTrustInlineTriggers": {
+        "executor_login_check": "a test sign-in",
+        "account_inventory": "a host account inventory",
+        "credential_rotation": "a credential rotation",
+        "terminal": "a terminal",
+        "agent_terminal": "an agent terminal (automation)",
+        "file_transfer": "a file transfer",
+        "connection_test": "a connection test",
+        "credential_change": "a credential change",
+        "executor_host_provision": "a dedicated bastion account deployment",
+        "graphics_file_download": "a file download in a graphical session"
+      },
+      "inlineSecretSummary": "{actor} used API token \"{token_name}\" to set the bastion service account of asset \"{asset_name}\"; the {secret_type} was supplied directly by the caller.",
+      "inlineSecretWarnTitleKey": "The platform is not the only holder of this private key",
+      "inlineSecretWarnTitlePassword": "The platform is not the only holder of this password",
+      "inlineSecretWarnBody": "The caller also holds this private key. When the account is redeployed, the platform installs its public key on the host, and anyone with the private key can then sign in as the service account (they still need network access to the host). Confirm that this change was approved. If it was not needed, switch to a platform-generated key and redeploy.",
+      "inlineSecretWarnBodyPassword": "The caller also holds this password. Anyone with it can sign in as the service account (they still need network access to the host). Confirm that this change was approved.",
+      "inlineSecretSummaryConvert": "{actor} used API token \"{token_name}\" to convert the login account \"{account_name}\" of asset \"{asset_name}\" into its bastion service account.",
+      "inlineSecretWarnBodyConvertKey": "This account's private key existed before the conversion, and the platform cannot tell whether anyone else holds it. Anyone with the key can sign in as the service account (they still need network access to the host). Confirm that this conversion was approved. If in doubt, switch to a platform-generated key and redeploy.",
+      "inlineSecretWarnBodyConvertPassword": "This account's password existed before the conversion, and the platform cannot tell whether anyone else knows it. Anyone with the password can sign in as the service account (they still need network access to the host). Confirm that this conversion was approved. If in doubt, change the password once in the credential library.",
+      "inlineSecretSummaryShared": "{actor} used API token \"{token_name}\" to set the shared credential \"{credential_name}\" as the bastion service account of asset \"{asset_name}\". The credential's current {secret_type} was not generated by the platform.",
+      "inlineSecretSummarySharedJob": "{actor} submitted job #{job_id} ({action}) with API token \"{token_name}\" to set the shared credential \"{credential_name}\" as the bastion service account of {asset_count} asset. The credential's current {secret_type} was not generated by the platform. | {actor} submitted job #{job_id} ({action}) with API token \"{token_name}\" to set the shared credential \"{credential_name}\" as the bastion service account of {asset_count} assets. The credential's current {secret_type} was not generated by the platform.",
+      "inlineSecretSummarySharedImport": "While importing assets with API token \"{token_name}\", {actor} set up bastion service accounts using shared credentials not generated by the platform. Assets: {asset_count}. Shared credentials: {credential_count}.",
+      "inlineSecretWarnBodySharedPassword": "The platform cannot tell whether anyone else knows this password. Anyone with it can sign in to these hosts as the service account (they still need network access to the hosts). Confirm that this job was approved. If in doubt, change the password once in the credential library.",
+      "inlineSecretWarnBodySharedKey": "The platform cannot tell whether anyone else holds this private key. Anyone with it can sign in as the service account (they still need network access to the host). Confirm that this change was approved. If in doubt, switch to a platform-generated key.",
+      "inlineSecretWarnTitleImport": "The platform may not be the only holder of the credentials used in this import",
+      "inlineSecretWarnBodyImport": "The platform cannot tell whether anyone else holds these passwords or private keys. Anyone who does can sign in to these hosts as the service account (they still need network access to the hosts). Confirm that this import was approved. If in doubt, change a password once in the credential library, or switch a key to a platform-generated one.",
+      "inlineSecretSource": "Secret source",
+      "inlineSecretTitle": "Setting details",
+      "inlineSecretType": "Secret type",
+      "inlineSecretChange": "Change",
+      "inlineSecretChanges": {
+        "set": "Set (this asset had no service account)",
+        "replace": "Replaced",
+        "import": "Set during asset import"
+      },
+      "attachExecutorWarnTitle": "This credential will be used to sign in to this asset as the service account",
+      "attachExecutorWarnBody": "Scheduled rotations, inventories and host deployments sign in to the asset's address with it. Confirm the address is correct and that this attachment was approved.",
+      "attachJobSummary": "{actor} submitted job #{job_id} with API token \"{token_name}\" to set up bastion service accounts using stored credentials. Assets: {asset_count}. Stored credentials: {credential_count}.",
+      "attachJobWarnTitle": "Credentials used by this job will be used to sign in to these assets",
+      "attachJobWarnBody": "After the job finishes, scheduled rotations and inventories sign in to each asset's address with this credential. Confirm that this job was approved and check each asset on the job page.",
+      "attachViewJob": "Open job #{job_id} to see each asset",
+      "inlineSecretCredential": "Shared credential",
+      "inlineSecretJobAssets": "Assets to attach in this job",
+      "inlineSecretImportAssets": "Assets given a service account",
+      "inlineSecretImportCredentials": "Credentials involved",
+      "inlineSecretTypes": {
+        "private_key": "private key",
+        "password": "password"
+      },
+      "inlineSecretSources": {
+        "inline": "Supplied by the caller",
+        "convert": "Converted from login account {account_name}",
+        "shared_credential": "A shared credential the platform did not generate"
+      },
+      "inlineSecretWarnTitleConvertKey": "The platform may not be the only holder of this private key",
+      "inlineSecretWarnTitleConvertPassword": "The platform may not be the only holder of this password",
+      "inlineSecretWarnBodySharedSinglePassword": "The platform cannot tell whether anyone else knows this password. Anyone with it can sign in to this host as the service account (they still need network access to the host). Confirm that this change was approved. If in doubt, change the password once in the credential library.",
+      "inlineSecretWarnBodySharedJobKey": "The platform cannot tell whether anyone else holds this private key. Anyone with it can sign in as the service account (they still need network access to the host). Confirm that this job was approved. If in doubt, switch to a platform-generated key.",
+      "viewExecutor": "View this asset's bastion service account"
     },
     "targetKinds": {
       "asset": "Asset",
@@ -9858,7 +10109,8 @@
       "identity_source": "Identity source",
       "notification_channel": "Notification channel",
       "session": "Session",
-      "system_setting": "System setting"
+      "system_setting": "System setting",
+      "executor_host_job": "Host action job"
     },
     "delivery": {
       "pending": "Waiting to send",
@@ -10387,7 +10639,7 @@
       "sharedOutOfScope": "Shared credential outside your scope",
       "dedicated": "A secret used only on this host"
     },
-    "sharedTag": "Shared · {count} hosts",
+    "sharedTag": "Shared · {count} host | Shared · {count} hosts",
     "sharedTagOutOfScope": "Shared",
     "copyFingerprint": "Copy fingerprint",
     "fingerprintCopied": "Fingerprint copied",
@@ -10415,8 +10667,15 @@
       "passwordTitle": "Password",
       "passwordBody": "A password-based service account needs no public key. Allow it to run the same program as root and let sudo ask for a password, for example:",
       "passwordSudoWarning": "The platform first tries the rule without a password and sends the service account's password only when the host asks for it. The host's sudo must check the service account's own password. If sudo is set to check another password (for example root's or the target user's), or is connected to another verification such as a one-time password, a failed check makes sudo read the next line, which contains the new password, as another password attempt. Use a key-based service account in those environments.",
-      "passwordWindows": "On Windows hosts, the account needs admin rights to change other accounts' passwords.",
-      "docPointer": "See the section \"Changing Linux and Unix account passwords through the bastion service account\" in the operations document docs/ops/upgrade-sop.md for details."
+      "docPointer": "See the section \"Changing Linux and Unix account passwords through the bastion service account\" in the operations document docs/ops/upgrade-sop.md for details.",
+      "windows": {
+        "first": "Windows hosts sign in with passwords. No public key and no sudo rule is needed.",
+        "accountTitle": "Account",
+        "accountBody": "Use a local account that already exists on the host: enter its current password, or choose a shared password credential. The platform does not create accounts on Windows hosts.",
+        "rotateTitle": "To change this account's own password",
+        "rotateBody": "First set a password rotation channel on this asset. The platform's Windows channels require the account to be in the host's local Administrators group. That group can manage the whole host, so decide whether the platform should hold such an account.",
+        "docPointer": "See the section \"Prerequisites on the Windows target\" in the operations document docs/ops/upgrade-sop.md for all requirements."
+      }
     },
     "clearConfirm": {
       "title": "Clear this host's bastion service account?",
@@ -10424,7 +10683,7 @@
       "hostAccessKey": "To end access on the host, have the host administrator check it before you clear, and revoke only the public key and sudo rules confirmed to be the platform's. Keep the account and its home folder.",
       "hostAccessPassword": "To end access on the host, have the host administrator check what this account is used for before you clear, then decide what to do with it.",
       "endGenerate": "The platform-generated key will be deleted from the platform and can't be recovered.",
-      "endShared": "The shared credential is kept, and the other {count} hosts aren't affected.",
+      "endShared": "The shared credential is kept, and the other host isn't affected. | The shared credential is kept, and the other {count} hosts aren't affected.",
       "endSharedOutOfScope": "The shared credential is kept, and other hosts aren't affected.",
       "endSecret": "This secret will be deleted from the platform and can't be recovered.",
       "cancel": "Cancel",
@@ -10442,8 +10701,8 @@
     "error": {
       "usernameTaken": "Not set: this host already has an account named {account}. To let the platform use it, convert the existing account instead; no need to re-enter the password.",
       "useConvert": "Convert existing account instead",
-      "hostCountChanged": "Not set: this {secret} is now used on {to} hosts. Another admin just added it to another host, so the count changed from {from} to {to}. Please confirm again.",
-      "confirmCount": "Confirm {count} hosts and set",
+      "hostCountChanged": "Not set: this {secret} is now used on {to} host. The count changed from {from} to {to}. Please confirm again. | Not set: this {secret} is now used on {to} hosts. Another admin just added it to another host, so the count changed from {from} to {to}. Please confirm again.",
+      "confirmCount": "Confirm {count} host and set | Confirm {count} hosts and set",
       "purposeMismatch": "Not set: this credential is already used for user connections on other hosts. One secret can't serve both user connections and the platform. Choose another one, or use a platform-generated key instead.",
       "useGenerate": "Use a platform-generated key instead",
       "useInlinePassword": "Enter a password directly instead",
@@ -10493,7 +10752,7 @@
       "credentialUsername": "The account name follows the credential: {account}.",
       "disabledWindowsKey": "Windows hosts accept passwords only",
       "disabledLoginUse": "Already used for user connections",
-      "executorUse": "Already the service account on {count} hosts",
+      "executorUse": "Already the service account on {count} host | Already the service account on {count} hosts",
       "submitGenerate": "Generate and set",
       "submitGenerateReplace": "Generate and replace",
       "submitSet": "Set",
@@ -10524,14 +10783,14 @@
       "placeholder": "Choose an account on this host"
     },
     "sharedConfirm": {
-      "titlePassword": "This password will be the bastion service account on {count} hosts, including this one.",
-      "titleKey": "Bastion service accounts on {count} hosts will use this key, including this one.",
-      "leakPassword": "If it leaks from any one host, all {count} are exposed.",
-      "leakKey": "If the shared private key leaks, all {count} hosts may be affected.",
-      "rotateSend": "Every time the platform uses it to change other accounts' passwords, this password is sent to every one of the {count} hosts; if any host is compromised, the password can be captured on the next change.",
+      "titlePassword": "This password will be the bastion service account on {count} host: this one. | This password will be the bastion service account on {count} hosts, including this one.",
+      "titleKey": "The bastion service account on {count} host will use this key: this one. | Bastion service accounts on {count} hosts will use this key, including this one.",
+      "leakPassword": "If it leaks, this host is exposed. | If it leaks from any one host, all {count} are exposed.",
+      "leakKey": "If the shared private key leaks, this host may be affected. | If the shared private key leaks, all {count} hosts may be affected.",
+      "rotateSend": "Every time the platform uses it to change other accounts' passwords, this password is sent to this host; if the host is compromised, the password can be captured on the next change. | Every time the platform uses it to change other accounts' passwords, this password is sent to every one of the {count} hosts; if any host is compromised, the password can be captured on the next change.",
       "adviceKey": "To share, we recommend a platform-generated key.",
-      "checkPassword": "I understand this password will be used on {count} hosts",
-      "checkKey": "I understand this key will be used on {count} hosts",
+      "checkPassword": "I understand this password will be used on {count} host | I understand this password will be used on {count} hosts",
+      "checkKey": "I understand this key will be used on {count} host | I understand this key will be used on {count} hosts",
       "secretPassword": "password",
       "secretKey": "key"
     },
@@ -10561,7 +10820,6 @@
         "denied": "It cannot read the sudo rules, so host account inventory results will be marked as possibly incomplete. To get a complete inventory, add the read rule."
       },
       "setupLink": "How to set it up",
-      "unsupported": "Test sign-in is not available for this type of host yet",
       "hostKeyNote": "No host fingerprint is recorded for this host yet. This sign-in will record the current one.",
       "fix": {
         "hostKey": "View host key",
@@ -10619,7 +10877,14 @@
         "body": "For host account inventory to read the full sudo rules, an account other than root needs one more read-only rule. Copy the arguments exactly; use the path that command -v tar prints on the host:",
         "warning": "Copy the arguments exactly as shown. Do not omit the arguments, do not use wildcards, do not add SETENV, and do not keep TAR_OPTIONS through env_keep or disable env_reset. Any of these lets the account run tar with arbitrary options, which is equivalent to giving it root.",
         "passwordNote": "For a password-based account, remove NOPASSWD: from the rule and copy the rest as is."
+      },
+      "windows": {
+        "body": "The platform does not use this account yet to change other accounts' passwords or to inventory accounts. Once a password rotation channel is set, each account signs in with its own password and changes its own.",
+        "head": "Test sign-in is not available on Windows hosts."
       }
+    },
+    "windows": {
+      "unconfiguredHint": "You can register a service account for this Windows host, but the platform does not use it yet to change other accounts' passwords or to inventory accounts. People cannot connect with it, and it never appears in authorization rules or the account list when connecting."
     }
   },
   "executorHost": {
@@ -10679,11 +10944,11 @@
       "shared": {
         "title": "Use a shared key from the credential library",
         "desc": "Pick a shared key meant for the bastion service account, for example one your organization provided. The account name comes from that key.",
-        "meta": "Account {account}, used on {n} hosts. Only keys meant for the bastion service account that have a public key are listed.",
+        "meta": "Account {account}, used on {n} host. Only keys meant for the bastion service account that have a public key are listed. | Account {account}, used on {n} hosts. Only keys meant for the bastion service account that have a public key are listed.",
         "placeholder": "Select a shared key",
         "empty": "No shared key is available.",
         "loadFailed": "The shared keys could not be loaded. Open this again.",
-        "option": "{name} ({account} · {n} hosts)"
+        "option": "{name} ({account} · {n} host) | {name} ({account} · {n} hosts)"
       }
     },
     "owner": {
@@ -10701,8 +10966,8 @@
     },
     "restrict": {
       "check": "Only allow sign-in from the platform's source addresses",
-      "hint": "Uses \"Platform source addresses to hosts\" in Security Policies ({n} entries now). Unchecked, this key can sign in from anywhere.",
-      "hintBatch": "Uses \"Platform source addresses to hosts\" in Security Policies ({n} entries now). Unchecked, these keys can sign in from anywhere.",
+      "hint": "Uses \"Platform source addresses to hosts\" in Security Policies ({n} entry now). Unchecked, this key can sign in from anywhere. | Uses \"Platform source addresses to hosts\" in Security Policies ({n} entries now). Unchecked, this key can sign in from anywhere.",
+      "hintBatch": "Uses \"Platform source addresses to hosts\" in Security Policies ({n} entry now). Unchecked, these keys can sign in from anywhere. | Uses \"Platform source addresses to hosts\" in Security Policies ({n} entries now). Unchecked, these keys can sign in from anywhere.",
       "empty": "No platform source addresses are set in Security Policies, so this is unavailable.",
       "goPolicy": "Go to Security Policies",
       "checking": "Loading the source address count from Security Policies.",
@@ -10740,18 +11005,18 @@
       "batchLogin": "each host's default account"
     },
     "total": {
-      "one": "Bastion service accounts on {n} hosts will use this key (including this one).",
-      "leak": "If the shared private key leaks, all {n} hosts may be affected.",
-      "retrySelected": "{m} hosts are selected for this retry.",
-      "check": "I understand this key will be used on {n} hosts",
-      "batch": "Bastion service accounts on {n} hosts will use this key (including these {m}).",
-      "created": "Bastion service accounts on {n} hosts will use this key (all in this job).",
+      "one": "The bastion service account on {n} host will use this key (this one). | Bastion service accounts on {n} hosts will use this key (including this one).",
+      "leak": "If the shared private key leaks, this host may be affected. | If the shared private key leaks, all {n} hosts may be affected.",
+      "retrySelected": "{m} host is selected for this retry. | {m} hosts are selected for this retry.",
+      "check": "I understand this key will be used on {n} host | I understand this key will be used on {n} hosts",
+      "batch": "The bastion service account on {n} host will use this key ({m} from this job). | Bastion service accounts on {n} hosts will use this key ({m} from this job).",
+      "created": "The bastion service account on {n} host will use this key (all in this job). | Bastion service accounts on {n} hosts will use this key (all in this job).",
       "createdAdvice": "The private key never leaves the platform; to limit the impact, create a key for each host instead.",
-      "retry": "Bastion service accounts on {n} hosts will use this key.",
+      "retry": "The bastion service account on {n} host will use this key. | Bastion service accounts on {n} hosts will use this key.",
       "changedTitle": "Not submitted",
-      "changedBody": "You confirmed {from} hosts. The total is now {n} hosts. Please confirm again.",
+      "changedBody": "You confirmed a total of {from}. The total is now {n}. Please confirm again.",
       "retryTitle": "Retry not started",
-      "retryBody": "The original job was confirmed for {from} hosts. Review the new total of {n} hosts.",
+      "retryBody": "The original job was confirmed for a total of {from}. The total is now {n}. Please confirm again.",
       "unavailable": "The total number of hosts for this key is not available yet, so you cannot submit."
     },
     "progress": {
@@ -10887,7 +11152,7 @@
         "outdated": "Differs from current setting",
         "uncertain": "Unknown",
         "uncertainNote": "The last redeployment was changing the source restriction but did not get a definite result. You will be asked to choose next time you redeploy.",
-        "outdatedNote": "The source addresses in Security Policies changed after this deployment; the host still has the old list. Redeploy to apply the current list ({n} entries).",
+        "outdatedNote": "The source addresses in Security Policies changed after this deployment; the host still has the old list. Redeploy to apply the current list ({n} entry). | The source addresses in Security Policies changed after this deployment; the host still has the old list. Redeploy to apply the current list ({n} entries).",
         "outdatedNoteNoCount": "The source addresses in Security Policies changed after this deployment; the host still has the old list. Redeploy to apply the current list."
       },
       "redeploy": "Redeploy",
@@ -10930,10 +11195,10 @@
     "source": {
       "label": "Where sign-in is allowed from",
       "keep": "Keep the current setting",
-      "keepRestricted": "Platform source addresses only ({n} entries), the list from that deployment.",
+      "keepRestricted": "Platform source addresses only ({n} entry), the list from that deployment. | Platform source addresses only ({n} entries), the list from that deployment.",
       "keepOutdated": "Different from the current list.",
       "keepUnrestricted": "Not restricted now.",
-      "apply": "Apply the current list ({n} entries)",
+      "apply": "Apply the current list ({n} entry) | Apply the current list ({n} entries)",
       "applyEmpty": "Apply the current list",
       "applyDesc": "Uses \"Platform source addresses to hosts\" in Security Policies. Addresses not on the list cannot sign in with this key.",
       "none": "No restriction",
@@ -10976,7 +11241,7 @@
       "adoptedException": "Exception: if the account disappeared from the host after it was taken over and the platform created it again, the account and its home folder are deleted. This cannot be undone. If unsure, check the host and back up first.",
       "submit": "Remove from host",
       "adoptedSubmit": "Take off what the platform added",
-      "batchTitle": "Remove the bastion service account from {n} hosts",
+      "batchTitle": "Remove the bastion service account from {n} host | Remove the bastion service account from {n} hosts",
       "batchIntro": "Each host is processed separately. After a successful removal, the platform clears that host's bastion service account setting and deletes its dedicated key. Shared keys stay in the credential library.",
       "batchKind": "In this selection",
       "batchCreated": "Created by the platform",
@@ -10985,7 +11250,7 @@
       "batchAdoptedDesc": "Only takes off the sudo rule file written by the platform and the platform's public key line; the account, home folder and other keys are untouched. Exception: accounts the platform created again after taking them over are deleted with their home folders.",
       "batchCheck": "For accounts the platform created, it first compares the account on the host with the records it has. If it finds a mismatch, nothing is deleted on that host and it is marked failed.",
       "batchType": "Type {n} to confirm",
-      "batchSubmit": "Remove from {n} hosts",
+      "batchSubmit": "Remove from {n} host | Remove from {n} hosts",
       "batchPlaceholder": "Type {n}",
       "failedTitle": "Not removed",
       "skippedTitle": "Not removed: {reason}",
@@ -11024,16 +11289,17 @@
       "selectChanged": "Not selected: the list changed while loading, so only this page is selected. Try again."
     },
     "wizard": {
-      "title": "Bastion service account: {n} hosts",
+      "title": "Bastion service account: {n} host | Bastion service account: {n} hosts",
       "step1": "Action and options",
       "step2": "Pre-check",
       "step3": "Confirm and submit",
       "actionLabel": "What to do",
       "actionDesc": {
         "provision": "Hosts without a bastion account: sign in, create the account, sudo rule and key, then test sign-in and take an inventory.",
-        "redeploy": "Hosts with a key-based bastion account: rewrite the rule and public key with the current key, keeping each host's source restriction by default.",
+        "redeploy": "Hosts with a key-based bastion service account: rewrites the rules and public key on the host with the current key; the source restriction stays as it is on each host by default.",
         "remove": "Accounts the platform created or took over: remove from the host, then clear the platform setting.",
-        "verify": "Hosts with a bastion account: no writes; check sign-in, then take an inventory."
+        "verify": "Hosts with a bastion account: no writes; check sign-in, then take an inventory.",
+        "attach": "Hosts without a bastion service account whose account your team already prepared: attaches the same shared credential on the platform and writes nothing to the hosts; can continue with the test sign-in and inventory."
       },
       "removeNote": "Accounts the platform created are deleted together with their home folder and everything in it. For accounts taken over, usually only the rule and public key the platform added are taken off, but the account may also be deleted with its home folder, so check it and back up first. Step 3 asks you to type the number of hosts to confirm.",
       "verifyNote": "Nothing is written to the hosts, and the hosts' default accounts are not used.",
@@ -11047,7 +11313,7 @@
       "firstContact": "First connection",
       "skipReason": "Why hosts are skipped",
       "hosts": "Hosts",
-      "firstTitle": "{n} hosts have no recorded host fingerprint",
+      "firstTitle": "{n} host has no recorded host fingerprint | {n} hosts have no recorded host fingerprint",
       "firstBody": "The first connection records each host's current fingerprint and sends each default account's password or key. Make sure these hosts are on a trusted network.",
       "laterTitle": "Some things are known only after connecting",
       "laterBody": "For example, whether the default account can get root or whether the host already has the account. These are checked per host while running; a host that fails stops with a reason and does not affect the others.",
@@ -11062,41 +11328,41 @@
         "unknownDesc": "No deployment record, or the last deployment did not get a definite result."
       },
       "unk": {
-        "title": "What to do with these {c} hosts",
+        "title": "What to do with this host | What to do with these {c} hosts",
         "skip": "Leave them out this time",
         "default": "Default",
-        "skipDesc": "These {c} are skipped, the rest go ahead.",
-        "applyDesc": "Only for these {c}.",
+        "skipDesc": "It is skipped, the rest go ahead. | These {c} are skipped, the rest go ahead.",
+        "applyDesc": "Only for this host. | Only for these {c}.",
         "noneDesc": "Any restriction on the host is removed."
       },
       "res": {
         "run": "Will run",
         "skip": "Skipped",
-        "keepRestricted": "Keep: {n} entries",
-        "keepOutdated": "Keep: {n} entries, different from the current list",
+        "keepRestricted": "Keep: {n} entry | Keep: {n} entries",
+        "keepOutdated": "Keep: {n} entry, different from the current list | Keep: {n} entries, different from the current list",
         "keepNone": "Keep: no restriction",
-        "apply": "Apply the current list ({n} entries)",
+        "apply": "Apply the current list ({n} entry) | Apply the current list ({n} entries)",
         "none": "No restriction",
         "pending": "Decided on the host: created if the account is missing; fails if an account with this name exists.",
         "first": "First connection"
       },
       "filter": {
-        "all": "All {n}",
-        "run": "Will run {n}",
-        "skip": "Will skip {n}"
+        "all": "All ({n})",
+        "run": "Will run ({n})",
+        "skip": "Will skip ({n})"
       },
       "col": {
         "login": "Sign-in account",
         "result": "Result",
         "asset": "Asset"
       },
-      "unavailableTitle": "{n} hosts cannot be submitted",
-      "unavailableBody": "These {n} no longer exist or are no longer in your scope (they may have just been deleted or moved out of your node). The whole selection cannot be submitted: go back to the asset list, refresh, and select again. The numbers below only count the other {m}.",
+      "unavailableTitle": "{n} host cannot be submitted | {n} hosts cannot be submitted",
+      "unavailableBody": "This host no longer exists or is no longer in your scope (it may have just been deleted or moved out of your node). The whole selection cannot be submitted: go back to the asset list, refresh, and select again. The numbers below only count the other {m}. | These {n} no longer exist or are no longer in your scope (they may have just been deleted or moved out of your node). The whole selection cannot be submitted: go back to the asset list, refresh, and select again. The numbers below only count the other {m}.",
       "backToAssets": "Back to assets",
       "sum": {
         "action": "Action",
         "hosts": "Hosts",
-        "hostsValue": "{n} will run; {m} more are skipped and listed in the job with the reason",
+        "hostsValue": "{n} will run; {m} skipped, listed in the job with the reason",
         "hostsAll": "{n} will run",
         "login": "Sign-in account",
         "key": "Key",
@@ -11108,14 +11374,14 @@
         "owner": "Owner of the new key",
         "keyGenerate": "A new key for each host",
         "keyShared": "Shared key \"{name}\" from the credential library",
-        "keySharedNew": "Create a shared key used by all {n} hosts in this job",
+        "keySharedNew": "Create a shared key used by the {n} host in this job | Create a shared key used by all {n} hosts in this job",
         "keyExisting": "Each host's current key",
-        "unknownSource": "The {c} hosts whose setting is unknown"
+        "unknownSource": "The {c} host whose setting is unknown | The {c} hosts whose setting is unknown"
       },
       "submitNote": "The job page opens after you submit. You can leave it; the job continues in the background. 400-plus hosts take roughly one to two hours.",
-      "submit": "Submit {total} hosts, {n} will run",
+      "submit": "Submit {total} host, {n} will run | Submit {total} hosts, {n} will run",
       "submitFailed": "Not submitted",
-      "checking": "Checking these {n} hosts…",
+      "checking": "Checking this host… | Checking these {n} hosts…",
       "checkFailed": "The check did not finish",
       "recheck": "Check again",
       "nothingToRun": "No host in this selection will run, so it cannot be submitted.",
@@ -11123,18 +11389,19 @@
       "tooMany": "Up to {max} hosts at a time; {n} are selected. Narrow the selection.",
       "noneSelected": "No hosts selected.",
       "firstBodyVerify": "The first connection records each host's current fingerprint and signs in with its bastion service account. Make sure these hosts are on a trusted network.",
-      "unavailableOnSubmit": "These {n} hosts no longer exist or are no longer in your scope (they may have just been deleted or moved out of your nodes). The whole batch was not submitted: go back to the asset list, refresh, and select again."
+      "unavailableOnSubmit": "This host no longer exists or is no longer in your scope (it may have just been deleted or moved out of your nodes). The whole batch was not submitted: go back to the asset list, refresh, and select again. | These {n} hosts no longer exist or are no longer in your scope (they may have just been deleted or moved out of your nodes). The whole batch was not submitted: go back to the asset list, refresh, and select again."
     },
     "action": {
       "provision": "Create on hosts",
       "redeploy": "Redeploy",
       "remove": "Remove from hosts",
       "verify": "Test sign-in and inventory only",
-      "unknown": "Other action"
+      "unknown": "Other action",
+      "attach": "Attach a shared credential"
     },
     "jobs": {
       "title": "Account deployment",
-      "desc": "Jobs that create, redeploy or remove bastion service accounts on hosts, or run test sign-ins and inventory in bulk. See each host's progress and result inside the job.",
+      "desc": "Jobs in which the platform created, redeployed or removed the bastion service account on hosts, attached a shared credential, or ran test sign-ins and inventories in bulk. Open a job for each host's progress and result.",
       "col": {
         "job": "Job",
         "action": "Action",
@@ -11152,7 +11419,7 @@
       "failedBody": "This does not mean there are no jobs. Deployments in progress are not affected and continue in the background.",
       "reload": "Reload",
       "emptyTitle": "No deployment jobs yet",
-      "emptyBody": "Select hosts in Assets and choose \"Bastion service account\" to start; for one host, you can also use the asset's edit drawer.",
+      "emptyBody": "Select hosts in Assets and choose \"Bastion service account\" to start; for one host, you can also use the asset's edit drawer. Jobs submitted with an API token are listed here too.",
       "goAssets": "Go to Assets",
       "count": "{status} {n}"
     },
@@ -11162,7 +11429,8 @@
       "ended": "Ended",
       "stopped": "Stopped automatically",
       "cancelled": "Cancelled",
-      "unknown": "Status unknown"
+      "unknown": "Status unknown",
+      "tokenStopped": "Stopped: API token no longer valid"
     },
     "itemStatus": {
       "queued": "Queued",
@@ -11193,19 +11461,20 @@
         "keySharedNew": "Create a shared key",
         "sourceKeep": "Each host's current setting",
         "sourceApply": "Platform source addresses only ({n})",
-        "adopt": "Takes over an existing account"
+        "adopt": "Takes over an existing account",
+        "credential": "Shared credential"
       },
       "progress": "{done} have a result, {left} to go",
       "autoUpdate": "This page updates automatically. You can leave; the job continues in the background.",
-      "cancelButton": "Cancel {n} queued hosts",
-      "cancelTitle": "Cancel {n} queued hosts?",
-      "cancelBody1": "The {n} hosts not yet started will not be contacted. The {m} in progress will finish and be recorded as usual.",
+      "cancelButton": "Cancel {n} queued host | Cancel {n} queued hosts",
+      "cancelTitle": "Cancel {n} queued host? | Cancel {n} queued hosts?",
+      "cancelBody1": "The {n} host not yet started will not be contacted. The {m} in progress will finish and be recorded as usual. | The {n} hosts not yet started will not be contacted. The {m} in progress will finish and be recorded as usual.",
       "cancelBody2": "After the job ends, use \"Retry…\" to process the cancelled hosts again without selecting assets again.",
       "cancelNo": "Keep running",
-      "cancelYes": "Cancel {n} hosts",
-      "cancelDone": "Cancelled {n} queued hosts; the job ends once the {m} in progress finish.",
-      "cancelDoneEnded": "Cancelled {n} queued hosts; the job has ended.",
-      "retryDone": "Opened new job #{id} ({n} hosts).",
+      "cancelYes": "Cancel {n} host | Cancel {n} hosts",
+      "cancelDone": "Cancelled {n} queued host; the job ends once work in progress ({m}) finishes. | Cancelled {n} queued hosts; the job ends once work in progress ({m}) finishes.",
+      "cancelDoneEnded": "Cancelled {n} queued host; the job has ended. | Cancelled {n} queued hosts; the job has ended.",
+      "retryDone": "Opened new job #{id} ({n} host). | Opened new job #{id} ({n} hosts).",
       "retryNone": "This job has no hosts to retry now. Refresh and check again.",
       "cancelNothing": "No queued hosts are left to cancel; the page has been updated.",
       "col": {
@@ -11239,7 +11508,7 @@
         "not_started": "cancelled before starting"
       },
       "end": {
-        "ok": "Job ended: all {ok} hosts succeeded",
+        "ok": "Job ended: the host succeeded | Job ended: all {ok} hosts succeeded",
         "title": "Job ended: {parts}",
         "part": {
           "succeeded": "{n} succeeded",
@@ -11251,28 +11520,28 @@
         "loginUntouched": "The sign-in accounts used on the hosts were not changed: their passwords, keys and host settings are as before. Whether to revoke their rights or change their passwords is up to you."
       },
       "notReady": {
-        "title": "{n} hosts have a bastion service account that cannot be used yet",
+        "title": "{n} host has a bastion service account that cannot be used yet | {n} hosts have a bastion service account that cannot be used yet",
         "part": {
-          "host": "{n} write failures",
+          "host": "{n} write failure | {n} write failures",
           "interrupted": "{n} interrupted",
           "check": "{n} failed test sign-in"
         },
-        "body": "{parts}. Until a retry succeeds or the setting is cleared, password rotation and inventory through the bastion service account will fail on these {n} hosts."
+        "body": "{parts}. Until a retry succeeds or the setting is cleared, password rotation and inventory through the bastion service account will fail on this host. | {parts}. Until a retry succeeds or the setting is cleared, password rotation and inventory through the bastion service account will fail on these {n} hosts."
       },
       "restore": {
-        "title": "The sudo rule file could not be restored on {n} hosts: check them first",
-        "body": "After the write failed on these {n} hosts, the platform could not put the sudo rule file back, so their sudo rules may be half new and half old. Ask the host administrator to check /etc/sudoers.d/custodexa-executor on them, then retry or remove from the host."
+        "title": "The sudo rule file could not be restored on {n} host: check it first | The sudo rule file could not be restored on {n} hosts: check them first",
+        "body": "After the write failed on this host, the platform could not put the sudo rule file back, so its sudo rules may be half new and half old. Ask the host administrator to check /etc/sudoers.d/custodexa-executor on it, then retry or remove from the host. | After the write failed on these {n} hosts, the platform could not put the sudo rule file back, so their sudo rules may be half new and half old. Ask the host administrator to check /etc/sudoers.d/custodexa-executor on them, then retry or remove from the host."
       },
       "kept": {
-        "title": "The sudo rule file is still on {n} hosts",
-        "body": "On these {n} hosts the rule file was not what the platform wrote for this account, so it was left as is. Whether to delete the file is up to the host administrator."
+        "title": "The sudo rule file is still on {n} host | The sudo rule file is still on {n} hosts",
+        "body": "On this host the rule file was not what the platform wrote for this account, so it was left as is. Whether to delete the file is up to the host administrator. | On these {n} hosts the rule file was not what the platform wrote for this account, so it was left as is. Whether to delete the file is up to the host administrator."
       },
       "more": "{names} and {m} more",
       "retry": "Retry…",
-      "retryNote": "{n} hosts did not finish: {a} can be retried once the cause is fixed, {b} need a password or host check first. You choose which reasons to retry next.",
-      "retryNoteReady": "{n} hosts did not finish and can be retried once the cause is fixed. You choose which reasons to retry next.",
-      "retryNoteCheck": "{n} hosts did not finish and need a password or host check first. You choose which reasons to retry next.",
-      "notStartedNote": "{n} hosts were cancelled and never contacted.",
+      "retryNote": "{n} hosts did not finish. Can be retried once the cause is fixed: {a}. Need a password or host check first: {b}. You choose which reasons to retry next.",
+      "retryNoteReady": "{n} host did not finish and can be retried once the cause is fixed. You choose which reasons to retry next. | {n} hosts did not finish and can be retried once the cause is fixed. You choose which reasons to retry next.",
+      "retryNoteCheck": "{n} host did not finish and needs a password or host check first. You choose which reasons to retry next. | {n} hosts did not finish and need a password or host check first. You choose which reasons to retry next.",
+      "notStartedNote": "{n} host was cancelled and never contacted. | {n} hosts were cancelled and never contacted.",
       "group": {
         "title": "Why hosts did not finish, and what to do",
         "hosts": "Hosts",
@@ -11285,15 +11554,15 @@
       },
       "stop": {
         "title": "Job stopped automatically: the last {t} hosts all failed because sign-in or the sudo password was rejected",
-        "rest": "The remaining {n} hosts were not contacted and are cancelled.",
+        "rest": "The remaining host was not contacted and is cancelled. | The remaining {n} hosts were not contacted and are cancelled.",
         "flightAll": "The {m} in progress finished and also failed.",
         "flight": "The {m} in progress finished; {f} of them failed.",
         "guess": "The default account password for these hosts is probably wrong.",
         "why": "To avoid trying the same wrong password on hundreds of hosts and locking the account, the platform stopped. Check the password in the credential library, then choose \"Retry…\" and pick what to retry.",
-        "back": "The {n} hosts that were never contacted can be brought back without selecting assets again.",
+        "back": "The {n} host that was never contacted can be brought back without selecting assets again. | The {n} hosts that were never contacted can be brought back without selecting assets again.",
         "openCredentials": "Open the credential library in a new tab"
       },
-      "outOfScope": "This job has {n} more hosts outside your scope; they are not listed or counted above.",
+      "outOfScope": "This job has {n} more host outside your scope; it is not listed or counted above. | This job has {n} more hosts outside your scope; they are not listed or counted above.",
       "cancelNoResponse": "No response from the server, so it is not known whether the hosts were cancelled. After the page updates, check whether any hosts are still queued.",
       "cancelFailed": "Not cancelled"
     },
@@ -11306,7 +11575,10 @@
         "remove": "Removed from the host, and the platform setting was cleared.",
         "verify": "The test sign-in passed and an inventory has started.",
         "verifyNoInventory": "The test sign-in passed.",
-        "unknown": "Done."
+        "unknown": "Done.",
+        "attach": "Attached; the test sign-in passed and an inventory has started.",
+        "attachNoInventory": "Attached; the test sign-in passed.",
+        "attachOnly": "Attached."
       },
       "skipped": "Skipped: {reason}",
       "skippedNote": "Skipped at submission; not contacted.",
@@ -11315,7 +11587,8 @@
       "notReady": "The bastion service account is set on the platform but cannot be used yet.",
       "defaultChanged": "{old} was used at submission; the default account is now {now}. The platform does not switch automatically; submit again to use {now}.",
       "checkSource": "This job restricted sources: the list in Security Policies may not match the address the platform actually uses. Check the list first; retrying rewrites this host with the current list, then tests sign-in again.",
-      "checkSourceKeep": "This host is source-restricted: the list on the host may not match the address the platform actually uses."
+      "checkSourceKeep": "This host is source-restricted: the list on the host may not match the address the platform actually uses.",
+      "firstTrust": "First connection: the platform recorded this host's key."
     },
     "reasonFallback": {
       "title": "Not finished; there is no description for the cause yet",
@@ -11331,7 +11604,7 @@
         "not_started": "Cancelled before starting",
         "other": "Other"
       },
-      "submit": "Retry {n} hosts",
+      "submit": "Retry {n} host | Retry {n} hosts",
       "submitNone": "Retry",
       "intro": "Opens a new job with the same options.",
       "introApply": "Opens a new job with the same options and the source restriction \"Apply the current list\".",
@@ -11340,25 +11613,25 @@
       "introKeyApply": "Opens a new job with the same options, the key \"{key}\" and the source restriction \"Apply the current list\".",
       "introKeyHiddenApply": "A new job will use the same options and shared key, with the source restriction \"Apply the current list\".",
       "write": {
-        "provision": "{n} hosts continue the steps that create the account on the host, which may write to the host.",
-        "redeploy": "{n} hosts continue the steps that redeploy, which may write to the host.",
-        "remove": "{n} hosts continue the steps that remove the account from the host, which may write to the host."
+        "provision": "{n} host continues the steps that create the account on the host, which may write to the host. | {n} hosts continue the steps that create the account on the host, which may write to the host.",
+        "redeploy": "{n} host continues the steps that redeploy, which may write to the host. | {n} hosts continue the steps that redeploy, which may write to the host.",
+        "remove": "{n} host continues the steps that remove the account from the host, which may write to the host. | {n} hosts continue the steps that remove the account from the host, which may write to the host."
       },
-      "rewrite": "{n} were refused at the test sign-in, so they are also rewritten on the host and tested again.",
+      "rewrite": "{n} was refused at the test sign-in, so it is also rewritten on the host and tested again. | {n} were refused at the test sign-in, so they are also rewritten on the host and tested again.",
       "useCurrentList": "All writes use the current list in Security Policies.",
-      "checkOnly": "{n} only redo the test sign-in and inventory.",
-      "clearOnly": "{n} are already removed from the host; only the platform setting is cleared.",
+      "checkOnly": "{n} only redoes the test sign-in and inventory. | {n} only redo the test sign-in and inventory.",
+      "clearOnly": "{n} is already removed from the host; only the platform setting is cleared. | {n} are already removed from the host; only the platform setting is cleared.",
       "fresh": {
-        "provision": "None of these {n} hosts was contacted; they run the steps that create the account from the beginning, which may write to the host.",
-        "redeploy": "None of these {n} hosts was contacted; they run the steps that redeploy from the beginning, which may write to the host.",
-        "remove": "None of these {n} hosts was contacted; they run the steps that remove the account from the host from the beginning, which may write to the host."
+        "provision": "This host was never contacted; it runs the steps that create the account from the beginning, which may write to the host. | None of these {n} hosts was contacted; they run the steps that create the account from the beginning, which may write to the host.",
+        "redeploy": "This host was never contacted; it runs the steps that redeploy from the beginning, which may write to the host. | None of these {n} hosts was contacted; they run the steps that redeploy from the beginning, which may write to the host.",
+        "remove": "This host was never contacted; it runs the steps that remove the account from the host from the beginning, which may write to the host. | None of these {n} hosts was contacted; they run the steps that remove the account from the host from the beginning, which may write to the host."
       },
       "pick": "Choose at least one to submit.",
       "pickCredential": "Check the password in the credential library first.",
       "autoStopped": "Stopped automatically before starting",
       "failed": "Not retried",
       "invalidGroups": "Retry not started. Reopen \"Retry…\" and select at least one valid group.",
-      "unavailable": "{n} of the hosts to retry no longer exist or are no longer in your scope, so nothing was submitted. Refresh this page, then choose other reasons."
+      "unavailable": "{n} of the hosts to retry no longer exists or is no longer in your scope, so nothing was submitted. Refresh this page, then choose other reasons. | {n} of the hosts to retry no longer exist or are no longer in your scope, so nothing was submitted. Refresh this page, then choose other reasons."
     },
     "policySource": {
       "usage": "Used only when a deployment restricts sources. IP addresses or ranges, comma-separated, up to 16.",
@@ -11378,14 +11651,14 @@
       "rejected": "Saving will be rejected; fix the highlighted entries first."
     },
     "audit": {
-      "submit": "Submitted job #{id}: {action}, {n} hosts ({key})",
+      "submit": "Submitted job #{id}: {action}, {n} host ({key}) | Submitted job #{id}: {action}, {n} hosts ({key})",
       "submitOne": "Submitted job #{id}: {action}, {asset}",
-      "submitPlain": "Submitted job #{id}: {action}, {n} hosts",
+      "submitPlain": "Submitted job #{id}: {action}, {n} host | Submitted job #{id}: {action}, {n} hosts",
       "keyGenerate": "a new key for each host",
       "keySharedNew": "a new shared key",
       "keyShared": "shared key",
-      "cancel": "Cancelled job #{id}: {n} queued hosts will not run",
-      "retry": "Retried {n} hosts of job #{id} as job #{new}",
+      "cancel": "Cancelled job #{id}: {n} queued host will not run | Cancelled job #{id}: {n} queued hosts will not run",
+      "retry": "Retried {n} host of job #{id} as job #{new} | Retried {n} hosts of job #{id} as job #{new}",
       "start": {
         "provision": "Host deployment started (job #{id}): {asset}, creating {account} as {login}",
         "redeploy": "Host deployment started (job #{id}): {asset}, redeploying {account} as {login}",
@@ -11417,7 +11690,24 @@
         "accountName": "Account name",
         "after": "Afterwards",
         "retryOf": "Retried job",
-        "cancelled": "Hosts cancelled"
+        "cancelled": "Hosts cancelled",
+        "address": "Address",
+        "fingerprint": "Host key fingerprint",
+        "setter": "Address set by",
+        "algorithm": "Algorithm",
+        "running": "In progress at the time",
+        "trigger": "Triggered by",
+        "advice": "What to check",
+        "aggregate": "Combined events",
+        "credential": "Shared credential",
+        "method": "Set by",
+        "importBatch": "Same import",
+        "contact": "Connects to hosts",
+        "attachConfirmed": "Confirmed total",
+        "possible": "Possible causes",
+        "next": "Next",
+        "queued": "Queued",
+        "skipped": "Skipped"
       },
       "resultDone": "Done",
       "resultFailed": "Failed",
@@ -11428,7 +11718,27 @@
       "afterInventory": "Test sign-in, then account inventory",
       "afterCheck": "Test sign-in",
       "keyWithRef": "{key} (shared credential #{id})",
-      "items": "{n} entries"
+      "items": "{n} entry | {n} entries",
+      "cancelAction": "Cancel Host Job",
+      "cancelRequest": "Cancelled job #{id}",
+      "cancelRequestFailed": "The request to cancel job #{id} failed. Check the job status.",
+      "cancelRequested": "Requested to cancel a host job",
+      "trustJob": "Job #{job_id}: {asset_name}, first connection, recorded the host key of {address}",
+      "sameToken": "; address set by this API token",
+      "otherToken": ". Address set by: {user}, API token \"{address_token_name}\" ({time})",
+      "trustLate": "Job #{job_id}: {asset_name}, became a first connection after submission, recorded the host key of {address}",
+      "trustSingle": "{trigger} first connected to {asset_name} and recorded the host key of {address}",
+      "setter": "{user}, API token \"{token_name}\", set at {time}",
+      "reused": "Job #{job_id}: {asset_name} reused the existing host key record for the same address ({address})",
+      "failureStopAction": "Stopped after repeated failures",
+      "failureStop": "Job #{job_id} stopped: {n} hosts in a row refused the password. The {count} asset not yet started was cancelled without connecting | Job #{job_id} stopped: {n} hosts in a row refused the password. The {count} assets not yet started were cancelled without connecting",
+      "stillRunning": "; {running} was still in progress | ; {running} were still in progress",
+      "notConnected": "Host deployment ended (job #{job_id}): {asset_name}, {status}, not contacted. Reason: {reason}",
+      "cancelledBeforeStart": "{count} (not started, not contacted)",
+      "runningCount": "{running} (their remaining steps will be completed)",
+      "reusedSingle": "{asset_name} reused the existing host key record for the same address ({address})",
+      "setterOther": "{user}, API token \"{token_name}\", set at {time}. This token did not start the connection.",
+      "mismatch": "During {trigger}, the host key of {asset_name} did not match the record; no credentials were sent"
     },
     "requestFailedTitle": "Not known whether it was submitted",
     "requestFailed": "No response from the server. Check \"Account deployment\" for a new job before you submit again.",
@@ -11736,6 +12046,26 @@
       "EXECUTOR_HOST_UNEXPECTED": {
         "title": "An unexpected error occurred",
         "detail": "Retry; if it keeps happening, give the job number to your administrator."
+      },
+      "EXECUTOR_HOST_TOKEN_REVOKED": {
+        "title": "Cancelled: the API token that started it was revoked",
+        "detail": "The platform did not connect."
+      },
+      "EXECUTOR_HOST_TOKEN_EXPIRED": {
+        "title": "Cancelled: the API token that started it expired",
+        "detail": "The platform did not connect."
+      },
+      "EXECUTOR_HOST_TOKEN_OWNER_DISABLED": {
+        "title": "Cancelled: the API token's account was disabled or deleted",
+        "detail": "The platform did not connect."
+      },
+      "EXECUTOR_HOST_TOKEN_RESTORED": {
+        "title": "Cancelled: the API token that started it was invalidated by a restore",
+        "detail": "The platform did not connect."
+      },
+      "EXECUTOR_HOST_TOKEN_SCOPE_LOST": {
+        "title": "Cancelled: the API token's current effective permissions no longer cover this asset's service account or this job's credential",
+        "detail": "The platform did not connect."
       }
     },
     "flag": {
@@ -11763,6 +12093,245 @@
         "title": "The sign-in account's startup file may have consumed what was sent",
         "detail": "The result on the host is unknown. Ask the host administrator to check whether that account's startup file (for example .bashrc) reads input on non-interactive connections, or use another sign-in account."
       }
+    },
+    "firstTrust": {
+      "metaLabel": "Host keys recorded for the first time",
+      "metaValue": "{count}",
+      "title": "Asset whose host key was recorded for the first time ({count}) | Assets whose host key was recorded for the first time ({count})",
+      "desc": "When this job was submitted, {no_record} asset had no host key record. | When this job was submitted, {no_record} assets had no host key record.",
+      "descNone": "Every asset already had a host key record when this job was submitted.",
+      "part": {
+        "first": "Recorded for the first time: {count} (the platform recorded the host key the host presented on the first connection).",
+        "reused": "Reused: {count} (a record already existed for the same address, or another connection recorded it first, and it matched; not counted as first-time).",
+        "mismatch": "Key mismatch: {count} (different from the existing record, nothing recorded; see each asset for the reason).",
+        "noKey": "No host key obtained: {count} (the platform started to connect but did not receive the host's key; see each asset for the reason).",
+        "notContacted": "Not contacted: {count} (ended before connecting, nothing recorded).",
+        "pending": "Still in progress: {count}.",
+        "lateExtra": "In addition, became a first connection after submission: {count} (the record was reset or the address was changed). It is listed below as well. | In addition, became a first connection after submission: {count} (the record was reset or the address was changed). They are listed below as well.",
+        "late": "Became a first connection after submission: {count} (the record was reset or the address was changed). It is listed below as well. | Became a first connection after submission: {count} (the record was reset or the address was changed). They are listed below as well."
+      },
+      "check": "The identities of hosts recorded for the first time were not verified: check each address and fingerprint and confirm it is the host you expect. Assets whose address was set by an API token are listed first.",
+      "descScoped": "In your scope, {no_record} asset had no host key record when this job was submitted. | In your scope, {no_record} assets had no host key record when this job was submitted.",
+      "col": {
+        "address": "Address",
+        "fingerprint": "Host key fingerprint",
+        "setBy": "Address set by API token",
+        "at": "Recorded at"
+      },
+      "order": "Address set by an API token first, then by time recorded",
+      "outOfScope": "This job has {count} more asset recorded for the first time outside your scope. It is not listed or counted above. | This job has {count} more assets recorded for the first time outside your scope. They are not listed or counted above.",
+      "loading": "Loading the first-time records",
+      "loadFailedHint": "The count of {count} above is still correct; only the list could not be loaded. Until you see the list, this host has not been checked. | The count of {count} above is still correct; only the list could not be loaded. Until you see the list, these hosts have not been checked.",
+      "loadFailed": "Could not load the first-time records",
+      "emptyHint": "Every asset already had a host key record at submission. No new host keys have been recorded. See each asset’s progress for the verification result when it connects.",
+      "empty": "No host keys were recorded for the first time in this job",
+      "descNoneScoped": "Within your scope, every asset already had a host key record when this job was submitted.",
+      "emptyScoped": "No host keys were recorded for the first time within your scope in this job",
+      "emptyHintScoped": "Within your scope, every asset already had a host key record at submission. No new host keys have been recorded for these assets. See each asset’s progress for the verification result when it connects."
+    },
+    "token": {
+      "via": "{user}, via API token {name}",
+      "viaBadge": "{user}, via {badge} {name}",
+      "byWhoever": "The new job is started by whoever clicks, not via the API token.",
+      "byYou": "It is started by you, not via the API token.",
+      "toast": "Opened new job #{id} ({count} asset). It is started by you, not via an API token. Opening it now. | Opened new job #{id} ({count} assets). It is started by you, not via an API token. Opening it now.",
+      "origin": "Original job submitted via API token \"{name}\"",
+      "next": "To continue with the rest, resubmit with another valid API token, or have someone with permission retry here (the new job is started by whoever clicks, not via an API token).",
+      "scopeTitle": "{count} asset cancelled: the current effective permissions of API token \"{name}\" no longer cover it | {count} assets cancelled: the current effective permissions of API token \"{name}\" no longer cover them",
+      "view": "View {user}'s API tokens",
+      "retry": "Not contacted this time. Steps completed earlier are kept; see original job #{id}.",
+      "stopAction": "Stopped: API token invalid",
+      "blocked": "A valid API token was used from outside the allowed sources and was rejected. Source {ip} is not in {user}'s allowed source ranges.",
+      "blockedReason": "The API token is valid, but the calling address is not in {user}'s allowed source ranges",
+      "advice": "If {ip} is not where your automation runs, this API token may have leaked: revoke it from {user}'s API tokens. If it is, ask an identity administrator to add this address to {user}'s allowed source ranges.",
+      "scopeBody": "Possible causes: a role granted to it no longer manages these assets' service accounts or can no longer use this job's credential, or its account {user} no longer has that role. To find out which, check role and account changes in the operation log.",
+      "scopeNext": "Assets still covered by its effective permissions continue as normal. To handle this asset, have someone with permission retry after the job ends (assets that never started are not selected by default), or resubmit with an API token whose permissions cover it. | Assets still covered by its effective permissions continue as normal. To handle these {count}, have someone with permission retry after the job ends (assets that never started are not selected by default), or resubmit with an API token whose permissions cover them.",
+      "titles": {
+        "revoked": "API token \"{name}\" was revoked; the job stopped at {time}",
+        "expired": "API token \"{name}\" expired; the job stopped at {time}",
+        "ownerDisabled": "The API token's account was disabled or deleted; the job stopped at {time}",
+        "restored": "API token \"{name}\" was invalidated by a restore; the job stopped at {time}"
+      },
+      "extra": {
+        "expired": "Expiry is handled the same way as revocation. Check the expiry time before submitting large jobs.",
+        "ownerDisabled": "Once an account is disabled or deleted, none of its API tokens can be used.",
+        "restored": "After a backup restore, API tokens created before the restore can no longer be used."
+      },
+      "running": "{running} asset was in progress when the job stopped; its remaining steps will be completed. | {running} assets were in progress when the job stopped; their remaining steps will be completed.",
+      "allOk": "The {running} asset in progress when the job stopped completed its remaining steps successfully. | The {running} assets in progress when the job stopped completed their remaining steps, all successfully.",
+      "someFailed": "The {running} asset in progress when the job stopped completed its remaining steps; {failed} did not succeed. See each asset for the reason. | The {running} assets in progress when the job stopped completed their remaining steps; {failed} did not succeed. See each asset for the reason.",
+      "remaining": "The {cancelled} asset that had not started was cancelled, and the platform did not connect to it. | The {cancelled} assets that had not started were cancelled, and the platform did not connect to them.",
+      "inventory": "Inventories that had not connected yet were cancelled too; run them again from Host account inventory on each asset.",
+      "impact": {
+        "provision": "Stopping does not undo what was already done. For the {done} completed asset, the account and public key on the host, the service account settings on the platform, and the host keys recorded on first connection all remain. Decide separately whether to remove them from the host. | Stopping does not undo what was already done. For the {done} completed assets, the account and public key on the host, the service account settings on the platform, and the host keys recorded on first connection all remain. Decide separately whether to remove them from the hosts.",
+        "remove": "Stopping does not undo what was already done. For the {done} completed asset, the service account on the host and its settings on the platform have been removed. | Stopping does not undo what was already done. For the {done} completed assets, the service account on the host and its settings on the platform have been removed.",
+        "verify": "This job wrote nothing to any host. Test sign-ins already done and host keys recorded on first connection remain.",
+        "attach": "Stopping does not undo what was already done. The {done} attached asset keeps the service account on the platform. This job wrote nothing to any host. | Stopping does not undo what was already done. The {done} attached assets keep the service account on the platform. This job wrote nothing to any host.",
+        "attachCheck": "Stopping does not undo what was already done. The {done} attached asset keeps the service account on the platform, and test sign-ins already done and host keys recorded on first connection remain. This job wrote nothing to any host. | Stopping does not undo what was already done. The {done} attached assets keep the service account on the platform, and test sign-ins already done and host keys recorded on first connection remain. This job wrote nothing to any host."
+      },
+      "interrupted": "In progress when the job stopped: {running}. Interrupted in this job: {interrupted}. Check each result.",
+      "flightFailed": "Of those in progress, {failed} did not succeed. See each asset for the reason.",
+      "before": "In progress when the job stopped; its remaining steps were completed: {result}",
+      "noScan": "Inventory did not run: {reason}.",
+      "notCreated": "The platform did not connect; this asset still has no service account.",
+      "unchanged": "The platform did not connect; this asset's service account was not changed.",
+      "auditStop": "Job #{job_id} stopped: {reason}. The {count} asset not yet started was cancelled without connecting | Job #{job_id} stopped: {reason}. The {count} assets not yet started were cancelled without connecting",
+      "aggregate": "{count} request from {first} to {last}. | {count} requests from {first} to {last}.",
+      "sourceReason": "API token source address outside the allowed source ranges",
+      "reason": {
+        "EXECUTOR_HOST_TOKEN_REVOKED": "the API token that started it was revoked",
+        "EXECUTOR_HOST_TOKEN_EXPIRED": "the API token that started it expired",
+        "EXECUTOR_HOST_TOKEN_OWNER_DISABLED": "the API token's account was disabled or deleted",
+        "EXECUTOR_HOST_TOKEN_RESTORED": "the API token that started it was invalidated by a restore",
+        "EXECUTOR_HOST_TOKEN_SCOPE_LOST": "the API token's current effective permissions no longer cover this asset's service account or this job's credential"
+      },
+      "notStarted": {
+        "EXECUTOR_HOST_TOKEN_REVOKED": "API token was revoked; not started",
+        "EXECUTOR_HOST_TOKEN_EXPIRED": "API token expired; not started",
+        "EXECUTOR_HOST_TOKEN_OWNER_DISABLED": "The API token's account was disabled or deleted; not started",
+        "EXECUTOR_HOST_TOKEN_RESTORED": "API token was invalidated by a restore; not started",
+        "EXECUTOR_HOST_TOKEN_SCOPE_LOST": "The API token's current effective permissions no longer cover this asset's service account or this job's credential; not started"
+      },
+      "outOfScope": "This job stopped because its API token is no longer valid. None of the assets you can see were cancelled as a result; ask an administrator with full access about the rest of the job.",
+      "blockedResult": "Denied. No action was taken.",
+      "scopeStopped": "To handle this asset, have someone with permission retry after the job ends (assets that never started are not selected by default), or resubmit with an API token whose permissions cover it. | To handle these {count}, have someone with permission retry after the job ends (assets that never started are not selected by default), or resubmit with an API token whose permissions cover them.",
+      "scopeResult": "Cancelled, not contacted",
+      "scopeReason": "The API token's current effective permissions no longer cover this asset's service account or this job's credential",
+      "scopePossible": "A role granted to it no longer manages this asset or can no longer use this job's credential, or its account {user} no longer has that role",
+      "stopNext": "Someone with permission can retry the job. Select the cancelled assets manually, as they are unselected by default. Alternatively, resubmit the job with another valid API token.",
+      "scopeAfter": "Assets still covered by the effective permissions continue as normal. Someone with permission can retry this asset after the job ends."
+    },
+    "attach": {
+      "pick": "Which shared credential",
+      "accountHint": "Uses the account name on the shared credential; it cannot be changed.",
+      "check": "After attaching, run the test sign-in and inventory",
+      "connect": "Connects to the hosts: the platform signs in to each host as {account}; if that works, it takes an inventory. Hosts without this account stop at the test sign-in and keep the bastion service account on the platform;",
+      "deploy": "you can later use \"Redeploy\" on them to have the platform create it.",
+      "password": "set up the account {account} and this password on the hosts, then retry. If 5 hosts in a row refuse the password, the platform stops the ones not yet started so accounts on the hosts are not locked out.",
+      "missing_public_key": "set up the account {account} on the hosts, add the public key that matches this private key, then retry.",
+      "invalid_account_name": "set up the account {account} on the hosts, add this key's public key, then retry.",
+      "note": "Attaches on the platform first, then connects to the hosts to test and take an inventory. Writes nothing to the hosts and does not use their sign-in accounts.",
+      "exists": "This host already has a bastion service account",
+      "existsHint": "It is not overwritten. To switch to this credential, use Replace in that asset's service account section.",
+      "platform": "Not a Linux host managed over SSH",
+      "platformHint": "Bulk actions for the bastion service account support Linux only for now.",
+      "taken": "The account name {account} is already used on this host",
+      "takenHint": "This host's account table already has {account} (for people to connect). Account names must be unique on a host.",
+      "skips": "Skipped hosts are also listed in the job as Skipped; the platform does not touch them.",
+      "first": "The platform has no host fingerprint for {n} host | The platform has no host fingerprint for {n} hosts",
+      "firstKey": "The test sign-in will record each host's current fingerprint. This is a key, so no password is sent. Make sure these hosts are on a trusted network.",
+      "firstPassword": "This is a password: the test sign-in will send it to this host whose identity has not been verified, and record its current fingerprint. Make sure this host is on a trusted network; if in doubt, go back and uncheck \"After attaching, run the test sign-in and inventory\". | This is a password: the test sign-in will send it to these {n} hosts whose identity has not been verified, and record each host's current fingerprint. Make sure these hosts are on a trusted network; if in doubt, go back and uncheck \"After attaching, run the test sign-in and inventory\".",
+      "counts": "{n} submitted: {m} run, {k} skipped",
+      "yes": "Yes: attaches on the platform, then connects to the hosts to test and take an inventory. Writes nothing to the hosts",
+      "no": "No: only attaches on the platform",
+      "after": "Test sign-in, then inventory",
+      "afterOff": "No test (run \"Test sign-in and inventory only\" later)",
+      "warning": "The password will be sent to {n} host on first connection | The password will be sent to {n} hosts on first connection",
+      "warningBody": "The platform has no host fingerprint for this host; the test sign-in sends this password directly. Make sure this host is on a trusted network. | The platform has no host fingerprint for these {n}; the test sign-in sends this password directly. Make sure these hosts are on a trusted network.",
+      "submitNote": "The job page opens after submitting. Testing the sign-in on each host takes a while; you can leave the page while the job continues in the background.",
+      "onlyNote": "The job page opens after submitting.",
+      "submit": "Submit {n}, run {m}",
+      "submitAll": "Submit {n}",
+      "register": "Attach",
+      "login": "Test sign-in",
+      "inventory": "Inventory",
+      "progress": "To run: {m}, done: {d}, left: {r}; skipped: {k}",
+      "end": "Job ended: {n} submitted, {m} run; with the bastion service account: {a}; test sign-in passed: {p}",
+      "endHint": "This job connected to the hosts to test the sign-in. It wrote nothing to them and did not use their sign-in accounts.",
+      "complete": "Job completed: the asset has the bastion service account {account} | Job completed: all {n} assets have the bastion service account {account}",
+      "completeHint": "No host was contacted and no test sign-in has run. Continue below once the accounts are ready on the hosts.",
+      "stop": "Stopped automatically: 5 hosts in a row refused the password; the other {n} did not start",
+      "stopBody": "Trying the same password further could lock the accounts on the hosts, so the platform stopped. Check that the password of {id} in the credential library matches the hosts, then choose \"Retry…\".",
+      "result": "Result ({n} submitted, by step)",
+      "count": "Assets",
+      "next": "Next step",
+      "inventory_started": "Attached, test sign-in passed",
+      "started": "Inventory has started on each host.",
+      "interruptedScan": "{n} of them was interrupted after the inventory was accepted; see Host account inventory on each asset for the result. | {n} of them were interrupted after the inventory was accepted; see Host account inventory on each asset for the result.",
+      "inventory_not_accepted": "Attached, test sign-in passed, inventory not accepted",
+      "notAccepted": "The bastion service account works, but the inventory did not start; see each asset for the reason.",
+      "retryInventory": "Use \"Retry…\" to resubmit only the inventory; the test sign-in is not repeated",
+      "inventory_cancelled": "Attached, test sign-in passed, inventory did not run",
+      "cancelledScan": "The API token that submitted the job became invalid before the inventory connected, so the platform did not connect for it.",
+      "scanAgain": "Run it again from Host account inventory on that asset",
+      "login_failed": "Attached, test sign-in did not pass",
+      "failed": "The bastion service account stays on the platform. Until the test passes, password changes and inventory with it fail on these hosts.",
+      "verify": "Test sign-in and inventory only ({n})",
+      "redeploy": "Redeploy ({n})",
+      "runtime_skipped": "Not attached: skipped at run time",
+      "runtime": "Another bastion service account was set after submission: not overwritten, and no connection was made.",
+      "replace": "To switch to this credential, use Replace on that asset",
+      "attach_failed": "Not attached: could not be attached",
+      "registerFail": "Registering it on the platform failed; no connection was made.",
+      "retryAttach": "Use \"Retry…\" above to attach it",
+      "precheck_skipped": "Not attached: skipped by the check before submission",
+      "precheck": "The host already has a bastion service account, is not a Linux host managed over SSH, has the account name in use, has an unfinished job, or the credential is being rotated. The platform left these hosts unchanged.",
+      "filter": "Filter the list below by Skipped",
+      "untested": "Attached, not tested yet",
+      "untestedNote": "Until the test sign-in passes, the platform does not know whether it can sign in with it. If the account is ready on the hosts, choose \"Test sign-in and inventory only\"; if not, choose \"Redeploy\" to have the platform create it.",
+      "reason": "Reason",
+      "filterHint": "Select a count above to filter by status",
+      "rejected": "The host refused the sign-in as {account}",
+      "rejectedNote": "The bastion service account is attached. The account may not exist on the host yet, or this key's public key is not there; the platform cannot tell which.",
+      "existsTitle": "Skipped: this host already has a bastion service account",
+      "before": "Decided by the check before submission; the platform did not touch it.",
+      "during": "Another one was set after submission; it was not overwritten and nothing connected. To switch to this credential, use Replace in that asset's service account section.",
+      "interruptedTitle": "Interrupted after the inventory was accepted",
+      "interruptedHint": "Attached, the test sign-in passed and the inventory was accepted. See Host account inventory on this asset for the result; a retry does not start it again.",
+      "interrupted": "Interrupted while running",
+      "attached": "The bastion service account is attached; the test sign-in was not completed.",
+      "notAttached": "Nothing is attached on the platform and the host was not contacted.",
+      "cancelNew": "The platform did not connect; no service account was attached to this asset.",
+      "cancelOld": "The service account was already attached; not contacted this time.",
+      "reuse": "A new job will use the same options and the shared credential \"{key}\".",
+      "hidden": "A new job will use the same options and shared credential.",
+      "retryAttachSome": "{n} will be attached on the platform first, then run the test sign-in and inventory; nothing is written to the host. | {n} will be attached on the platform first, then run the test sign-in and inventory; nothing is written to the hosts.",
+      "retryAttachAll": "This host is not attached yet; it will be attached on the platform first, then run the test sign-in and inventory. Nothing is written to the host. | None of these {n} is attached yet; they will be attached on the platform first, then run the test sign-in and inventory. Nothing is written to the hosts.",
+      "retryOnly": "{n} will be attached on the platform only, with no test sign-in and no connection to the host. | {n} will be attached on the platform only, with no test sign-in and no connection to the hosts.",
+      "retryScan": "{n} only starts the inventory again; the test sign-in is not repeated. | {n} only start the inventory again; the test sign-in is not repeated.",
+      "retryDone": "For {n}, the inventory was already accepted; the new job only records it as done and does not connect again. | For {n}, the inventory was already accepted; the new job only records them as done and does not connect again.",
+      "fromJob": "Opened from \"{category}\" in job #{id}: {n} asset and the action are filled in. Cancel returns to that page. | Opened from \"{category}\" in job #{id}: {n} assets and the action are filled in. Cancel returns to that page.",
+      "sourceRequired": "Choose one option under \"Where sign-in is allowed from\" first.",
+      "againHint": "This is the host that could not be reached last time. On connection it records the current fingerprint and sends the password or key of the host's default account. Make sure this host is on a trusted network. | These are the {n} that could not be reached last time. On connection it records the current fingerprint and sends the password or key of each host's default account. Make sure these hosts are on a trusted network.",
+      "sent": "Submitted job #{id}: {action}, {n} asset. Opening it. | Submitted job #{id}: {action}, {n} assets. Opening it.",
+      "auditImport": "Set bastion service account {account} (during import, shared credential {id})",
+      "auditJob": "Set bastion service account {account} (job #{job}, shared credential {id})",
+      "auditSubmit": "Submitted job #{job}: attach a shared credential, {n} asset ({m} run, {k} skipped; shared credential {id}, confirmed total {total}) | Submitted job #{job}: attach a shared credential, {n} assets ({m} run, {k} skipped; shared credential {id}, confirmed total {total})",
+      "auditYes": "Yes: test sign-in after attaching, then inventory",
+      "auditNo": "No: only attaches on the platform",
+      "importMethod": "During asset import",
+      "jobMethod": "By job #{job} \"Attach a shared credential\"",
+      "flight": "{k} was in progress when the job stopped; its remaining steps will be completed. | {k} were in progress when the job stopped; their remaining steps will be completed.",
+      "nonePassed": "The {k} in progress when the job stopped has finished; it has not passed the test sign-in either. | The {k} in progress when the job stopped have finished; none passed the test sign-in either.",
+      "somePassed": "The {k} in progress when the job stopped has finished; {m} passed the test sign-in. | The {k} in progress when the job stopped have finished; {m} passed the test sign-in.",
+      "registerInterrupted": "Registering it on the platform failed, or the job was interrupted before attaching; no connection was made.",
+      "cancelled": "Not attached: cancelled before starting",
+      "continue": "Continue with \"Retry…\" above",
+      "cancelauto": "Not started when the job stopped automatically, nothing was attached on the platform and no host was contacted.",
+      "cancelmanual": "Not started when it was cancelled, nothing was attached on the platform and no host was contacted.",
+      "canceltoken": "Not started when the API token became invalid or no longer covered them, nothing was attached on the platform and no host was contacted.",
+      "refused": "{n} refused the sign-in as {account}.",
+      "passwordNote": "Check the password first: each try adds one more failed password on the host.",
+      "retryPassword": "The bastion service account on {n} host will use this password. | Bastion service accounts on {n} hosts will use this password.",
+      "retrySelected": "{m} host is selected for this retry. | {m} hosts are selected for this retry.",
+      "off": "no test",
+      "importCount": "{n} asset | {n} assets",
+      "pending": "In progress",
+      "attachedNote": "The bastion service account is attached.",
+      "title": "Bastion service account: {n} asset | Bastion service account: {n} assets",
+      "flightDone": "The {k} host in progress when the job stopped has finished. See the results below. | The {k} hosts in progress when the job stopped have finished. See the results below.",
+      "onlyFailed": "Submitted: {n}. Attached: {a}. Failed to attach: {failed}.",
+      "keyRefused": "{n} refused the sign-in as {account}. The account may not exist on the host yet, or this key's public key may be missing. The platform cannot tell which.",
+      "unreachable": "{n} could not be reached. Check the address, port and network.",
+      "noSudo": "{n} allowed the sign-in but has no sudo rule for password changes. | {n} allowed the sign-in but have no sudo rule for password changes.",
+      "deployEffect": "\"Redeploy\" creates the account on the hosts and writes the rules and public key.",
+      "cancelMixed": "These hosts were cancelled before they started for different reasons. The platform did not attach the account or connect to the hosts. See the list below for each reason.",
+      "selectSource": "\"Keep the current setting\" is unavailable when redeploying from here. Choose where sign-ins are allowed from.",
+      "accountCheck": "The platform checks each host and creates {account} if it is missing. If an account with that name exists and the platform did not create it, work stops on that host without changing the account.",
+      "firstDeploy": "On connection it records the current fingerprint and sends the password or key of the host's default account. Make sure this host is on a trusted network. | On connection it records the current fingerprint and sends the password or key of each host's default account. Make sure these hosts are on a trusted network.",
+      "verifyPassword": "The test sign-in sends this password to the unverified host and records its fingerprint. Skipping inventory still sends the password. Cancel if you are unsure the host is on a trusted network. | The test sign-in sends this password to {n} unverified hosts and records their fingerprints. Skipping inventory still sends the password. Cancel if you are unsure these hosts are on a trusted network.",
+      "batchPassword": "The bastion service account on {n} host will use this password (in this batch: {m}). | Bastion service accounts on {n} hosts will use this password (in this batch: {m}).",
+      "deploySubmit": "The platform connects to the hosts only after you select \"Submit\". The new job's progress page then opens."
     }
   },
   "hostInventory": {
@@ -11779,7 +12348,8 @@
       "failed": "Not completed",
       "interrupted": "Interrupted",
       "none": "Not inventoried",
-      "unknown": "Status: {value}"
+      "unknown": "Status: {value}",
+      "cancelled": "Cancelled"
     },
     "line": {
       "never": "This host has not been inventoried yet.",
@@ -11981,7 +12551,12 @@
       "INVENTORY_INTERRUPTED": "The service restarted and this inventory was interrupted. Earlier results are unchanged.",
       "INVENTORY_EXECUTOR_CHANGED": "When the run started, the dedicated bastion account for this host had been removed, replaced or renamed. The platform did not sign in and did not fall back to another account.",
       "INVENTORY_EXECUTOR_BUSY": "When the run started, the dedicated bastion account for this host was being rotated, or the rotation did not finish in time. The platform did not sign in. Try again after the rotation completes.",
-      "INVENTORY_EXECUTOR_UNAVAILABLE": "When the run started, the dedicated bastion account for this host had no usable secret. The platform did not sign in and did not fall back to another account. Set the dedicated account up again."
+      "INVENTORY_EXECUTOR_UNAVAILABLE": "When the run started, the dedicated bastion account for this host had no usable secret. The platform did not sign in and did not fall back to another account. Set the dedicated account up again.",
+      "EXECUTOR_HOST_TOKEN_REVOKED": "This inventory did not start: the API token that requested it was revoked, so the platform did not connect. Previous results are unchanged.",
+      "EXECUTOR_HOST_TOKEN_EXPIRED": "This inventory did not start: the API token that requested it expired, so the platform did not connect. Previous results are unchanged.",
+      "EXECUTOR_HOST_TOKEN_OWNER_DISABLED": "This inventory did not start: the API token's account was disabled or deleted, so the platform did not connect. Previous results are unchanged.",
+      "EXECUTOR_HOST_TOKEN_RESTORED": "This inventory did not start: the API token that requested it was invalidated by a restore, so the platform did not connect. Previous results are unchanged.",
+      "EXECUTOR_HOST_TOKEN_SCOPE_LOST": "This inventory did not start: the API token's current effective permissions no longer cover this asset, so the platform did not connect. Previous results are unchanged."
     },
     "action": {
       "manage": "Manage",
@@ -12054,7 +12629,9 @@
     "thisRun": "This run: {time} - {by} - {identity}",
     "previousResultNoTime": "Previous result",
     "skeletonLabel": "Results will be listed here when the inventory finishes",
-    "goExecutor": "Go to service account settings"
+    "goExecutor": "Go to service account settings",
+    "byViaToken": "{user} (via {badge} {name})",
+    "notSignedIn": "did not sign in to the host"
   },
   "keystrokeView": {
     "entry": {
@@ -12289,7 +12866,7 @@
   },
   "apiTokens": {
     "title": "API token",
-    "desc": "Lets tools such as Terraform call the management API on your behalf. When you create one, you choose which of your own management roles it gets and set each to Read only or Read and write, so it can never do more than you can. It is limited to management and settings: it cannot open connections, view recordings, retrieve sensitive content, unseal, or operate keys. The token value is shown only once, when it is created.",
+    "desc": "Lets tools such as Terraform call the management API on your behalf. When you create one, you choose which of your own management roles it gets and set each to Read only or Read and write, so it can never do more than you can. It is limited to management and settings: it cannot open interactive sessions, view recordings, retrieve sensitive content, unseal, or operate keys. The token value is shown only once, when it is created.",
     "create": "Create API token",
     "summary": {
       "active": "Usable",
@@ -12399,7 +12976,7 @@
       "summarySuperWrite": "Can read and change: Administrator (entire system), which means every management and settings action a super administrator can take.",
       "summarySync": "If one of your roles is later removed, the token loses that role too, and gets it back when the role is assigned to you again.",
       "summaryNone": "No role selected yet, so this API token cannot do anything.",
-      "summaryScope": "Management and settings API only: it cannot open connections, view recordings, retrieve sensitive content, unseal, or operate keys.",
+      "summaryScope": "Management and settings API only: it cannot open interactive sessions (terminal, remote desktop, file transfer), view recordings, retrieve sensitive content, unseal, or operate keys.",
       "summaryCidr": "Source restriction: it uses your account's allowed source networks ({cidrs}); only calls from these addresses are accepted.",
       "summaryNoCidr": "Source restriction: your account has no allowed source networks, so it can be used from any address. To restrict it, ask an identity administrator to set them for your account.",
       "summaryAudit": "Everything a tool does with it is recorded in the audit log under your name, together with which token was used.",
@@ -12423,7 +13000,8 @@
         "titleRead": "This API token is granted the system security administrator role (read only)",
         "bodyRead": "Set to read only, it cannot change any data, but it can read system-wide security policies, notifications, and alert settings. Because its roles include system security administrator, creating it raises the system alert \"High-privilege API token created\", and is recorded in the audit log.",
         "titleWrite": "This API token is granted the system security administrator role with read and write"
-      }
+      },
+      "summaryPlatformConnect": "This does not cover connections the platform makes itself. If a granted role has permission to manage service accounts or to inventory host accounts, and is set to Read and write, the API token can make the platform connect to hosts with stored credentials: to set service accounts, create or remove accounts on hosts, and start test sign-ins and inventories."
     },
     "reveal": {
       "title": "API token created",

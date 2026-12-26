@@ -83,6 +83,8 @@ const (
 	LexiconHostKeyPath Lexicon = "host_key_path"
 	// LexiconCredentialAttachEntry 以 API token 掛載既有憑證的掛載方式（入口）
 	LexiconCredentialAttachEntry Lexicon = "credential_attach_entry"
+	// LexiconExecutorSecretType 專用帳號的秘密類型：私鑰或密碼
+	LexiconExecutorSecretType Lexicon = "executor_secret_type"
 	// LexiconAPITokenLevel API token 授權角色的層級短語（read、read_write），與 ParamSpec.Levels 的
 	// 渲染格式：item 為一項的寫法（{role}、{level} 由渲染端代入），sep 為項與項之間的分隔符
 	LexiconAPITokenLevel Lexicon = "api_token_level"
@@ -248,6 +250,7 @@ var causeEnum = []string{
 	model.CauseRecordingFileMissing,
 	model.CauseSessionRecordCreateFailed,
 	model.CauseHostKeyMismatchRecordFailed,
+	model.CauseHostKeyFirstTrustRecordFailed,
 	model.CauseAuditWriteFallbackFile,
 	model.CauseAuditWriteBatchDropped,
 	model.CauseAuditWriteSyncRefused,
@@ -334,7 +337,7 @@ func Lexicons() []Lexicon {
 	return []Lexicon{LexiconCause, LexiconSeverity, LexiconSeveritySetting, LexiconAlertState, LexiconDegraded,
 		LexiconEntity, LexiconRotationReport, LexiconComplianceReport, LexiconAlertKind,
 		LexiconAlertKindText, LexiconDegradeReason, LexiconDateList, LexiconHostKeyOutcome, LexiconHostKeyPath,
-		LexiconCredentialAttachEntry, LexiconAPITokenLevel, LexiconMechanism, LexiconDeliveryReason,
+		LexiconCredentialAttachEntry, LexiconExecutorSecretType, LexiconAPITokenLevel, LexiconMechanism, LexiconDeliveryReason,
 		LexiconNotifyFooter, LexiconPolicyRelaxType, LexiconCustomSecretEntry, LexiconIdentitySourceKind,
 		LexiconYesNo, LexiconSecurityAdminAction, LexiconRetentionDataClass, LexiconOffsiteSubject,
 		LexiconOffsiteChange, LexiconHostKeyRecordSource, LexiconHostKeyRecordChange, LexiconChannelChange,

@@ -14,7 +14,7 @@ package middleware
 //	  → TestAnonRejectionFloodIsBounded 轉紅（寫入量正比於請求量）
 //	聚合門檻改為無限大（PerKeyBurst／GlobalBurst 設成天文數字）
 //	  → TestAnonRejectionFloodIsBounded 轉紅（同上，且無聚合列）
-//	聚合表滿載時直接丟棄事件（aggregateLocked 的 overflow 重映射改為 return）
+//	聚合表滿載時直接丟棄事件（anonLane.aggregate 的 overflow 重映射改為 return）
 //	  → TestAnonRejectionAggregateOverflowKeepsEvents 轉紅（總計數短少）
 //	超長路徑的收口失效（model.BoundAuditLogFields 改為 no-op）
 //	  → TestAnonRejectionOversizedPathStaysWithinSchema 轉紅（path 超出欄位上界）
@@ -576,6 +576,14 @@ func TestDefaultParamsKeepProductionBounded(t *testing.T) {
 			perMinute, steadyCeiling)
 	}
 
+	// 來源被擋的 token 另有一份額度，只有有效的 token 用得到；保留給「每把 token 一列」的容量也要有上限
+	blockedPerMinute := perMinute + float64(p.MaxBlockedTokens)*(float64(time.Minute)/float64(p.AggregateWindow))
+	const blockedCeiling = 1500
+	if p.MaxBlockedTokens < p.MaxAggregates || blockedPerMinute > blockedCeiling {
+		t.Errorf("來源被擋的穩態上界為 %.0f 列／分鐘（保留 %d 把 token），應不超過 %d 且保留數不小於聚合表容量",
+			blockedPerMinute, p.MaxBlockedTokens, blockedCeiling)
+	}
+
 	// 突發額度是一次性的，但它決定「攻擊者按下 enter 的那一秒能灌進多少列」
 	const burstCeiling = 5000
 	if p.GlobalBurst > burstCeiling {
@@ -596,7 +604,7 @@ func TestDefaultParamsKeepProductionBounded(t *testing.T) {
 
 // TestAnonRejectionAggregateOverflowKeepsEvents 聚合表滿載時**不得丟棄事件**。
 //
-// 這條補的是獨立驗收打出的零覆蓋：`aggregateLocked` 在表滿時把事件重映射到
+// 這條補的是獨立驗收打出的零覆蓋：`anonLane.aggregate` 在表滿時把事件重映射到
 // 共用的 `(overflow)` 鍵，語義是「偵測訊號可以失去來源解析度，但不該整段消失」。
 // 突變成「表滿即 return」時，`internal/middleware` 全包與覆蓋守衛**皆綠**——
 // 也就是說在本測試之前，那句宣稱沒有任何測試保護。

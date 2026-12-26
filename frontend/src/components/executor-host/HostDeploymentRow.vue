@@ -77,7 +77,7 @@
       v-if="outdated"
       class="muted"
     >
-      {{ sourceListCount ? t('executorHost.deployment.source.outdatedNote', { n: sourceListCount }) : t('executorHost.deployment.source.outdatedNoteNoCount') }}
+      {{ sourceListCount ? t('executorHost.deployment.source.outdatedNote', { n: sourceListCount }, sourceListCount) : t('executorHost.deployment.source.outdatedNoteNoCount') }}
     </p>
 
     <template v-if="none">

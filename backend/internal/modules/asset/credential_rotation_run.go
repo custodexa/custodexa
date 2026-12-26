@@ -691,8 +691,9 @@ func (s *CredentialRotationService) attachDeliveryIdentity(rot *model.Credential
 			}
 			return ""
 		}
-		cb, _ := s.hostKeys.CallbackForBinding(memberHostKeyDialContext(rot, member),
-			HostKeyBindTarget{MemberID: member.ID})
+		dc := memberHostKeyDialContext(rot, member)
+		dc.AddressSetter = HostKeyAddressSetterOf(mc.target.asset)
+		cb, _ := s.hostKeys.CallbackForBinding(dc, HostKeyBindTarget{MemberID: member.ID})
 		mc.target.hostKeyCB = mc.deliveryGuard.countPasses(cb)
 	case deliveryRoutePinned:
 		if !keyless {

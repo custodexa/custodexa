@@ -468,7 +468,7 @@ func TestHostKeyTrustGeneration(t *testing.T) {
 				_ = sqlDB.Close()
 			}
 		})
-		if err := db.AutoMigrate(&model.AssetHostKey{}, &model.AssetHostKeyMismatch{}, &model.AuditLog{}, &model.User{}); err != nil {
+		if err := db.AutoMigrate(&model.Asset{}, &model.AssetHostKey{}, &model.AssetHostKeyMismatch{}, &model.AuditLog{}, &model.User{}); err != nil {
 			t.Fatalf("migrate: %v", err)
 		}
 		runTrustGenerationCore(t, db)

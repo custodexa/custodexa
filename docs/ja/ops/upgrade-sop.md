@@ -13,6 +13,8 @@
 > 本書の `docker compose` コマンドは、ソースデプロイを `scripts/quickstart.sh` で起動した状態を前提としています。スタックにどの部分が含まれるかは `.env` 末尾の管理ブロックから決まり、これはスクリプトが `EXTERNAL_DB_HOST` と `TLS_MODE` から書き込みます。TLS が内蔵でも自社の ingress（`TLS_MODE=external`）でも、`-f` は不要です。
 > あるフォルダーでこれらのコマンドを手入力する前に、そこでスクリプトを一度実行してください。スクリプトを一度も実行していない場所では、`docker compose` はデータベースもプロキシも起動しません。
 > パッケージのデプロイは管理スクリプトでアップグレードします（第 2 節の最初の小節）。そのデプロイフォルダーで compose のコマンドを手入力する場合は、[バックアップとリストア §2.3](./backup-and-restore.md#23-本書の-shell-コマンドがデプロイの変数をどう取得するか作業の前に読んでください) を参照してください。
+> 本書のコマンドに `-f docker-compose.yml` が付いている場合、パッケージのデプロイではこのオプションを外してください。デプロイフォルダーにその名前のファイルはなく、`.env` の `COMPOSE_FILE` が正しい compose ファイルを指しています。
+> ソースデプロイの `.env` で `COMPOSE_FILE` が別のファイル（`docker-compose.dev.yml` など）を指している場合は逆に、`-f` の付いていない `docker compose` コマンドすべてに `-f docker-compose.yml` を付けてください。
 >
 > **ログの引用について**：本書がコードブロックで引用する起動ログは、製品が実際に出力する文字列をそのまま示しています（製品のログは翻訳されません）。現場で `grep` できるよう原文のまま掲載し、意味は本文の日本語で説明します。
 
@@ -143,6 +145,8 @@ docker run --rm --network none -v "$PWD/data/recordings:/r" --entrypoint /bin/sh
 
 > 対象：パッケージのデプロイ。1.13.0 から。
 
+CentOS 7 へのプラットフォームのインストールはサポートしていません。管理スクリプトには Bash 4.4 以上が必要です。バージョンは `bash --version` で確認できます。CentOS 7 標準の Bash 4.2 はこの要件を満たしません。CentOS 7 のホストは引き続きプラットフォームの管理対象にできます。
+
 **始める前に**
 
 1. §2.0 を読んでください。そのうちこのデプロイに当てはまる確認は、引き続き必要です。スクリプトのプレビューは委任型の鍵（`KEK_PROVIDER=kms`）で準備することを示しますが、代わりに行うことはしません。
@@ -223,7 +227,7 @@ sudo /opt/custodexa/custodexa.sh upgrade /path/to/custodexa-X.Y.Z.tar.gz    # SH
 
 手順 9 から 12 で Ctrl-C や接続の切断により中断した場合は、まず `sudo /opt/custodexa/custodexa.sh status` を実行して止まった手順とログファイルの場所を確認し、表の方法で前のバージョンに戻してください。`upgrade` を再実行しても、指定のバージョンはすでにインストール済みと表示され、`status` の実行だけを案内されることがあります。手順 1 から 4 で中断した場合、または手順 5 から 7 で中断して古いバージョンが再び動いている場合は、次のアップグレードは警告を出してから最初からやり直します。これらの画面のコマンドはすべて完全なパス、プロジェクト名、compose ファイルを含むので、どのディレクトリからでも実行できます。
 
-**元に戻す。** アップグレード前のバージョンに戻すには、まず `sudo /opt/custodexa/custodexa.sh rollback` を実行します。新しいバージョンがデータベースを変更していなければ、デプロイを前のバージョンに戻し、データは保持されます。アップグレードが同梱データベースを別のメジャーバージョンへ移した場合（1.23.0 から。[同梱データベースを PostgreSQL 18 に変換する](#同梱データベースを-postgresql-18-に変換する)を参照）も `rollback` で戻せますが、新しいバージョンが起動後に書き込んだデータは、戻した先のデータベースにありません。それ以外の形でデータベースを変更していた場合、またはデータベースを読めない場合、`rollback` は何も変更せず、代わりに実行する `restore` コマンドまたは手動の手順を画面に表示します。そのアップグレードが取ったバックアップをリストアすると、そのバックアップより後に記録されたものは失われます。PostgreSQL 18 への変換後の `rollback` でも同じです。詳細は[バックアップとリストア §5.1](./backup-and-restore.md#51-管理スクリプトでアップグレードした後アップグレード前のバージョンに戻す) を参照してください。
+**元に戻す。** アップグレード成功後に前のバージョンに戻すには、完了画面の案内に従ってください。スクリプトはアップグレードの記録、未完了の操作、データベース、ホスト上の前のバージョンのイメージを確認し、直接戻せる場合にのみ `rollback` を表示します。確認できない場合は、アップグレード前のバックアップを使う `restore` コマンドか、手動で復元する手順を案内します。新しいバージョンがデータベースを変更していなければ、`rollback` はデプロイを前のバージョンに戻し、データは保持されます。アップグレードが同梱データベースを別のメジャーバージョンへ移した場合（1.23.0 から。[同梱データベースを PostgreSQL 18 に変換する](#同梱データベースを-postgresql-18-に変換する)を参照）も `rollback` で戻せますが、新しいバージョンが起動後に書き込んだデータは、戻した先のデータベースにありません。そのアップグレードが取ったバックアップをリストアすると、そのバックアップより後に記録されたものは失われます。PostgreSQL 18 への変換後の `rollback` でも同じです。詳細は[バックアップとリストア §5.1](./backup-and-restore.md#51-管理スクリプトでアップグレードした後アップグレード前のバージョンに戻す) を参照してください。
 
 #### 同梱データベースを PostgreSQL 18 に変換する
 
@@ -320,7 +324,7 @@ sudo /opt/custodexa/custodexa.sh backup
 **拡張（extension）。** `plpgsql` 以外の拡張を一覧します。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "SELECT extname, extversion FROM pg_extension WHERE extname <> 'plpgsql'"
 ```
@@ -328,7 +332,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 拒否の画面が挙げた拡張を 1 つずつ取り除きます。その拡張に依存するオブジェクトがあるとコマンドは拒否し、依存するものを一覧します。`CASCADE` を付けるとそれらも削除されるため、付けずに、先にそのオブジェクトを処理してください。上の問い合わせが 1 行も返さなくなれば、拡張は残っていません。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "DROP EXTENSION <extension name>"
 ```
@@ -336,7 +340,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 **独自の tablespace。** 組み込みの 2 つ以外の tablespace と、そこに置かれたオブジェクトを一覧します。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "SELECT spcname, pg_tablespace_location(oid) FROM pg_tablespace
    WHERE spcname NOT IN ('pg_default', 'pg_global')" -c \
@@ -349,7 +353,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 その tablespace の中身をすべて既定の tablespace へ移し、その tablespace を削除します。移動は各テーブルのファイルを書き直し、実行中はそのテーブルをロックするため、空いている時間帯を選んでください。上の 2 つの問い合わせがどちらも 1 行も返さなくなれば、独自の tablespace は残っていません。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "ALTER TABLE ALL IN TABLESPACE <tablespace name> SET TABLESPACE pg_default" -c \
   "ALTER INDEX ALL IN TABLESPACE <tablespace name> SET TABLESPACE pg_default" -c \
@@ -360,7 +364,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 **アプリケーションのアカウント以外のロール。** アプリケーションのスキーマのオブジェクト（テーブルまたはシーケンス、列、スキーマ、関数、型、ラージオブジェクト、外部サーバー）、デフォルト権限（`ALTER DEFAULT PRIVILEGES`）、またはデータベースに権限を持つロールのうち、アプリケーションのアカウントと `pg_` で始まる組み込みロールを除いたものを一覧します。アップグレードが使うのと同じ判定です。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "WITH us AS (SELECT oid FROM pg_namespace
      WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\_toast%')
@@ -383,7 +387,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 各ロールについて、それでサインインしているものがないことを確認してから、そのロールが所有するオブジェクトをアプリケーションのアカウントへ移し、権限を取り消して、ロールを削除します。`DROP OWNED` はロールのデフォルト権限も取り除きますが、権限を取り消すのは現在のデータベースだけです。`DROP ROLE` が別のデータベースにも権限が残っていると報告した場合は、その前の 2 文をそのデータベースに対して（`-d` を変えて）先に実行してください。上の問い合わせが 1 行も返さなくなれば、そのようなロールは残っていません。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "REASSIGN OWNED BY <role name> TO CURRENT_USER" -c \
   "DROP OWNED BY <role name>" -c \
@@ -416,13 +420,220 @@ git clone をルートとする古いデプロイは `custodexa.sh` でその場
 
 **ロールバックには 2 つのものが要り、どちらが欠けても戻れません。アップグレード前のバックアップと、旧バージョンのイメージです。** バックアップは §2.1 を参照してください。イメージのほうは特に漏れやすい箇所です。本プロジェクトがビルドする backend と frontend の 2 つのイメージの参照はいずれも `custodexa/*:latest` であり、新しいバージョンをビルドするか、受け渡されたイメージファイルを読み込んだ時点で同名の tag が上書きされます。旧バージョンのイメージに別の名前が付いていなければ、取り戻せません。1.13.0 からこの 2 つのイメージは GitHub Container Registry にも公開され、Docker Hub へミラーされます（[README](../README.md#ビルド済みイメージ) の「ビルド済みイメージ」を参照）。ただしリポジトリの compose ファイルは公開イメージを参照しないため、この SOP に従うデプロイでは、イメージは引き続きソースツリーからのビルドか、受け渡されたイメージファイルのどちらかから得られます。自分でビルドする場合は §2.2 の tag の別名保存を参照してください。受け渡されたイメージでデプロイする場合は、旧バージョンのイメージファイルが手元に残っていることを先に確認してください。guacd サービスは本プロジェクトではビルドしません。1.13.0 から compose ファイルは公式イメージ `guacamole/guacd:1.6.0` をバージョンと digest で参照しており、旧バージョンのイメージは自分の名前を保ちます。イメージをファイルで受け渡す場合は、この公式イメージも受け渡すイメージに含まれます。
 
-> **本節が適用される範囲**：`Custodexa 1.0` のデータベースの schema は単一の baseline（`20260816_schema_baseline`）を起点とし、その後は**増分の migration** で進んでいきます（本バージョンの 71 件は下の §2.5 を参照）。したがって本節は、1.0 の baseline の世代に属するバージョンの入れ替え、すなわちデータベースにその baseline が適用済みのデプロイに適用されます。
+> **本節が適用される範囲**：`Custodexa 1.0` のデータベースの schema は単一の baseline（`20260816_schema_baseline`）を起点とし、その後は**増分の migration** で進んでいきます（本バージョンの 73 件は下の §2.5 を参照）。したがって本節は、1.0 の baseline の世代に属するバージョンの入れ替え、すなわちデータベースにその baseline が適用済みのデプロイに適用されます。
 >
 > データベースの `schema_migrations` テーブルに本バージョンのコードが認識しないバージョンの値が含まれ、かつ baseline が未適用の場合、バックエンドは起動を拒否します（§2.6 参照）。この種の baseline の世代をまたぐアップグレードは「新規導入＋データ移行のプロジェクト」として扱ってください。移行の範囲とツールは受け渡し側と別途協議する必要があり、本 SOP の範囲外です。
 >
 > アップグレードを計画する前に、貴組織の元のバージョンを確認してください。
 
 > **単一インスタンスのガードが保証する範囲**：本バージョンから、2 つめのアプリケーションインスタンスが同じデータベースに対して起動すると停止させられ、確認を求められます（§2.6b）。この排他は**ガードを備えたバージョン同士でのみ成立します**。ガードを含まない旧バージョンはロックを保持しないため、ガードのないバージョンから本バージョンへ初めて上げるとき、新しいバージョンがロックを取得できたことは旧バージョンが停止していることを**意味しません**。§2.3 の手順 5 の初回アップグレードのチェックはそのために設けられており、省略できません。
+
+#### 1.30.0 へ上げる場合
+
+新しいマイグレーションが 2 件実行されます。`20261225_executor_token_access` は、`host_account_scans`、`assets`、`executor_host_jobs`、`executor_host_job_items` に空を許す列を加え、`host_account_scans` の棚卸しの状態の制約を作り直し、`executor_host_job_items` に制約を 1 つ加えます。`20261226_executor_bulk_operations` は、`executor_host_jobs` に空を許す列を 1 つ加え、ジョブの操作の制約を広げます。どちらにもデータの処理はなく、既存の行も書き換えません。どちらか一方でも適用した後に戻すには、アップグレード前のバックアップをリストアします（§4.1）。`custodexa.sh rollback` は何も停止せず、終了コード 3 で終わり、`restore` のコマンドを表示します。自前のバックアップを使った場合などは、代わりに手動の手順を案内します。同じアップグレードで同梱データベースを PostgreSQL 18 に変換した場合の例外は、「1.24.0 へ上げる場合」に記載のものです。
+
+アップグレードの前に、次の 4 つを行ってください。
+
+1. アップグレード後に一部のホストを操作できなくなるアカウントと API token を調べ、ロールを調整します。方法は次の 3 つの節で説明します。
+2. 既存の「参照・変更」の API token を見直します。専用アカウントの管理またはホストアカウントの棚卸しの権限を「参照・変更」のロールで持つ token は、アップグレード後、作り直さなくてもプラットフォームをホストに接続させることができます。[変更できる token でプラットフォームに行わせられること](./deployment-topology-limits.md#変更できる-token-でプラットフォームに行わせられること)を読み、この能力を持つべきでない token を取り消してください。
+3. 1.29.0 からアップグレードする場合は、実行中のデプロイのジョブがない状態で始めることを推奨します。開始の少し前に「資産 → 専用アカウントデプロイ」を開き、「実行中」と表示されたジョブがないか確認してください。このページに表示されるのは、専用アカウントを管理できるホストを含むジョブだけです。すべての資産の専用アカウントを管理できる人が確認してください。
+   - これらのジョブの終了を待ちます。待ち時間を短くするには、ジョブを開いて「待機中の … 台をキャンセル」を押し、実行中のホストが終わるのを待ちます。キャンセルできるのは、ジョブを開始した人か、システム全体で専用アカウントを管理できる人だけです。キャンセルしたホストは、アップグレード後に再試行できます。
+   - サービスの停止時にまだ実行中だったホストは、次の起動時に「中断」と記録されます。プラットフォームが自動でやり直すことはなく、ホストでの作業は一部または全部が済んでいる可能性があります。アップグレード後にジョブを開き、中断した各ホストの結果を確認してください。ジョブが終了したら、「再試行…」を使います。
+   - 待機中のホストは待機したまま残り、アップグレード後にプラットフォームが続きを処理します。
+
+   1.29.0 の停止時には、実行中のホストが、残りの監査記録を書き込む時間を使い切ることがあります。書き込めなかった記録があると、アップグレードは停止し、確認する内容が画面に表示されます。
+4. バックエンドのログを読めることを確認します。アップグレードでは、バックエンドの停止時に監査記録が書き込まれたことを、このログで確認します。
+
+   ```bash
+   sudo docker logs --tail 1 custodexa-backend
+   ```
+
+   エラーがなく、出力があれば問題ありません。`configured logging driver does not support reading` と表示された場合、Docker のログ設定ではログを読み戻せません。たとえば `none` や、ローカルキャッシュを無効にした `syslog` です。その場合は、アップグレードの前に設定を変更してください。すべてのセッションが切断され、Docker の再起動によって同じホストのほかのコンテナも停止することがあるため、メンテナンス時間を確保してください。
+
+   - Docker の設定ファイル（通常は `/etc/docker/daemon.json`）で `log-driver` を `json-file` または `local` にし、`log-opts` から元のドライバー用のオプションを削除します。`syslog` を使い続ける場合は、代わりに `log-opts` から `cache-disabled` を削除します。独自の compose ファイルでバックエンドの `logging` を設定している場合は、そちらを変更してください。
+   - 既存のコンテナは以前のログ設定のまま動くため、バックエンドのコンテナを再作成します。パッケージのデプロイでは、次のコマンドを 1 行ずつ実行します。`/opt/custodexa` は実際のデプロイフォルダーに置き換えてください。1 行目では確認を求められるので、`y` と答えます。Docker の再起動でサービスが自動的に起動することがありますが、そのまま 3 行目に進んでください。
+
+     ```bash
+     sudo /opt/custodexa/custodexa.sh stop
+     sudo systemctl restart docker
+     sudo bash -c 'cd /opt/custodexa && set -a && . ./current/images.env && set +a && docker compose --project-directory . up -d --force-recreate backend'
+     sudo /opt/custodexa/custodexa.sh start
+     ```
+
+     その他の Compose デプロイでは、Docker を再起動してから `docker compose up -d --force-recreate backend` を実行します。
+   - `KEK_PROVIDER=ui` または `kms` の場合は、システムをアンシールします。その後、最初のコマンドをもう一度実行します。
+
+   次の 3 つの場合、アップグレードは止まり、サービスは停止したままになります。
+
+   - バックエンドのログを読めない。
+   - バックエンドが制限時間内に停止し終わらず、強制終了された。この場合、画面にはサービスの停止に失敗したことだけが表示されます。一部の監査記録は書き込まれていない可能性があります。
+   - バックエンドの停止中に、データベースへ書き込めない監査記録があった。
+
+   この時点で、アップグレードはデータベースを変更していません。画面のコマンドで旧バージョンを起動し、原因を取り除いてから、もう一度アップグレードしてください。`--backup-ref` を使う場合、画面には理由だけが表示されます。`sudo /opt/custodexa/custodexa.sh start` で旧バージョンを起動し、サービスをもう一度停止した後にスナップショットを取り直してください。
+
+**API の呼び出し側から見える変更。**
+
+- **共有認証情報の台数の確認。** 共有認証情報で専用アカウントを設定または変更するとき、確認する総台数に、未完了のジョブで待機中のホストも含まれるようになりました。この数を自分で計算するスクリプトは 409 で拒否されることがあります。応答に正しい数が入っています。
+- **ホストのメッセージ。** API token によるリクエストには、ホストが返したメッセージを渡さなくなりました。ジョブの項目と資産の専用アカウントで、`diagnostic` は常に空文字列、`diagnostic_expired` は常に `false` です。この 2 つからは、メッセージがあったかどうかを判断できません。手順と理由コードはこれまでどおり返ります。
+- **有効な token を許可されていないアドレスから使った場合**、401 ではなく 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED` を返します。[API token が送信元アドレスで拒否された場合](./deployment-topology-limits.md#api-token-が送信元アドレスで拒否された場合)を参照してください。
+
+**アップグレード前に API token がアドレスを設定した資産には、その印がありません。** これらの資産への初回の接続で新しいアラート「API token による初回のホスト鍵記録」が発生するのは、API token がその接続を開始した場合だけです。
+
+##### 表示できないホストを操作できなくなる人
+
+1.30.0 以降、テストログイン、ホストアカウントの棚卸し、デプロイのジョブでは、アカウントがその資産を表示できることも必要です。アカウントまたは API token が資産を表示できるのは、次の場合だけです。
+
+- アカウントがスーパー管理者または監査担当者である。API token では、選択したロールにそれが含まれている必要があります。
+- 資産の表示を含むロールがノードを指定して割り当てられ、資産がそのノードにある。**システム全体に割り当てた資産の表示は数えません。**
+- アカウントにその資産への接続の認可がある。
+- アカウントが承認者で、資産がその承認範囲にある。
+
+次の割り当てが影響を受けます。直接の割り当てでも、ユーザーグループ経由でも同じです。
+
+- 専用アカウントの管理またはホストアカウントの棚卸しの権限を持つが、資産の表示を含まないカスタムロール。
+- 上のいずれかの権限と資産の表示を含み、システム全体に割り当てたカスタムロール。
+- システム全体に割り当てた組み込みの資産管理者。このロールは専用アカウントを管理できないため、影響を受けるのは棚卸しだけです。
+
+| 操作 | アップグレード後、アカウントまたは token が表示できない資産に対して |
+|---|---|
+| テストログインの開始、最新の結果の読み取り | 404。存在しない資産と同じです |
+| 棚卸しの開始、検出項目を無視する操作と再び開く操作 | 404。存在しない資産と同じです |
+| デプロイのジョブの送信前チェック | 利用できない台数に数えます。どの資産かは応答に含まれません |
+| デプロイのジョブの送信、再試行 | 1 台でもあればジョブ全体を拒否します。応答にあるのは台数だけです |
+
+これらのアカウントは 1.29.0 でもその資産を開けず、棚卸しの結果も読めず、資産の一覧にも表示されません。そのため、影響を受けるのは主にスクリプト、API token、Terraform です。1.29.0 の API token は、最新のテストログインの結果を読むことと、棚卸しの検出項目を無視することや再び開くことがすでにできたため、これらを使う自動化は動かなくなる可能性があります。専用アカウントの設定と解除、ジョブの参照とキャンセルは、これまでと同じです。
+
+##### 影響を受けるアカウントと API token を調べる
+
+1.29.0 のデータベースで次のクエリを実行します。読み取りだけを行い、結果に token の値やハッシュは含まれません。デプロイフォルダーに `executor-access-check.sql` として保存してください。
+
+```sql
+WITH RECURSIVE actions (permission_key, by_login, by_token, token_needs_write) AS (
+  VALUES ('asset:executor-manage', 'Login test, host jobs', 'Read last login test result', false),
+         ('account:discover', 'Host account inventory', 'Ignore or reopen inventory findings', true)
+), grants AS (  -- roles each active account holds now, directly or through a group
+  SELECT ur.user_id, 'user' AS kind, ur.user_id AS subject_id, NULL AS group_name, ur.role_id, ur.scope_kind FROM user_roles ur
+  UNION ALL
+  SELECT m.user_id, 'user_group', ug.id, ug.name, gr.role_id, gr.scope_kind
+  FROM user_group_roles gr
+  JOIN user_groups ug ON ug.id = gr.user_group_id AND ug.deleted_at IS NULL
+  JOIN user_group_members m ON m.user_group_id = ug.id
+), counted AS (  -- roles that count: all of them for a login session (token_id 0), only the selected ones for a token
+  SELECT g.*, 0::bigint AS token_id, a.permission_key FROM grants g CROSS JOIN actions a
+  UNION ALL
+  SELECT g.*, t.id, a.permission_key
+  FROM api_tokens t
+  JOIN api_token_roles tr ON tr.api_token_id = t.id
+  JOIN grants g ON g.user_id = t.user_id AND g.role_id = tr.role_id
+  CROSS JOIN actions a
+  WHERE t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())
+    AND t.restore_generation = (SELECT restore_generation FROM authz_state WHERE id = 1)
+    AND (tr.level = 'read_write' OR NOT a.token_needs_write)
+), role_perms AS (
+  SELECT r.id AS role_id, p.permission_key FROM roles r JOIN role_permissions p ON p.role_id = r.id
+  WHERE r.deleted_at IS NULL AND r.builtin_key IS NULL
+  UNION ALL
+  SELECT r.id, k FROM roles r CROSS JOIN unnest(ARRAY['asset:view', 'account:discover']) k
+  WHERE r.deleted_at IS NULL AND r.builtin_key = 'asset_admin'
+), tree AS (  -- every node with everything below it
+  SELECT id AS root, id FROM asset_groups WHERE deleted_at IS NULL
+  UNION ALL
+  SELECT t.root, c.id FROM tree t JOIN asset_groups c ON c.parent_id = t.id AND c.deleted_at IS NULL
+), node_assets AS (
+  SELECT DISTINCT b.subject_kind, b.subject_id, b.role_id, an.asset_id
+  FROM role_binding_nodes b JOIN tree t ON t.root = b.node_id JOIN asset_nodes an ON an.node_id = t.id
+), can_act AS (
+  SELECT c.user_id, c.token_id, c.permission_key, a.id AS asset_id
+  FROM counted c JOIN role_perms p USING (role_id, permission_key) CROSS JOIN assets a WHERE c.scope_kind = 'global'
+  UNION
+  SELECT c.user_id, c.token_id, c.permission_key, n.asset_id
+  FROM counted c JOIN role_perms p USING (role_id, permission_key)
+  JOIN node_assets n ON n.subject_kind = c.kind AND n.subject_id = c.subject_id AND n.role_id = c.role_id
+  WHERE c.scope_kind = 'nodes'
+), can_see AS (
+  SELECT DISTINCT c.user_id, c.token_id, c.permission_key, n.asset_id
+  FROM counted c JOIN role_perms v ON v.role_id = c.role_id AND v.permission_key = 'asset:view'
+  JOIN node_assets n ON n.subject_kind = c.kind AND n.subject_id = c.subject_id AND n.role_id = c.role_id
+  WHERE c.scope_kind = 'nodes'
+), sees_all AS (
+  SELECT DISTINCT c.user_id, c.token_id, c.permission_key
+  FROM counted c JOIN roles r ON r.id = c.role_id AND r.deleted_at IS NULL
+  WHERE c.scope_kind = 'global' AND r.builtin_key IN ('super_admin', 'auditor')
+), affected AS (
+  SELECT x.user_id, x.token_id, x.permission_key, count(*) AS assets,
+         count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM asset_nodes an WHERE an.asset_id = x.asset_id)) AS without_node
+  FROM can_act x JOIN assets a ON a.id = x.asset_id AND a.deleted_at IS NULL
+  WHERE NOT EXISTS (SELECT 1 FROM can_see s WHERE (s.user_id, s.token_id, s.permission_key, s.asset_id) = (x.user_id, x.token_id, x.permission_key, x.asset_id))
+    AND NOT EXISTS (SELECT 1 FROM sees_all s WHERE (s.user_id, s.token_id, s.permission_key) = (x.user_id, x.token_id, x.permission_key))
+  GROUP BY 1, 2, 3
+)
+SELECT u.username AS account,
+       CASE WHEN f.token_id = 0 THEN 'login session' ELSE 'API token' END AS used_through,
+       COALESCE(t.name, '') AS token_name,
+       CASE WHEN f.token_id = 0 THEN a.by_login ELSE a.by_token END AS action,
+       f.assets AS assets_blocked,
+       f.without_node AS of_which_in_no_node,
+       (SELECT string_agg(DISTINCT r.name
+                 || CASE WHEN c.group_name IS NULL THEN ' (assigned directly' ELSE ' (through group ' || c.group_name END
+                 || CASE c.scope_kind WHEN 'global' THEN ', all system' ELSE ', selected nodes' END
+                 || CASE WHEN EXISTS (SELECT 1 FROM role_perms v WHERE v.role_id = r.id AND v.permission_key = 'asset:view')
+                         THEN ', includes asset view)' ELSE ', no asset view)' END, '; ')
+        FROM counted c JOIN role_perms p USING (role_id, permission_key) JOIN roles r ON r.id = c.role_id
+        WHERE (c.user_id, c.token_id, c.permission_key) = (f.user_id, f.token_id, f.permission_key)) AS roles_allowing_it
+FROM affected f
+JOIN users u ON u.id = f.user_id AND u.deleted_at IS NULL AND u.active AND u.kind = 'human'
+JOIN actions a USING (permission_key)
+LEFT JOIN api_tokens t ON t.id = f.token_id
+ORDER BY 1, 2 DESC, 3, 4;
+```
+
+同じフォルダーで実行します。`DB_USER` と `DB_NAME` は `.env` の値です（[バックアップとリストア §2.3](./backup-and-restore.md#23-本書の-shell-コマンドがデプロイの変数をどう取得するか作業の前に読んでください)を参照）。外部データベースの場合は、お使いのクライアントでこのファイルを実行してください。
+
+```bash
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" \
+  < executor-access-check.sql
+```
+
+1 行は、1 つのアカウントがログインまたは 1 つの API token で使う 1 種類の操作と、アップグレード後に拒否される可能性がある資産の数を表します。行がなければ、調整は不要です。
+
+| 列 | 意味 |
+|---|---|
+| `account` | アカウント名。`API token` の行では token の所有者 |
+| `used_through` | `login session`：本人のログイン。`API token`：個人の API token |
+| `token_name` | token の名前。本人のログインでは空 |
+| `action` | `Login test, host jobs`：テストログインの開始と結果の読み取り、デプロイのジョブの送信前チェック、送信、再試行。`Host account inventory`：棚卸しの開始、検出項目を無視する操作と再び開く操作。`Read last login test result` と `Ignore or reopen inventory findings`：同じ操作のうち、1.29.0 の API token がすでに使えたもの |
+| `assets_blocked` | この操作が 1.29.0 で使え、アップグレード後に拒否される可能性がある資産の数 |
+| `of_which_in_no_node` | そのうち、どのノードにも属さない資産の数。ロールの割り当てを変えても解決しません |
+| `roles_allowing_it` | この操作を許可しているロール。括弧内は順に、直接の割り当てか経由するグループ、システム全体かノードの指定か、資産の表示を含むか |
+
+- **行ごとに対処してください。** アカウント本人に問題がなくても、その token は影響を受けることがあります。たとえば、表示を与えるロールを選ばずに作成した token です。
+- **クエリは資産を多めに数えることはありますが、漏らすことはありません。** 接続の認可と承認範囲を差し引いていないためです。行を確認するには、そのアカウントでログインして資産の一覧を見るか、その token で `GET /api/v1/assets` を呼び出します。一覧にある資産は影響を受けません。
+- **`Ignore or reopen inventory findings` は、この一覧だけでは判断できません。** 一覧には「参照のみ」のロールも数えられるためです。資産の表示を含む token のロールが「参照・変更」であるか、アカウントにその資産への接続の認可または承認範囲があることを確認してください。
+- **取り消し済み、期限切れ、リストアで失効した token と、無効または削除済みのアカウントは表示されません。** アップグレードの前にアカウントを有効にした場合や、ロール、グループ、ノードを変えた場合は、もう一度実行してください。
+
+##### ロールの割り当てを調整する
+
+token の置き換えが難しい場合を除き、1 つ目の方法を使ってください。`no asset view` と表示されたロールは、1 つ目の方法でしか直せません。
+
+| | 1. 資産の表示だけを含むロールを、ノードを指定して追加する | 2. 既存のロールの割り当てを、ノードの指定に変える |
+|---|---|---|
+| 条件 | なし。既存の割り当ては残します | ロールが資産の表示を含み、システム全体でのみ有効な権限を含まない |
+| ロールの他の権限 | 変わりません | 同じノードに限られます |
+| 他の人が開始したデプロイのジョブ | これまでと同じです。再試行には、すべての対象を表示できることも必要です | キャンセルも再試行もできなくなります。専用アカウントの管理の権限を与えるシステム全体の割り当てが別にある場合を除きます |
+| 既存の API token | 新しいロールは付きません。両方のロールを選んで token を作り直します。変更を行う場合は、両方を「参照・変更」にします | このロールを持つ token を作り直す必要はありません |
+
+影響を受けるのが token だけで、所有者が表示を与えるロールをすでに持っている場合は、そのロールも選んで token を作り直します。割り当てを変える必要はありません。
+
+ノードを指定した割り当てでは対象にならないものが 3 つあります。確認してください。
+
+- **最上位のノードには、それぞれ割り当てが必要です。** 最上位のノードへの割り当てはその下のすべてを対象にしますが、すべての最上位のノードをまとめるノードはありません。
+- **後から作成した最上位のノードは対象になりません。** 別に割り当ててください。
+- **どのノードにも属さず「未分類」に表示される資産は、対象になりません。** 先にノードに入れてください。接続の認可でも表示できるようになりますが、その人は接続もできるようになります。
+
+その後、クエリをもう一度実行します。
+
+**1.29.0 に戻す場合。** 方法は、アップグレード前のバックアップをリストアすることだけです（§4.1、§4.2）。変更が小さく見えても、**1.30.0 がマイグレーションしたデータベースで以前のバージョンを起動しないでください。** 以前のバージョンは、新しいバージョンが書き込む内容のすべてを認識できず、待機中のデプロイのジョブも続行します。ホストで行った作業は、データベースと一緒には戻りません。リストアの前に、バックアップより後の作業の[一覧をエクスポート](#リストアまたは前のバージョンに戻す前記録を残す)してください。リストアの後は、一覧にある[ホストを 1 台ずつ照合](#データベースのバックアップをリストアした後)します。`executor_credential_id` 列を含むインポートファイルは 1.29.0 では拒否されるため、以前のテンプレートを使ってください。
 
 #### 1.29.0 へ上げる場合
 
@@ -703,7 +914,7 @@ Web セッションの更新の cookie を https 接続でのみ保存するか�
 - **いくつかの業務テーブルの行数を控えてあること。** §2.5 のアップグレード後に「受け取ったのが同じデータか」を照合するために使います。
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
     "SELECT 'users', count(*) FROM users
      UNION ALL SELECT 'sessions', count(*) FROM sessions
@@ -817,13 +1028,13 @@ done
      wget -qO- http://localhost:8080/metrics | grep custodexa_audit_queue_depth
    ```
 
-4. アプリケーションのサービスだけを停止し、データベースは動かしたままにします：`docker compose -f docker-compose.yml stop backend guacd frontend`（SIGTERM が送られ、グレースフルシャットダウンの経路を通ります）。postgres を動かしておくのは、手順 5 でそこから接続数を読むためです。postgres は §2.5 の `up -d` がほかのサービスとあわせて扱います。サービス名を付けない `docker compose stop` を実行すると postgres も止まり、手順 5 の問い合わせは `service "postgres" is not running` で失敗します。
+4. アプリケーションのサービスだけを停止し、データベースは動かしたままにします：`docker compose stop backend guacd frontend`（SIGTERM が送られ、グレースフルシャットダウンの経路を通ります）。postgres を動かしておくのは、手順 5 でそこから接続数を読むためです。postgres は §2.5 の `up -d` がほかのサービスとあわせて扱います。サービス名を付けない `docker compose stop` を実行すると postgres も止まり、手順 5 の問い合わせは `service "postgres" is not running` で失敗します。
 5. **ガードを備えたバージョンへ初めて上げる場合のチェック**（元のバージョンが単一インスタンスのガードを含まない場合は必須です。以後のアップグレードで毎回行っても害はありません）。ガードはこの窓では**保護を提供しません**。旧バージョンはロックを保持せず、新しいバージョンが起動すれば必ずロックを取得できます。次の 2 つがともに成立して初めて §2.5 へ進めます。
    - `docker compose ps` に backend が実行中として現れないこと。ほかのホスト、あるいは別の compose project（開発版と本番版が併存している場合など）から同じデータベースを指してインスタンスを起動したことがあるなら、そのすべてを確認してください。
    - アプリケーションのアカウントのデータベース上の接続数が 0 であること（`DB_USER`／`DB_NAME` は `.env` から取得します。取り方は[バックアップとリストア §2.3](./backup-and-restore.md#23-本書の-shell-コマンドがデプロイの変数をどう取得するか作業の前に読んでください)を参照）。
 
      ```bash
-     docker compose -f docker-compose.yml exec -T postgres \
+     docker compose exec -T postgres \
        psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
        "SELECT count(*) FROM pg_stat_activity
         WHERE datname = current_database() AND usename = current_user
@@ -893,7 +1104,7 @@ guacd サービスには build の区画がありません。イメージは公�
 所有 migrations 都已執行，無需更新
 ```
 
-**新しい増分の migration を導入するバージョンへ上げる場合**、1 件適用するごとに `執行 migration: <バージョン> (<名前>)` の行が増えます。その増分は同一のトランザクション内で適用されます。対応する行が見えなければ、その増分は**実行されていない**ということであり（多くは元のバージョンがすでに含んでいるためです）、異常ではありません。本バージョンの 71 件の増分に対応するログの行は、そのまま次のとおりです。
+**新しい増分の migration を導入するバージョンへ上げる場合**、1 件適用するごとに `執行 migration: <バージョン> (<名前>)` の行が増えます。その増分は同一のトランザクション内で適用されます。対応する行が見えなければ、その増分は**実行されていない**ということであり（多くは元のバージョンがすでに含んでいるためです）、異常ではありません。本バージョンの 73 件の増分に対応するログの行は、そのまま次のとおりです。
 
 ```
   執行 migration: 20260824_audit_export_jobs (audit_export_jobs)
@@ -967,6 +1178,8 @@ guacd サービスには build の区画がありません。イメージは公�
   執行 migration: 20261224_executor_host_item_account_origin (executor_host_item_account_origin)
   執行 migration: 20261224_executor_host_item_provision_origin (executor_host_item_provision_origin)
   執行 migration: 20261224_executor_host_item_provision_ref (executor_host_item_provision_ref)
+  執行 migration: 20261225_executor_token_access (executor_token_access)
+  執行 migration: 20261226_executor_bulk_operations (executor_bulk_operations)
 ```
 
 `20260825_evidence_offsite` はオフサイト保管の 2 つのテーブル（設定世代のテーブルと保管台帳）を作成し、セッションとエクスポートのジョブにそれぞれ 2 つの列を加えます。**追加のみで、データの埋め戻しも codec への依存もありません。** 所要時間は蓄積量に依存しません。**その Down はデータの追跡が不可逆です。** ロールバックの前に台帳の一覧をエクスポートする必要があります。第 4 節を参照してください。
@@ -1128,7 +1341,7 @@ http（5985）には TLS がありませんが、ペイロードには NTLM の�
 
 1.29.0 以降、プラットフォームが SSH で管理する Linux ホストを準備できます。踏み台専用アカウントを作成し、公開鍵を配置し、sudo ルールを書き込みます。この方法を推奨します。Unix ホストと、次の要件を満たさない Linux ホストは、この節の最後の説明に従って手作業で準備してください。
 
-専用アカウントの設定、そのテストログイン、デプロイのジョブの開始、参照、キャンセル、再試行は、画面でのみ行えます。個人 API トークンではこれらの操作を実行できません。
+これらの操作は画面で行えます。1.30.0 以降は、個人の API token でも、専用アカウントの設定、そのテストログイン、デプロイのジョブの開始、参照、キャンセル、再試行ができます。token にこの能力を持たせる前に、[変更できる token でプラットフォームに行わせられること](./deployment-topology-limits.md#変更できる-token-でプラットフォームに行わせられること)を読んでください。
 
 ##### 各操作の内容
 
@@ -1138,6 +1351,7 @@ http（5985）には TLS がありませんが、ペイロードには NTLM の�
 | **このアカウントを引き継ぐ** | 1 台ずつ行います。既存のアカウントにプラットフォームの公開鍵と sudo ルールを追加します。元のパスワードと他の鍵は残ります。 |
 | **再デプロイ** | 現在の公開鍵と sudo ルールを書き直します。ホストにアカウントがない場合は作り直します。**プラットフォームが作成したアカウントでは、他の鍵がすべて削除されます。** 引き継いだアカウントでは、他の鍵は残ります。 |
 | **ホストから削除** | プラットフォームが書き込んだルールファイルと、識別できるプラットフォームの公開鍵を取り除きます。内容が一致しないルールファイルはホストに残ります。**資産に表示される作成元がどちらでも、アカウントがホームディレクトリごと削除される可能性があります。** 先にホスト上のアカウントを確認し、データをバックアップしてください。[ホストからアカウントを削除する](#ホストからアカウントを削除する)を参照してください。 |
+| **共有認証情報を割り当て** | ライブラリの 1 つの認証情報で、複数の資産の専用アカウントをプラットフォーム上に設定します。ホストには何も書き込みません。[既存の共有鍵を使う](#既存の共有鍵を使う)を参照してください。 |
 | **解除** | プラットフォームの設定だけを変更します。アカウント、公開鍵、ルールはホストに残り、以後「ホストから削除」は使えません。 |
 
 プラットフォームが作成するアカウントの名前は、既定で `custodexa-exec` です。別の名前も選べます。使用できるパスワードはなく、ホームディレクトリには本人だけがアクセスできます。プラットフォームは、ホスト自体でこのアカウントに設定されたパスワードとアカウントの有効期限の解除も試みます。有効期限ポリシーがあるホストはまだ検証していません。コメント欄には `Custodexa executor` と識別子が入ります。プラットフォームはこの欄でアカウントを見分けるため、変更しないでください。
@@ -1176,6 +1390,25 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 3. 「次へ：送信前チェック」を押します。実行される台数、スキップされる理由、初回接続の台数を確認します。このチェックはプラットフォーム上のデータだけを見ます。
 4. 「次へ：確認して送信」を押し、送信します。「専用アカウントデプロイ」のジョブページに、ホストごとの結果が表示されます。
 5. 失敗したホストの原因を取り除いてから、ジョブページで「再試行…」を押します。一括処理では既存のアカウントを引き継ぎません。該当するホストは資産から 1 台ずつ処理してください。
+
+##### 既存の共有鍵を使う
+
+多くのホストに同じアカウントをすでに準備している場合や、すべてのホストで 1 つの鍵を使いたい場合は、鍵を一度だけ保存し、各資産に割り当てます。割り当てでは、プラットフォーム上の専用アカウントだけを設定します。ホストには何も書き込みません。
+
+1. 「認証情報ライブラリ」で SSH 用の共有認証情報を作成し、アカウント名と秘密鍵を入力します。パスワードも使えます。
+2. 次のどちらかの方法で割り当てます。
+   - **新しい資産と一緒にインポートする。** インポートファイルの `executor_credential_id` 列に認証情報の ID を入力します。この列は任意で、`ssh` の資産だけに使えます。アカウント名は認証情報のものを使います。インポートはホストに接続せず、ジョブも開始しません。1 行でも条件を満たさなければ、何も作成されません。ファイルに空の行があっても、エラーメッセージの行番号は表計算ソフトに表示される番号と一致します。
+   - **既存の資産に割り当てる。** 「資産管理」でホストを選択し（最大 500 台）、「踏み台専用アカウント」を押し、「共有認証情報を割り当て」を選びます。専用アカウントがすでにあるホストはスキップし、上書きしません。「割り当て後にテストログインと棚卸しを行う」は既定で選択されています。ホストのアカウントがまだ準備できていない場合は外してください。
+3. この認証情報を使う総台数を確認します。すでに使っているホストと、他のジョブで待機中のホストも含みます。送信する前に数が変わった場合は何も書き込まれないので、新しい数を確認してください。
+4. ホストの状態に応じて続けます。
+   - アカウントが準備済み：まだテストしていないホストでは「テストログインと棚卸しのみ」を選びます。
+   - アカウントがまだない：「再デプロイ」を選ぶと、プラットフォームがこの鍵でアカウントを作成します。認証情報は、公開鍵も保存されている秘密鍵である必要があります。アカウント名は 32 文字以内の小文字の英字、数字、ハイフン、アンダースコアで、先頭は英字かアンダースコアにします。それ以外の認証情報では、手作業でアカウントを準備してください。
+
+どちらの方法にも、対象の資産の専用アカウントを管理する権限と、この認証情報を割り当てる権限が必要です。権限が一部のノードだけに及ぶ場合、インポートでは、この列に入力した資産ごとに、権限の及ぶノードが少なくとも 1 つ必要です。2 つの権限は別々に判定し、どちらかが条件を満たさなければ、インポート全体が拒否されます。
+
+- **この認証情報で、割り当てたすべてのホストにログインできます。** 誰かが手に入れれば、すべてのホストで使えます。ホストごとに別の鍵を使えば、影響は 1 台にとどまります。
+- **テストログインはホストに接続します。** フィンガープリントの記録がないホストでは、見えたものを記録し、この認証情報でログインします。[ログインアカウント](#ログインアカウント)を参照してください。パスワードの場合は、パスワードそのものを送ります。
+- **パスワードの拒否でジョブが停止するのは、5 台続けて拒否されたときだけです。** 終わった順に数えます。停止すると、待機中のホストには割り当てられません。途中でログインに成功したホストや接続できないホストがあると数え直すため、状態の異なるホストが混ざっていると、5 台よりはるかに多くのホストに誤ったパスワードを送ることがあります。ディレクトリサービスがアカウントをまとめて認証している場合は、失敗が合算されてアカウントがロックされることがあります。先に少数のホストで試し、再試行の前にもパスワードを確認してください。
 
 ##### ホストの要件
 
@@ -1222,7 +1455,7 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 
 - **最初の接続でシークレットを送ります。** ホストのフィンガープリントが未記録の場合、プラットフォームはその時点の値を記録し、すぐにこのアカウントのパスワードまたは鍵でログインします。つまり、パスワードはそのアドレスで応答した相手に送られます。該当する台数は送信前の確認に表示されます。最初の接続は信頼できるネットワークで行い、先にアドレスを確認してください。記録済みのフィンガープリントと一致しない場合は、シークレットを送る前に拒否します。
 - **パスワードの誤りはロックの回数に数えられます。** 1 回の操作で sudo にパスワードを渡すのは最大 1 回ですが、ホストが 1 回の誤りを 2 回の失敗と数えることがあります。ロックのしきい値が低いホストでは、操作が 2 回失敗しただけでアカウントがロックされる可能性があります。再試行の前にパスワードを確認してください。
-- **共有のアカウントは、先に 1 台で確認してください。** 多くのホストで同じログインアカウントを使う場合は、1 台でパスワードを確認してから全体を送信してください。直近に終わった 5 台がすべて認証の失敗だったとき、ジョブは自動的に停止します。対象になるのは、ログインの拒否、sudo によるパスワードの拒否、パスワードでのテストログインの拒否です。鍵でのテストログインの拒否は数えません。停止で取り消されるのは待機中のホストだけで、ほかに最大 2 台が実行中の可能性があります。最初の 1 台からすべて拒否された場合は、最大 7 台に接続します。先に成功したホストがある場合、合計はこれより多くなります。ディレクトリサービスがアカウントをまとめてロックする場合、これらの失敗が合算される可能性があります。
+- **共有のアカウントは、先に 1 台で確認してください。** 多くのホストで同じログインアカウントを使う場合は、1 台でパスワードを確認してから全体を送信してください。直近に終わった 5 台がすべて認証の失敗だったとき、ジョブは自動的に停止します。途中に成功したホストや接続できないホストがあると、数え直します。対象になるのは、ログインの拒否、sudo によるパスワードの拒否、パスワードでのテストログインの拒否です。鍵でのテストログインの拒否は数えません。停止で取り消されるのは待機中のホストだけで、ほかに最大 2 台が実行中の可能性があります。最初の 1 台からすべて拒否された場合は、最大 7 台に接続します。先に成功したホストがある場合、合計はこれより多くなります。ディレクトリサービスがアカウントをまとめてロックする場合、これらの失敗が合算される可能性があります。
 - **sudo 権限のないアカウントは記録を残します。** ホストには許可されていない sudo の試行が記録され、設定によってはホスト管理者に通知されます。送信前の確認ではホストに接続しないため、事前にはわかりません。
 - **sudo の入出力の記録。** ホストが sudo の入力を記録している場合、プラットフォームが送ったスクリプト全体が残ります。専用アカウント名、公開鍵、識別子、接続元アドレスも含まれます。sudo がパスワードを求めた場合、パスワードは sudo に直接渡され、この記録には残りません。
 - **ジョブの実行中は、プラットフォームでこのアカウントの名前を変更しないでください。** 新しい名前でログインしても、監査記録には古い名前が残ることがあります。
@@ -1291,10 +1524,11 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 - **「ホストへの書き込み失敗：…」。** 書き込みが始まっているため、アカウント、公開鍵、ルールが既に変わっている可能性があります。ホストのメッセージを読み、ホストでアカウント、その `authorized_keys`、ルールファイルを確認してください。原因を取り除いてから再試行してください。
 - **「中断：ホスト上の結果は不明です」、または時間切れ、処理の遅れ、ホストからの停止要求を示すメッセージ。** 一部だけ、またはすべて実行済みの可能性があります。再試行してください。プラットフォームはホストを確認してから続行します。
 - **棚卸しが終わる前にサービスが再起動した。** ジョブは棚卸しを開始するだけで、その後の棚卸しは独立して実行されます。サービスが再起動すると中断され、「再試行…」を押しても再び開始されることはありません。再起動の後は、資産で棚卸しの結果を確認してください。中断と表示されている場合は、そこで棚卸しをもう一度開始してください。
+- **「停止：API token が無効」。** API token で開始したジョブで、その token が取り消されたか期限が切れたか、そのアカウントが使えなくなっています。待機中だったホストはキャンセルされ、プラットフォームは接続していません。権限のある人が「再試行…」を押すか、別の token でそれらのホストを送信し直してください。
 - **短時間の回数制限。** 同じホスト、同じアカウント名のテストログインと棚卸しは、共通の回数制限を受けます。数分のうちに操作を繰り返すと、制限に達することがあります。作成または再デプロイのジョブでは、この時点でホスト上の作業は終わっています。「テストログインと棚卸し」のジョブは、ホストに一切書き込みません。数分待ってから再試行してください。
 - **ホストが一時的に接続を拒否する。** OpenSSH 9.8 以降には、同じ接続元が短時間に何度もログインに失敗すると、その接続元からの接続を一時的に拒否する保護機能があります。Oracle Linux 9 や Rocky Linux 9 など、一部のディストリビューションでは既定で有効です。Oracle Linux 9.9（OpenSSH 9.9p1）でのテストでは、約 20 秒後にログインできるようになりました。既定値では、1 つの接続元につき最長 10 分です。プラットフォームには「ホストに接続できません」とだけ表示され、パスワードや鍵の変更では「現在の認証情報で対象へのログインに失敗しました」と表示されることがあります。このとき認証情報が誤っているとは限りません。まずホストの sshd のログに `penalty` があるか確認してください。ある場合は、アカウントまたは鍵を直し、しばらく待ってから再試行してください。頻繁に起きる場合は、ホスト管理者が `sshd_config` の `PerSourcePenaltyExemptList` でプラットフォームのアドレスを除外することを検討できます。除外した接続元は、この保護の対象外になります。
 - **どこから再試行するかで動作が異なります。** ホスト側の手順が成功していて、プラットフォーム上の専用アカウントも同じままなら、ジョブページの「再試行…」はテストログインと棚卸しの続きを行います。接続元の一覧を適用したジョブでテストログインが拒否された場合は、ホストにもう一度書き込みます。資産の「このホストを再試行」は、デプロイ済みのアカウントを再デプロイするため、やはりホストにもう一度書き込みます。
-- **送信した後に、専用アカウントが変更された、名前が変わった、または解除された。** 送信した時点でホストに専用アカウントがあった場合、ジョブはそのアカウントだけを処理します。未完了の作成を続行するジョブも同じです。作成のジョブがプラットフォームにアカウントを設定した後も、そのアカウントだけを処理します。接続する前にアカウントや名前の変更が見つかると、そのホストでは停止し、接続もホストの変更も行いません。アカウントが解除されていた場合、そのホストは通常スキップされ、アカウントが再び作成されることはありません。パスワード変更と鍵のローテーションは、ここでいう変更に含まれません。削除以外のジョブでは、「再試行…」を押しても元のアカウントが対象のままなので、もう一度停止します。現在の専用アカウントを処理する場合や、もう一度作成する場合は、新しいジョブを送信してください。削除のジョブは、再試行のときにもう一度確認を求め、その後は現在の専用アカウントを対象にします。
+- **送信した後に、専用アカウントが変更された、名前が変わった、または解除された。** 送信した時点でホストに専用アカウントがあった場合、ジョブはそのアカウントだけを処理します。未完了の作成を続行するジョブも同じです。作成のジョブがプラットフォームにアカウントを設定した後も、そのアカウントだけを処理します。接続する前にアカウントや名前の変更が見つかると、そのホストでは停止し、接続もホストの変更も行いません。アカウントが解除されていた場合、そのホストは通常スキップされ、アカウントが再び作成されることはありません。パスワード変更と鍵のローテーションは、ここでいう変更に含まれません。削除以外のジョブでは、「再試行…」を押しても元のアカウントが対象のままなので、もう一度停止します。現在の専用アカウントを処理する場合や、もう一度作成する場合は、新しいジョブを送信してください。共有認証情報を割り当てるジョブは異なります。「再試行…」を押す前にアカウントが解除されていた場合は、認証情報をもう一度割り当てます。削除のジョブは、再試行のときにもう一度確認を求め、その後は現在の専用アカウントを対象にします。
 - **「ホストのアカウントファイルの横に未完了の一時ファイルが残っています」。** BusyBox のホストで、アカウント用ツールが強制終了されたときに起きることがあります。このファイルが残っている間は、そのホストでパスワードの変更もアカウントの作成もできません。ホスト管理者に、他にアカウントを編集しているプログラムがないことを確認し、ホストのメッセージが示すファイル（例：`/etc/passwd+`）を削除するよう依頼してから、再試行してください。
 - **認証情報ライブラリに残った共有鍵。** 共有鍵の生成を選び、すべてのホストでホスト側の手順が失敗した場合、鍵はライブラリに残ります。同じジョブを再試行するとこの鍵を使います。新しいジョブで別の鍵が生成されるのは、「共有鍵を生成」をもう一度選んだ場合だけです。削除するかどうかは管理者が判断します。削除する前に、ジョブの中に結果が不明なホストがないこと、そのジョブを再試行しないことを確認してください。
 
@@ -1306,6 +1540,43 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 - ホスト：`getent passwd <アカウント名>` が出力する行全体と、`/etc/sudoers.d/custodexa-executor` の内容。
 
 **この控えでわかるのは、控えた後に変化があったかどうかだけです。** アカウントを誰が作成したかの証明にはなりません。
+
+あわせて、現在のバージョンにデータが残っているうちに、バックアップより後の一覧を 2 つエクスポートします。1 つ目はデプロイのジョブの各ホストです。2 つ目は、バックアップの後に作成した資産（インポートしたものを含む）と、専用アカウントを設定または変更した資産です。デプロイフォルダーで実行し、時刻はタイムゾーンを含めてバックアップの時刻に置き換えてください。`DB_USER` と `DB_NAME` は `.env` の値です。外部データベースの場合は、お使いのクライアントでクエリを実行してください。
+
+```bash
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -v since='2026-01-31 02:00+00' \
+  -U "${DB_USER:?}" -d "${DB_NAME:?}" > host-jobs-since-backup.csv <<'SQL'
+COPY (
+  SELECT j.id AS job, j.action, j.created_at AS submitted_at, j.initiated_by_name AS submitted_by,
+         a.name AS asset, a.host, COALESCE(e.username, j.account_name) AS service_account,
+         i.status, i.reason_code, i.started_at, i.ended_at
+  FROM executor_host_jobs j
+  JOIN executor_host_job_items i ON i.job_id = j.id
+  LEFT JOIN assets a ON a.id = i.asset_id
+  LEFT JOIN asset_accounts e ON e.id = i.executor_account_id
+  WHERE j.created_at >= :'since' OR i.updated_at >= :'since'
+  ORDER BY j.id, a.name
+) TO STDOUT WITH (FORMAT csv, HEADER);
+SQL
+
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -v since='2026-01-31 02:00+00' \
+  -U "${DB_USER:?}" -d "${DB_NAME:?}" > assets-since-backup.csv <<'SQL'
+COPY (
+  SELECT a.name AS asset, a.protocol, a.host, a.port, a.created_at AS asset_created_at,
+         e.username AS service_account, e.created_at AS service_account_set_at,
+         p.origin, p.state, p.deployed_at
+  FROM assets a
+  LEFT JOIN asset_accounts e ON e.asset_id = a.id AND e.purpose = 'executor' AND e.deleted_at IS NULL
+  LEFT JOIN executor_host_provisions p ON p.asset_account_id = e.id
+  WHERE a.deleted_at IS NULL AND (a.created_at >= :'since' OR e.updated_at >= :'since')
+  ORDER BY a.name
+) TO STDOUT WITH (FORMAT csv, HEADER);
+SQL
+```
+
+1 つ目の一覧の `action` 列では、`provision` が作成または引き継ぎ、`attach` が共有認証情報の割り当て、`verify` がテストログインと棚卸しのみを表します。2 つのファイルは、リストアで置き換えられるフォルダーの外に保管してください。ホスト名、アドレス、アカウント名が含まれますが、パスワードと鍵は含まれません。
 
 ##### 手作業でアクセスを取り消す
 
@@ -1320,12 +1591,13 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 
 ##### データベースのバックアップをリストアした後
 
-ホストは現在の状態のままで、プラットフォームだけがバックアップの時点に戻ります。その時点より後にデプロイ、削除、再デプロイしたホストを確認してください。
+ホストは現在の状態のままで、プラットフォームだけがバックアップの時点に戻ります。[リストアの前にエクスポートした 2 つの一覧](#リストアまたは前のバージョンに戻す前記録を残す)を使い、その時点より後にデプロイ、削除、再デプロイしたホストを 1 台ずつ照合してください。結果が失敗、中断、実行中だったホストも、一部が実行済みの可能性があるため照合します。
 
 | バックアップの後に行ったこと | 起きること | 対応 |
 |---|---|---|
 | デプロイ | プラットフォームにこのアカウントの記録がありません。もう一度作成すると、同名のアカウントがあるため停止します。 | 誰のアカウントかをホスト管理者に確認してもらいます。プラットフォームで使ってよい場合は、その資産で「このアカウントを引き継ぐ」を選びます。リストア前の公開鍵は、自分で削除するまで `authorized_keys` に残ります。確認できない場合は、アカウントを残し、引き継ぎもしないでください。[手作業でアクセスを取り消す](#手作業でアクセスを取り消す)を参照してください。 |
 | 削除 | プラットフォームにはアカウントが残っていますが、ログインに失敗します。 | 現在ホストに同名のアカウントがあるか、誰のものかを先に確認します。なければ、再デプロイで作り直すか、「ホストから削除」で記録を消します。このとき、残っているホームディレクトリが削除される可能性があるため、先にデータをバックアップしてください。 |
+| インポートまたは共有認証情報の割り当てによる、プラットフォーム上だけの専用アカウントの設定 | プラットフォームに専用アカウントの記録がなく、インポートした資産もありません。ホストは変わっていません。 | まず、リストア後に動いているバージョンと、認証情報がライブラリに残っているかを確認します。残っていなければ作成し直します。**ID が以前と変わることがある**ため、使う前に名前、アカウント名、現在の ID を確認してください。インポートするのは、なくなった資産だけにします。1.30.0 では、現在の ID をインポートファイルに入力するか、その認証情報を選んでもう一度割り当てます。1.29.0 では、以前のインポートテンプレートを使い、その後で資産ごとに専用アカウントを設定します。 |
 | 鍵または接続元制限の変更 | ログインに失敗するか、表示される制限がホストと異なる可能性があります。 | ホスト上のアカウントを控えと照合します。変化がある場合は、ホスト管理者に理由を調べてもらってから、再デプロイします。引き継いだアカウントでは、`authorized_keys` に不要な行がないかも確認します。 |
 
 ##### 1.29.0 より前のバージョンに戻す場合
@@ -1390,7 +1662,7 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
   baseline schema 已建立：<N> 條 DDL、<M> 條內建告警規則
 ```
 
-**直ちに手を止めてください。** `docker compose -f docker-compose.yml stop` を実行し、ログインせず、利用者を入れず、いかなる書き込みも行わないでください。原因はほぼ §2.2 で述べたあの箇所です。`.env` の `DATA_PATH` が相対パスで、新しいバージョンのソースツリーが別のディレクトリにある、というものです。元のデータは元のディレクトリにあり、1 ビットも触られていません。`DATA_PATH` を元へ戻し（または絶対パスに変え）てやり直せば済みます。誤ったディレクトリの下に作られたばかりの空のデータはそのまま削除してください。操作を続ければ、誤ったディレクトリの上に新しいデータが積み上がり始めます。
+**直ちに手を止めてください。** `docker compose stop` を実行し、ログインせず、利用者を入れず、いかなる書き込みも行わないでください。原因はほぼ §2.2 で述べたあの箇所です。`.env` の `DATA_PATH` が相対パスで、新しいバージョンのソースツリーが別のディレクトリにある、というものです。元のデータは元のディレクトリにあり、1 ビットも触られていません。`DATA_PATH` を元へ戻し（または絶対パスに変え）てやり直せば済みます。誤ったディレクトリの下に作られたばかりの空のデータはそのまま削除してください。操作を続ければ、誤ったディレクトリの上に新しいデータが積み上がり始めます。
 
 **この失敗には誤りの信号がありません。** バックエンドは正常に起動し、`/health` は ok を返し、フロントエンドも立ち上がります。ただデータベースの中が空なだけです。§2.7 の最初の 5 項目はすべて通ります。（画面入力（モード B）を採る場合は間接的な信号がもう 1 つあります。空のデータベースには既存の KEK がないため、画面はアンシールではなく KEK の**初期化**を求めます。これが見えたら初期化せず、まず `DATA_PATH` を確認してください。モード A とモード C にはこの信号すらありません。）
 
@@ -1398,12 +1670,12 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 
 ```bash
 # 1. アップグレード前から存在していた行はまだありますか
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
   "SELECT version FROM schema_migrations ORDER BY version"
 
 # 2. 業務の行数は §2.1 のバックアップの前に控えた数と合っていますか
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
   "SELECT 'users', count(*) FROM users
    UNION ALL SELECT 'sessions', count(*) FROM sessions
@@ -1421,7 +1693,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 1. **起動のログで、委任の設定に関する 2 行を確認します。** 一方はどの値が `.env` からデータベースへ読み込まれたかを、もう一方はもう効かないキーを列挙します。どちらも値は出力しません。
 
    ```bash
-   docker compose -f docker-compose.yml logs backend | grep KEKTopology
+   docker compose logs backend | grep KEKTopology
    ```
 
    1 行も出ない場合は、トポロジーがすでにデータベースに設定されていたか、`.env` に秘密でないキーが 1 つもなかったかのどちらかです。アンシールは読み込みが行われたことを前提としません。システムが実際に保持している内容は次の手順で表示されます。
@@ -1548,7 +1820,7 @@ CRITICAL：單實例鎖由另一個資料庫工作階段持有。本版不支援
 ロックのキーで `pg_locks` と `pg_stat_activity` を結合するのが確実な調べ方で、`application_name` は補助にすぎません。アプリケーションのアカウントで実行します（`DB_USER`／`DB_NAME` は `.env` から取得します。取り方は[バックアップとリストア §2.3](./backup-and-restore.md#23-本書の-shell-コマンドがデプロイの変数をどう取得するか作業の前に読んでください)を参照）。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c "
 SELECT a.pid, a.usename, a.application_name, a.backend_start, a.state, a.state_change
 FROM pg_locks l
@@ -1743,9 +2015,9 @@ docker compose logs backend | tail -20   # 「關閉過程有未完成項目」�
 
 アップグレードの後に旧バージョンへ戻す場合、通るのは「旧バージョンのイメージをデプロイし直し、アップグレード前のバックアップをリストアする」経路です。手順は §4.2 を参照してください。
 
-本バージョンのデータベースには schema baseline（`20260816_schema_baseline`）と、その後の 71 件の増分があります。そのうち 32 件をここに挙げます（`20260824_audit_export_jobs`、`20260825_evidence_offsite`、`20260826_source_ip_forensics`、`20260826_db_query_console`、`20260903_security_policies_value_text`、`20260903_rotation_evidence_report`、`20260904_windows_local_account_rotation`、`20260905_account_batch_rotation`、`20260906_credential_library`、`20260906_credential_library_contract`、`20260908_role_state_checkpoint`、`20260908_group_role_mapping`、`20260909_policy_groups`、`20260913_kek_topology`、`20260921_alert_rule_direction`、`20260921_agent_audit_actions`、`20260921_identity_agent_principal`、`20260921_principal_integrity`、`20260921_access_request_items`、`20260921_access_request_item_decisions`、`20260921_agent_audit_ledger`、`20260921_agent_breaker_alert`、`20260921_agent_visibility_exposures`、`20260921_agent_subject_rules`、`20260922_agent_session_token_name`、`20260923_agent_lateral_rule_pattern`、`20260924_agent_tool_call_args_retained`、`20260924_sensitive_reveal_alert`、`20260929_notification_channel_min_severity`、`20260930_identity_group_mappings`、`20261012_daily_review_signoff`、`20261115_user_group_name_live_unique`）。
+本バージョンのデータベースには schema baseline（`20260816_schema_baseline`）と、その後の 73 件の増分があります。そのうち 32 件をここに挙げます（`20260824_audit_export_jobs`、`20260825_evidence_offsite`、`20260826_source_ip_forensics`、`20260826_db_query_console`、`20260903_security_policies_value_text`、`20260903_rotation_evidence_report`、`20260904_windows_local_account_rotation`、`20260905_account_batch_rotation`、`20260906_credential_library`、`20260906_credential_library_contract`、`20260908_role_state_checkpoint`、`20260908_group_role_mapping`、`20260909_policy_groups`、`20260913_kek_topology`、`20260921_alert_rule_direction`、`20260921_agent_audit_actions`、`20260921_identity_agent_principal`、`20260921_principal_integrity`、`20260921_access_request_items`、`20260921_access_request_item_decisions`、`20260921_agent_audit_ledger`、`20260921_agent_breaker_alert`、`20260921_agent_visibility_exposures`、`20260921_agent_subject_rules`、`20260922_agent_session_token_name`、`20260923_agent_lateral_rule_pattern`、`20260924_agent_tool_call_args_retained`、`20260924_sensitive_reveal_alert`、`20260929_notification_channel_min_severity`、`20260930_identity_group_mappings`、`20261012_daily_review_signoff`、`20261115_user_group_name_live_unique`）。
 
-残りの 39 件の増分は、いずれも本番環境でのダウングレード手段を提供しないため上の一覧には含まれません。1.18.0 の 18 件（`20261016_authz_permission_model`、`20261017_permission_state_attestation`、`20261017_permission_state_event_integrity`、`20261017_role_definitions`、`20261018_system_security_alerts`、`20261019_asset_host_key_address`、`20261020_mapping_observation_times`、`20261018_checkpoint_v4_attestation`、`20261022_credential_job_authorization`、`20261023_credential_recovery_alert`、`20261024_system_alert_delivery_key`、`20261025_host_key_mismatch`、`20261026_security_policy_floor_raises`、`20261027_credential_host_identity`、`20261028_user_release_guidance`、`20261029_credential_ownership`、`20261031_change_secret_scope_columns`、`20261101_scoped_template_builtin_keys`）、1.21.0 の 6 件（`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261102_asset_account_purpose`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method`、`20261103_executor_login_checks`）、1.22.0 の 1 件（`20261105_keystroke_records`）、1.24.0 の 1 件（`20261113_api_tokens`）、1.26.0 の 1 件（`20261118_api_token_role_level`）、1.27.0 の 4 件（`20261120_notification_delivery_layer`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at`、`20261121_targeted_notification`）、1.28.0 の 2 件（`20261201_webauthn` と `20261201_passkey_admin_alert_mark`）、および 1.29.0 の 6 件（`20261221_system_alert_skipped_channels`、`20261222_executor_host_jobs`、`20261224_executor_host_source_mode`、`20261224_executor_host_item_account_origin`、`20261224_executor_host_item_provision_origin`、`20261224_executor_host_item_provision_ref`）です。これらを適用済みのデータベースは、管理スクリプトを前のバージョンに向けても戻せません。アップグレード前のバックアップをリストアしてください（§2.0 の「1.18.0 へ上げる場合」、「1.21.0 へ上げる場合」、「1.22.0 へ上げる場合」、「1.24.0 へ上げる場合」、「1.26.0 へ上げる場合」、「1.27.0 へ上げる場合」、「1.28.0 へ上げる場合」と「1.29.0 へ上げる場合」を参照）。1.18.0 より前のバージョンへ戻す場合は、そこに書かれたとおり `JWT_SECRET` の入れ替えと長期のサインインの失効も必要です。
+残りの 41 件の増分は、いずれも本番環境でのダウングレード手段を提供しないため上の一覧には含まれません。1.18.0 の 18 件（`20261016_authz_permission_model`、`20261017_permission_state_attestation`、`20261017_permission_state_event_integrity`、`20261017_role_definitions`、`20261018_system_security_alerts`、`20261019_asset_host_key_address`、`20261020_mapping_observation_times`、`20261018_checkpoint_v4_attestation`、`20261022_credential_job_authorization`、`20261023_credential_recovery_alert`、`20261024_system_alert_delivery_key`、`20261025_host_key_mismatch`、`20261026_security_policy_floor_raises`、`20261027_credential_host_identity`、`20261028_user_release_guidance`、`20261029_credential_ownership`、`20261031_change_secret_scope_columns`、`20261101_scoped_template_builtin_keys`）、1.21.0 の 6 件（`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261102_asset_account_purpose`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method`、`20261103_executor_login_checks`）、1.22.0 の 1 件（`20261105_keystroke_records`）、1.24.0 の 1 件（`20261113_api_tokens`）、1.26.0 の 1 件（`20261118_api_token_role_level`）、1.27.0 の 4 件（`20261120_notification_delivery_layer`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at`、`20261121_targeted_notification`）、1.28.0 の 2 件（`20261201_webauthn` と `20261201_passkey_admin_alert_mark`）、1.29.0 の 6 件（`20261221_system_alert_skipped_channels`、`20261222_executor_host_jobs`、`20261224_executor_host_source_mode`、`20261224_executor_host_item_account_origin`、`20261224_executor_host_item_provision_origin`、`20261224_executor_host_item_provision_ref`）、および 1.30.0 の 2 件（`20261225_executor_token_access`、`20261226_executor_bulk_operations`）です。これらを適用済みのデータベースは、管理スクリプトを前のバージョンに向けても戻せません。アップグレード前のバックアップをリストアしてください（§2.0 の「1.18.0 へ上げる場合」、「1.21.0 へ上げる場合」、「1.22.0 へ上げる場合」、「1.24.0 へ上げる場合」、「1.26.0 へ上げる場合」、「1.27.0 へ上げる場合」、「1.28.0 へ上げる場合」、「1.29.0 へ上げる場合」と「1.30.0 へ上げる場合」を参照）。1.18.0 より前のバージョンへ戻す場合は、そこに書かれたとおり `JWT_SECRET` の入れ替えと長期のサインインの失効も必要です。
 
 **増分の migration の `Down` は本番のロールバックの手段としません。** これは本製品の一貫した立場であり、バージョンの増減によって変わりません。`Down` が戻すのは**構造**であって、データではありません。それが削除する列やテーブルの中身は、実行した後に補う第 2 の出所がありません。再びアップグレードすれば、それらの列は空の値で現れ直し、「戻ってきた」ように見えますが、実際には空の新しい構造です。ロールバックの方針を計画するとき、選択肢に入れられるのは**アップグレード前のバックアップのリストア**だけです。1 件ずつの具体的な代償は次のとおりです。
 
@@ -1758,7 +2030,7 @@ baseline の `Down` は常に拒否のエラーを返します。それが作る
 オフサイト保管を有効にしたことのあるデプロイでは、**ロールバックの前に必ず台帳の一覧をエクスポートし、バックアップの一式と同じ場所に保管してください**。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_dump --data-only -t offsite_objects -U "${DB_USER:?}" -d "${DB_NAME:?}" \
   > "custodexa-offsite-ledger-$(date +%Y%m%d-%H%M).sql"
 ```
@@ -1768,7 +2040,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 - **ローカルのキャッシュから消去済みの録画は、旧バージョンでは再生できません。** 旧バージョンにはオフサイトからの取得の経路がなく、ローカルのファイルはすでに保持の設定に従って消去されているためです。ロールバックの前に影響を受ける数を確認し、関係者へ知らせてください。管理側の「オフサイト保管」のページで確認するか、次の 1 文で数えます。
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
     "SELECT count(*) FROM offsite_objects WHERE state = 'local_purged'"
   ```
@@ -1787,7 +2059,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 そのため、**ロールバックの前にアップグレード前のバックアップに `session_commands` の全テーブルが含まれることを必ず確認してください。** 完全な論理バックアップにはもともと含まれます（§2.1 のバックアップの手順が完全なバックアップです）。ここで行うのは、リストアの前に一度確認することだけです。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_restore --list < "<アップグレード前のバックアップファイル>" | grep 'TABLE DATA public session_commands'
 ```
 
@@ -1819,7 +2091,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 - **管理者が入力した対応づけの規則には第 2 の出所がありません。** それは外部グループのマッピングページで 1 条ずつ設定したものであり、システムの中のほかのどこにも控えはありません。**バージョンを戻す前に必ずエクスポートし**、バックアップの一式とともに保管してください。
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     pg_dump --data-only -t group_role_mappings -U "${DB_USER:?}" -d "${DB_NAME:?}" \
     > "custodexa-group-role-mappings-$(date +%Y%m%d-%H%M).sql"
   ```
@@ -1832,7 +2104,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 **`20260909_policy_groups` の `Down` は損失を伴い、その一部は復元できません。開発用のデータベースでのみ使ってください。** それはポリシーグループの 4 つのテーブルをまるごと削除します。組み込みのグループの内容は次回の起動でシードが書き直しますが、**組織が自分で作ったポリシーグループ、その中の条文、そしてすべての注記と手作業の確認の記録には第 2 の出所がありません。** ロールバックすれば永久に失われます。専用のエクスポート機能はありません。それらを覆うのはアップグレード前のバックアップであり、それは完全な論理バックアップ（§2.1）なので 4 つのテーブルはすべてその中にあります。**ポリシーグループを持たないバージョンへ戻す前に、自分で作ったポリシーグループと注記をエクスポートし**、バックアップの一式とともに保管してください。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_dump --data-only -t policy_groups -t policy_clauses -t policy_clause_controls \
     -t policy_clause_annotations -U "${DB_USER:?}" -d "${DB_NAME:?}" \
     > "custodexa-policy-groups-$(date +%Y%m%d-%H%M).sql"
@@ -1871,6 +2143,8 @@ baseline の世代をまたぐデータベースは、新しいバージョン�
 **委任型のデプロイは、手順 2 の前に §4.1 の `.env` の作業を終えておきます。** 古いバージョンが起動する前にトポロジーの値が `.env` にある必要があります。そこが、古いバージョンがそれらを探す唯一の場所だからです。
 
 **1.29.0 以降からそれより前のバージョンに戻す場合は、先に、Shared にあるまだ必要なファイルを別の場所に保存するよう利用者に伝え、保存が済んだことを確認してください。** 手順 1 の前に行います。サービスを停止するとすべてのセッションが終了し、プラットフォームがそれらのファイルの削除を試みます。
+
+**1.29.0 以降から戻す場合は、バックアップより後にホストで行った作業の一覧をエクスポートしてください。** リストアするとプラットフォームからこれらの記録がなくなるため、これも手順 1 の前に行います。コマンドは[リストアまたは前のバージョンに戻す前：記録を残す](#リストアまたは前のバージョンに戻す前記録を残す)にあります。リストアの後は、[データベースのバックアップをリストアした後](#データベースのバックアップをリストアした後)に従って、一覧のホストを 1 台ずつ照合します。
 
 1. すべてのサービスを停止します。**ロールバックの前に、ガードを備えたバージョンが停止していることを先に確認してください。** `docker compose ps` に backend が実行中として現れず、かつ §2.3 の手順 5 の接続数の照会が 0 であることです。ロールバックの先がガードのないバージョンであれば、旧バージョンはロックを保持しないため、新旧の並存は停止されません。この手順の証拠はこの 2 つだけです。
 

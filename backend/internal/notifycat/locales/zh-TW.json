@@ -325,12 +325,76 @@
     "import": {
       "title": "API token 掛載既有憑證",
       "text": "{actor} 以 API token「{token_name}」匯入資產，其中 {asset_count} 台引用了 {credential_count} 筆系統已保存的憑證。"
+    },
+    "executor_set": {
+      "title": "API token 掛載既有憑證",
+      "text": "{actor} 以 API token「{token_name}」把憑證「{credential_name}」掛到資產「{asset_name}」（{entry}）。"
+    },
+    "executor_rebind": {
+      "title": "API token 掛載既有憑證",
+      "text": "{actor} 以 API token「{token_name}」把憑證「{credential_name}」掛到資產「{asset_name}」（{entry}）。"
+    },
+    "host_job": {
+      "title": "API token 掛載既有憑證",
+      "text": "{actor} 以 API token「{token_name}」送出堡壘機專用帳號部署工作 #{job_id}，其中 {asset_count} 台引用了 {credential_count} 筆系統已保存的憑證。"
     }
   },
   "shared_drive_low_space": {
     "default": {
       "title": "Shared 磁碟空間不足",
       "text": "Shared 所在磁碟剩餘 {free_bytes}，低於設定的 {min_free_bytes}。新的 RDP 連線沒有 Shared；已有 Shared 的連線暫停新的上傳，原本能下載的仍可下載。已有 Shared 的連線仍能從遠端複製檔案進去；資料庫也在這個磁碟時，寫滿可能使整個平台停止運作。請儘快清出空間。"
+    }
+  },
+  "api_token_host_key_first_trust": {
+    "token_call": {
+      "title": "API token 首次記錄主機金鑰",
+      "text": "{actor} 以 API token「{token_name}」對資產「{asset_name}」發起{path}時，平台第一次記下這台的主機金鑰（沒有可核對的紀錄）。詳情請至告警記錄的系統告警明細與操作日誌查看。"
+    },
+    "address_setter": {
+      "title": "API token 首次記錄主機金鑰",
+      "text": "資產「{asset_name}」的位址最近一次由 {address_token_owner} 的 API token「{address_token_name}」設定。{path}第一次連到這台時，平台記下了它的主機金鑰。詳情請至告警記錄的系統告警明細與操作日誌查看。"
+    },
+    "token_job": {
+      "title": "API token 首次記錄主機金鑰",
+      "text": "{actor} 以 API token「{token_name}」送出的工作 #{job_id} 中，有 {asset_count} 台資產沒有主機金鑰紀錄。平台會在各台第一次連線時直接記下它出示的金鑰。請到工作頁核對首次記錄的位址與指紋。這 {asset_count} 台不會再逐台發通知。"
+    },
+    "token_job_late": {
+      "title": "API token 首次記錄主機金鑰",
+      "text": "{actor} 以 API token「{token_name}」送出的工作 #{job_id} 中，有資產在送出後才成為第一次連線（原本的主機金鑰紀錄被重設，或位址改到沒有紀錄的主機）。平台直接記下了它出示的金鑰。請到工作頁核對位址與指紋。這個工作再有這種資產不會另發通知。"
+    },
+    "user_job": {
+      "title": "API token 首次記錄主機金鑰",
+      "text": "{actor} 送出的工作 #{job_id} 中，有 {asset_count} 台資產沒有主機金鑰紀錄，其中 {address_asset_count} 台的位址最近一次由 {address_token_owner} 的 API token「{address_token_name}」設定。平台會在各台第一次連線時直接記下它出示的金鑰。請到工作頁核對首次記錄的位址與指紋。這 {asset_count} 台不會再逐台發通知。"
+    },
+    "user_job_many": {
+      "title": "API token 首次記錄主機金鑰",
+      "text": "{actor} 送出的工作 #{job_id} 中，有 {asset_count} 台資產沒有主機金鑰紀錄，其中 {address_asset_count} 台的位址最近一次由 {address_token_count} 把 API token 設定。平台會在各台第一次連線時直接記下它出示的金鑰。請到工作頁核對首次記錄的位址與指紋。這 {asset_count} 台不會再逐台發通知。"
+    },
+    "user_job_late": {
+      "title": "API token 首次記錄主機金鑰",
+      "text": "{actor} 送出的工作 #{job_id} 中，資產「{asset_name}」在送出後才成為第一次連線（原本的主機金鑰紀錄被重設，或位址改到沒有紀錄的主機）。它的位址最近一次由 {address_token_owner} 的 API token「{address_token_name}」設定。平台直接記下了它出示的金鑰。請到工作頁核對位址與指紋。這個工作再有這種資產不會另發通知。"
+    }
+  },
+  "api_token_executor_own_secret": {
+    "inline": {
+      "title": "API token 直接輸入專用帳號的秘密",
+      "text": "{actor} 以 API token「{token_name}」設定資產「{asset_name}」的堡壘機專用帳號，{secret_type}由呼叫端直接提供，不只平台持有。詳情請至告警記錄的系統告警明細與操作日誌查看。"
+    },
+    "convert": {
+      "title": "API token 直接輸入專用帳號的秘密",
+      "text": "{actor} 以 API token「{token_name}」把資產「{asset_name}」的登入帳號「{account_name}」轉為堡壘機專用帳號，{secret_type}可能不只平台持有。詳情請至告警記錄的系統告警明細與操作日誌查看。"
+    },
+    "shared_credential": {
+      "title": "API token 直接輸入專用帳號的秘密",
+      "text": "{actor} 以 API token「{token_name}」把不是平台產生的共用憑證「{credential_name}」設為資產「{asset_name}」的堡壘機專用帳號，{secret_type}可能不只平台持有。詳情請至告警記錄的系統告警明細與操作日誌查看。"
+    },
+    "host_job": {
+      "title": "API token 直接輸入專用帳號的秘密",
+      "text": "{actor} 以 API token「{token_name}」送出工作 #{job_id}，要把不是平台產生的共用憑證「{credential_name}」設為 {asset_count} 台資產的堡壘機專用帳號，{secret_type}可能不只平台持有。請到工作頁核對每一台。"
+    },
+    "import": {
+      "title": "API token 直接輸入專用帳號的秘密",
+      "text": "{actor} 以 API token「{token_name}」匯入資產時，把 {credential_count} 筆不是平台產生的共用憑證設為 {asset_count} 台資產的堡壘機專用帳號，這些憑證可能不只平台持有。詳情請至告警記錄的系統告警明細與操作日誌查看。"
     }
   },
   "passkey_only_admin": {

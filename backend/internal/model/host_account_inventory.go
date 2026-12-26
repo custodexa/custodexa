@@ -13,6 +13,8 @@ const (
 	HostAccountScanPartial     = "partial"
 	HostAccountScanFailed      = "failed"
 	HostAccountScanInterrupted = "interrupted"
+	// HostAccountScanCancelled 發起的 API token 或其授權在連線之前已不成立，沒有連線就結束
+	HostAccountScanCancelled = "cancelled"
 )
 
 // 盤點平台。
@@ -55,6 +57,9 @@ var InventoryFailureReasons = []string{
 	InventoryOutputLimit, InventoryOutputMalformed, InventoryNoAccount,
 	InventoryNoSecret, InventoryAssetChanged, InventoryPersistFailed, InventoryInterrupted,
 	InventoryExecutorChanged, InventoryExecutorBusy, InventoryExecutorUnavailable,
+	// 狀態為已取消時的原因，與主機動作的工作共用
+	ExecutorHostTokenRevoked, ExecutorHostTokenExpired, ExecutorHostTokenOwnerDisabled, ExecutorHostTokenRestored,
+	ExecutorHostTokenScopeLost,
 }
 
 // 特權理由碼。帶名稱者以「碼:名稱」存（例如 group:wheel）。
@@ -98,8 +103,11 @@ type HostAccountScan struct {
 	IdentityAccountID uint   `gorm:"not null" json:"identity_account_id"`
 	InitiatedBy       uint   `gorm:"not null" json:"initiated_by"`
 	InitiatedByName   string `gorm:"size:100;not null;default:''" json:"initiated_by_name"`
-	Status            string `gorm:"size:16;not null" json:"status"`
-	FailureReason     string `gorm:"size:48;not null;default:''" json:"failure_reason"`
+	// APITokenID／APITokenName 發起這次盤點的 API token 與當時的名稱；由登入工作階段發起者為空
+	APITokenID    *uint   `gorm:"column:api_token_id" json:"-"`
+	APITokenName  *string `gorm:"column:api_token_name;size:100" json:"-"`
+	Status        string  `gorm:"size:16;not null" json:"status"`
+	FailureReason string  `gorm:"size:48;not null;default:''" json:"failure_reason"`
 	// PrivilegedGroups 開始時的特權群組政策快照（逗號分隔）
 	PrivilegedGroups string `gorm:"type:text;not null" json:"privileged_groups"`
 	// Coverage 檢查範圍 JSON 陣列

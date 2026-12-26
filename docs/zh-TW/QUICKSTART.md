@@ -6,6 +6,8 @@
 
 ## 前置需求
 
+不支援把平台安裝在 CentOS 7。管理腳本需要 Bash 4.4 以上，可用 `bash --version` 查詢。CentOS 7 仍可作為被平台管理的主機。
+
 - Docker 20.10+
 - Docker Compose 2.0+
 - Git（只有從原始碼執行才需要）

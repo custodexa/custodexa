@@ -60,7 +60,7 @@
           data-test="job-cancel"
           @click="cancelOpen = true"
         >
-          {{ t('executorHost.job.cancelButton', { n: job.counts.queued }) }}
+          {{ t('executorHost.job.cancelButton', { n: job.counts.queued }, job.counts.queued) }}
         </el-button>
       </div>
       <dl
@@ -77,7 +77,25 @@
             :class="{ mono: row.mono }"
             :title="row.time ? formatDateTime(row.time) : undefined"
           >
-            {{ row.time ? jobTime(row.time) : row.value }}
+            <JobInitiator
+              v-if="row.key === 'by' && job.api_token"
+              :job="job"
+            />
+            <template v-else>
+              {{ row.time ? jobTime(row.time) : row.value }}
+            </template>
+          </dd>
+        </div>
+        <div v-if="job.first_trust && (job.action!=='attach' || job.run_login_check)">
+          <dt>{{ t('executorHost.firstTrust.metaLabel') }}</dt>
+          <dd>
+            <el-button
+              link
+              type="primary"
+              @click="trustSection?.scroll()"
+            >
+              {{ t('executorHost.firstTrust.metaValue', { count: job.first_trust.first + job.first_trust.late }) }}
+            </el-button>
           </dd>
         </div>
         <div v-if="job.retry_of_job_id">
@@ -89,6 +107,9 @@
             {{ t('executorHost.jobs.retryOf', { id: job.retry_of_job_id }) }}
           </router-link>
         </div>
+        <div v-if="job.retry_of_api_token">
+          {{ t('executorHost.token.origin', { name: tokenName(job.retry_of_api_token) }) }}
+        </div>
       </dl>
 
       <div
@@ -97,7 +118,7 @@
         data-test="job-progress"
       >
         <div class="progress-text">
-          <strong>{{ t('executorHost.job.progress', { done: finished, left: job.item_count - finished }) }}</strong>
+          <strong>{{ job.action === 'attach' && job.attach_counts?.precheck_skipped ? t('executorHost.attach.progress', {m:job.item_count-job.attach_counts.precheck_skipped,d:finished-job.attach_counts.precheck_skipped,r:job.item_count-finished,k:job.attach_counts.precheck_skipped}) : t('executorHost.job.progress', { done: finished, left: job.item_count - finished }) }}</strong>
           <span>{{ t('executorHost.job.autoUpdate') }}</span>
         </div>
         <JobCountBar
@@ -137,17 +158,29 @@
             {{ t('executorHost.job.retry') }}
           </el-button>
           <span
-            v-if="!job.auto_stop"
+            v-if="!job.auto_stop || job.api_token"
             class="muted"
             data-test="job-retry-note"
-          >{{ note.text }}</span>
+          >{{ joinSentences([!job.auto_stop && note.text, job.api_token && t('executorHost.token.byWhoever')]) }}</span>
         </template>
       </div>
+      <AttachResults
+        v-if="job.status === 'completed' && job.action === 'attach' && job.attach_counts"
+        :key="job.id"
+        :job="job"
+        @submitted="created=>router.push('/executor-host-jobs/'+created.id)"
+      />
       <JobReasonTable
-        v-if="!job.auto_stop && reasonGroups.length"
+        v-else-if="!job.auto_stop && reasonGroups.length"
         :groups="reasonGroups"
         :action="job.action"
         @only="showOnly"
+      />
+
+      <JobFirstTrust
+        v-if="job.first_trust && (job.action!=='attach' || job.run_login_check)"
+        ref="trustSection"
+        :job="job"
       />
 
       <JobStaleNotice
@@ -184,12 +217,16 @@
             :label="o.label"
           />
         </el-select>
+        <span
+          v-if="job.action==='attach'"
+          class="muted"
+        >{{ t('executorHost.attach.filterHint') }}</span>
       </div>
       <HostNotice
         v-if="job.out_of_scope_asset_count > 0"
         data-test="job-out-of-scope"
       >
-        <p>{{ t('executorHost.job.outOfScope', { n: job.out_of_scope_asset_count }) }}</p>
+        <p>{{ t('executorHost.job.outOfScope', { n: job.out_of_scope_asset_count }, job.out_of_scope_asset_count) }}</p>
       </HostNotice>
 
       <HostStatePanel
@@ -243,17 +280,17 @@
 
       <HostConfirmDialog
         v-model="cancelOpen"
-        :title="t('executorHost.job.cancelTitle', { n: job.counts.queued })"
+        :title="t('executorHost.job.cancelTitle', { n: job.counts.queued }, job.counts.queued)"
         tone="warning"
         :cancel-text="t('executorHost.job.cancelNo')"
-        :confirm-text="t('executorHost.job.cancelYes', { n: job.counts.queued })"
+        :confirm-text="t('executorHost.job.cancelYes', { n: job.counts.queued }, job.counts.queued)"
         :disabled="!job.counts.queued"
         :submitting="cancelling"
         :error="cancelError"
         data-test="cancel-dialog"
         @confirm="onCancel"
       >
-        <p>{{ t('executorHost.job.cancelBody1', { n: job.counts.queued, m: job.counts.running }) }}</p>
+        <p>{{ t('executorHost.job.cancelBody1', { n: job.counts.queued, m: job.counts.running }, job.counts.queued) }}</p>
         <p class="muted">
           {{ t('executorHost.job.cancelBody2') }}
         </p>
@@ -269,6 +306,7 @@
 </template>
 
 <script setup>
+import JobInitiator from '@/components/executor-host/JobInitiator.vue'
 import { computed, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -279,8 +317,8 @@ import { useJobPoller } from '@/composables/useJobPoller'
 import { previewWrite as vPreviewWrite } from '@/directives/previewWrite'
 import { isHostJobActive, jobStatusView } from '@/constants/executorHostJobs'
 import { hostJobError } from '@/utils/executorHostRequest'
-import { actionLabel, joinList } from '@/utils/executorHostText'
-import { groupView, jobMeta, reasonTitle, retryNote } from '@/utils/executorHostJobView'
+import { actionLabel, joinList, joinSentences } from '@/utils/executorHostText'
+import { tokenName, groupView, jobMeta, reasonTitle, retryNote } from '@/utils/executorHostJobView'
 import { jobTime } from '@/utils/executorHostTime'
 import { formatDateTime } from '@/utils/format'
 import HostConfirmDialog from '@/components/executor-host/HostConfirmDialog.vue'
@@ -290,6 +328,9 @@ import JobCountBar from '@/components/executor-host/JobCountBar.vue'
 import JobItemsTable from '@/components/executor-host/JobItemsTable.vue'
 import JobNotices from '@/components/executor-host/JobNotices.vue'
 import JobPager from '@/components/executor-host/JobPager.vue'
+import JobFirstTrust from '@/components/executor-host/JobFirstTrust.vue'
+import AttachResults from '@/components/executor-host/AttachResults.vue'
+import {attachReason} from '@/utils/executorHostAttach'
 import JobReasonTable from '@/components/executor-host/JobReasonTable.vue'
 import JobRetryDialog from '@/components/executor-host/JobRetryDialog.vue'
 import JobStaleNotice from '@/components/executor-host/JobStaleNotice.vue'
@@ -300,6 +341,10 @@ const PAGE_SIZE = 50
 
 const { t } = useI18n()
 const route = useRoute()
+const trustSection = ref(null)
+watch([trustSection, () => route.hash], ([section, hash]) => {
+  if (hash === '#first-trust') section?.scroll()
+}, { flush: 'post' })
 const router = useRouter()
 const reasonId = `job-reason-${useId()}`
 
@@ -384,21 +429,29 @@ const reasonOptions = computed(() => {
     .filter((r) => !filter.status || r.status === filter.status)
     .map((r) => r.reason_code)
   if (filter.reason && !filter.category) codes.push(filter.reason)
-  const options = [...new Set(codes)].map((code) => ({ value: code, label: reasonTitle(code) }))
+  const options = [...new Set(codes)].map((code) => ({ value: code, label: titleFor(code) }))
   // 由「只看這幾台」帶進來的條件同時含類別：同一個原因可能分在兩類
   if (filter.category) options.push({ value: reasonValue.value, label: categoryReason() })
   return options
 })
 
+function titleFor(code) {
+  return (job.value?.action === 'attach' && attachReason(code)) || reasonTitle(code)
+}
 function categoryReason() {
   const group = { category: filter.category, reason_code: filter.reason }
-  return joinList([groupView(group).title, t(`executorHost.job.filterCategory.${filter.category}`)])
+  return joinList([
+    groupView(group, [], job.value.action).title,
+    t(`executorHost.job.filterCategory.${filter.category}`),
+  ])
 }
 
-const filterText = computed(() => joinList([
-  filter.status ? t(`executorHost.itemStatus.${filter.status}`) : t('executorHost.job.filterAll'),
-  filter.category ? categoryReason() : filter.reason ? reasonTitle(filter.reason) : t('executorHost.job.reasonAll'),
-]))
+const filterText = computed(() =>
+  joinList([
+    filter.status ? t(`executorHost.itemStatus.${filter.status}`) : t('executorHost.job.filterAll'),
+    filter.category ? categoryReason() : filter.reason ? titleFor(filter.reason) : t('executorHost.job.reasonAll'),
+  ])
+)
 
 function pickStatus(s) {
   const keep = !filter.category && filter.reason
@@ -426,8 +479,8 @@ async function onCancel() {
   try {
     const { data } = await cancelHostJob(id)
     ElMessage.success(data.running_count > 0
-      ? t('executorHost.job.cancelDone', { n: data.cancelled_count, m: data.running_count })
-      : t('executorHost.job.cancelDoneEnded', { n: data.cancelled_count }))
+      ? t('executorHost.job.cancelDone', { n: data.cancelled_count, m: data.running_count }, data.cancelled_count)
+      : t('executorHost.job.cancelDoneEnded', { n: data.cancelled_count }, data.cancelled_count))
     cancelOpen.value = false
   } catch (err) {
     if (err?.response?.data?.code === 'RULE_EXECUTOR_HOST_JOB_NOTHING_QUEUED') {
@@ -446,7 +499,9 @@ async function onCancel() {
 }
 
 function onRetried(created) {
-  ElMessage.success(t('executorHost.job.retryDone', { id: created.id, n: created.item_count }))
+  ElMessage.success(job.value.api_token
+    ? t('executorHost.token.toast', { id: created.id, count: created.item_count }, created.item_count)
+    : t('executorHost.job.retryDone', { id: created.id, n: created.item_count }, created.item_count))
   void router.push(`/executor-host-jobs/${created.id}`)
 }
 </script>

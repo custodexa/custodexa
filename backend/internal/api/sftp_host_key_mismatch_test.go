@@ -400,3 +400,35 @@ func TestSFTPHostKeyMismatch(t *testing.T) {
 		}
 	})
 }
+
+// TestSFTPFirstTrustCarriesSetter 檔案傳輸撥號帶著載入當下的位址設定者：之後標記被清空，首次記下仍有告警。
+func TestSFTPFirstTrustCarriesSetter(t *testing.T) {
+	e := setupSFTPHostKeyEnv(t)
+	e.hostKeys.SetAPITokenOwnerLookup(func(*gorm.DB, uint) (string, error) { return "owner", nil })
+	mark := func(id, name, at any) error {
+		return e.db.Model(&model.Asset{}).Where("id = ?", e.assetID).
+			Updates(map[string]any{"address_token_id": id, "address_token_name": name, "address_token_at": at}).Error
+	}
+	if err := mark(22, "setter-22", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var cleared atomic.Bool
+	if err := e.db.Callback().Query().Before("gorm:query").Register("clear_setter", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Model.(*model.AssetHostKey); ok && cleared.CompareAndSwap(false, true) {
+			if err := mark(nil, nil, nil); err != nil {
+				t.Errorf("清空位址設定者: %v", err)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.call("GET", fmt.Sprintf("/assets/%d/files", e.assetID), "?path=/"); w.Code != http.StatusOK {
+		t.Fatalf("列目錄應 200: %d %s", w.Code, w.Body.String())
+	}
+	if !cleared.Load() || len(e.alerts.events) != 1 {
+		t.Fatalf("標記已清空 %v；告警應 1 則，實有 %d", cleared.Load(), len(e.alerts.events))
+	}
+	if p := e.alerts.events[0].Params; p["path"] != string(asset.HostKeyPathFileTransfer) || p["address_token_id"] != "22" {
+		t.Fatalf("告警參數: %v", p)
+	}
+}

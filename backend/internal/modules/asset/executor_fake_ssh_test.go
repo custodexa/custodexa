@@ -10,6 +10,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -48,6 +49,7 @@ type fakeSession struct {
 }
 
 type execSSHServer struct {
+	accepted atomic.Int32
 	t        *testing.T
 	listener net.Listener
 	hostKey  ssh.Signer
@@ -85,6 +87,7 @@ func newExecSSHServer(t *testing.T) *execSSHServer {
 			if err != nil {
 				return
 			}
+			s.accepted.Add(1)
 			go s.handleConn(conn)
 		}
 	}()

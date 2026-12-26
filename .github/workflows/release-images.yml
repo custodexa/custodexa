@@ -487,10 +487,12 @@ jobs:
       - name: Verify the mirror
         run: |
           set -euo pipefail
+          source .github/scripts/mirror-read.sh
           for component in backend frontend; do
             digest_var="${component^^}_DIGEST"
             ref="docker.io/${DOCKERHUB_NAMESPACE}/${component}:${VERSION}"
-            [ "$(crane digest "$ref")" = "${!digest_var}" ] || { echo "::error::${ref} digest differs from GHCR"; exit 1; }
+            actual="$(mirror_read required crane digest "$ref")"
+            [ "$actual" = "${!digest_var}" ] || { echo "::error::${ref} digest differs from GHCR"; exit 1; }
             status="$(curl -s -o /dev/null -w '%{http_code}' \
               "https://hub.docker.com/v2/repositories/${DOCKERHUB_NAMESPACE}/${component}/tags/latest")"
             [ "$status" = 404 ] || { echo "::error::Docker Hub ${component}:latest answered ${status}, expected 404"; exit 1; }
@@ -501,9 +503,10 @@ jobs:
         if: env.OFFICIAL == 'true'
         run: |
           set -euo pipefail
+          source .github/scripts/mirror-read.sh
           for component in backend frontend; do
             ref="docker.io/${DOCKERHUB_NAMESPACE}/${component}:${VERSION}"
-            cosign verify "$ref" \
+            mirror_read signature cosign verify "$ref" \
               --certificate-identity "$SIGNER_IDENTITY" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
             echo "signature verified: ${ref}"

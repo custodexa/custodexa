@@ -363,11 +363,13 @@ func systemAlertCatalogData() []SystemAlertTypeDef {
 		{
 			// 以 API token 把系統保存的既有憑證掛到資產。entry 為入口：單筆（asset_create、account_create、bind、rebind）
 			// 目標為該資產，帶 credential_name 與 asset_name；匯入（import）一次一則、目標為操作者，帶引用了既有憑證的
-			// 資產數與涉及的憑證數，不列舉名稱。參數不含秘密、密文、token 明文或雜湊，也不含連線位址
+			// 資產數與涉及的憑證數，不列舉名稱。專用帳號的設定（executor_set）與更換（executor_rebind）同單筆；主機動作工作
+			// （host_job）一個工作一則、目標為該工作，帶這次新掛的台數，不列舉名稱。
+			// 參數不含秘密、密文、token 明文或雜湊，也不含連線位址
 			Type:            port.SystemAlertAPITokenCredentialAttached,
 			Group:           SystemAlertGroupIdentityPrivilege,
 			DefaultSeverity: model.AlertSeverityMedium,
-			Targets:         []port.SystemAlertTargetKind{port.SystemAlertTargetAsset, port.SystemAlertTargetUser},
+			Targets:         []port.SystemAlertTargetKind{port.SystemAlertTargetAsset, port.SystemAlertTargetUser, port.SystemAlertTargetExecutorHostJob},
 			Params: []SystemAlertParamSpec{
 				{Name: "token_name", Kind: SystemAlertParamOpaque, Required: true},
 				{Name: "entry", Kind: SystemAlertParamEnum, Required: true, Enum: CredentialAttachEntries()},
@@ -375,6 +377,62 @@ func systemAlertCatalogData() []SystemAlertTypeDef {
 				{Name: "asset_name", Kind: SystemAlertParamOpaque, Required: false},
 				{Name: "asset_count", Kind: SystemAlertParamInt, Required: false},
 				{Name: "credential_count", Kind: SystemAlertParamInt, Required: false},
+				{Name: "job_id", Kind: SystemAlertParamInt, Required: false},
+				{Name: "action", Kind: SystemAlertParamOpaque, Required: false},
+			},
+		},
+		{
+			// 以 API token 設定專用帳號，而它的秘密不是只有平台持有：呼叫端直接提供、由既有的登入帳號轉換，或引用一筆
+			// 目前版本不是平台產生的共用憑證。單台指向該資產；主機動作工作一個工作一則、指向工作，台數只計這次新掛的；
+			// 匯入一次一則、指向操作者。與掛載既有憑證的告警不重複。參數不含秘密、公鑰與連線位址
+			Type:            port.SystemAlertAPITokenExecutorOwnSecret,
+			Group:           SystemAlertGroupIdentityPrivilege,
+			DefaultSeverity: model.AlertSeverityHigh,
+			Targets:         []port.SystemAlertTargetKind{port.SystemAlertTargetAsset, port.SystemAlertTargetExecutorHostJob, port.SystemAlertTargetUser},
+			Params: []SystemAlertParamSpec{
+				{Name: "scenario", Kind: SystemAlertParamEnum, Required: true, Enum: ExecutorOwnSecretScenarios()},
+				{Name: "source", Kind: SystemAlertParamEnum, Required: true, Enum: ExecutorOwnSecretSources()},
+				{Name: "token_name", Kind: SystemAlertParamOpaque, Required: true},
+				{Name: "secret_type", Kind: SystemAlertParamEnum, Required: false, Enum: []string{"private_key", "password"}},
+				{Name: "change", Kind: SystemAlertParamEnum, Required: false, Enum: []string{"set", "replace", "import"}},
+				{Name: "asset_name", Kind: SystemAlertParamOpaque, Required: false},
+				// 由登入帳號轉換時，那個帳號的名稱
+				{Name: "account_name", Kind: SystemAlertParamOpaque, Required: false},
+				{Name: "credential_name", Kind: SystemAlertParamOpaque, Required: false},
+				{Name: "job_id", Kind: SystemAlertParamInt, Required: false},
+				{Name: "action", Kind: SystemAlertParamOpaque, Required: false},
+				{Name: "asset_count", Kind: SystemAlertParamInt, Required: false},
+				{Name: "credential_count", Kind: SystemAlertParamInt, Required: false},
+			},
+		},
+		{
+			// 沒有可比對的紀錄（或紀錄已重置）時，平台直接記下了主機出示的金鑰，而且連線由 API token 觸發，
+			// 或資產的連線位址由 API token 設定。單次連線每次一則、指向資產；主機動作工作合成一則、指向工作，
+			// 送出後才成為第一次連線的另一則。觸發的 token（token_*）與設定位址的 token（address_token_*）分開帶。
+			Type:            port.SystemAlertAPITokenHostKeyFirstTrust,
+			Group:           SystemAlertGroupAddressTransport,
+			DefaultSeverity: model.AlertSeverityHigh,
+			Targets:         []port.SystemAlertTargetKind{port.SystemAlertTargetAsset, port.SystemAlertTargetExecutorHostJob},
+			Params: []SystemAlertParamSpec{
+				{Name: "scenario", Kind: SystemAlertParamEnum, Required: true, Enum: HostKeyFirstTrustScenarios()},
+				{Name: "after_submit", Kind: SystemAlertParamEnum, Required: false, Enum: []string{"true", "false"}},
+				{Name: "token_id", Kind: SystemAlertParamInt, Required: false},
+				{Name: "token_name", Kind: SystemAlertParamOpaque, Required: false},
+				{Name: "path", Kind: SystemAlertParamEnum, Required: false, Enum: []string{"terminal", "agent_terminal", "file_transfer", "connection_test", "credential_change", "credential_rotation", "account_inventory", "executor_login_check", "executor_host_provision", "graphics_file_download"}},
+				{Name: "asset_name", Kind: SystemAlertParamOpaque, Required: false},
+				{Name: "job_id", Kind: SystemAlertParamInt, Required: false},
+				{Name: "action", Kind: SystemAlertParamOpaque, Required: false},
+				{Name: "item_count", Kind: SystemAlertParamInt, Required: false},
+				// 工作的送出時間（RFC 3339、UTC），只有由工作觸發的帶
+				{Name: "job_submitted_at", Kind: SystemAlertParamOpaque, Required: false},
+				// 送出時沒有主機金鑰紀錄的台數；其中位址由 token 設定的台數，以及設定的有幾把
+				{Name: "asset_count", Kind: SystemAlertParamInt, Required: false},
+				{Name: "address_asset_count", Kind: SystemAlertParamInt, Required: false},
+				{Name: "address_token_count", Kind: SystemAlertParamInt, Required: false},
+				{Name: "address_token_id", Kind: SystemAlertParamInt, Required: false},
+				{Name: "address_token_name", Kind: SystemAlertParamOpaque, Required: false},
+				{Name: "address_token_owner", Kind: SystemAlertParamOpaque, Required: false},
+				{Name: "address_set_at", Kind: SystemAlertParamOpaque, Required: false},
 			},
 		},
 		{
@@ -397,6 +455,28 @@ func systemAlertCatalogData() []SystemAlertTypeDef {
 	}
 }
 
+// 首次記錄主機金鑰告警的情境，決定通知的句型。
+const (
+	// HostKeyFirstTrustTokenCall 由 token 觸發的單次連線
+	HostKeyFirstTrustTokenCall = "token_call"
+	// HostKeyFirstTrustAddressSetter 連線不是由 token 觸發，位址由 token 設定
+	HostKeyFirstTrustAddressSetter = "address_setter"
+	// HostKeyFirstTrustTokenJob／TokenJobLate 由 token 送出的工作：送出時就沒有紀錄的、送出後才成為第一次連線的
+	HostKeyFirstTrustTokenJob     = "token_job"
+	HostKeyFirstTrustTokenJobLate = "token_job_late"
+	// HostKeyFirstTrustUserJob／UserJobMany／UserJobLate 由人送出的工作：設定位址的 token 有一把、不只一把、
+	// 送出後才成為第一次連線的
+	HostKeyFirstTrustUserJob     = "user_job"
+	HostKeyFirstTrustUserJobMany = "user_job_many"
+	HostKeyFirstTrustUserJobLate = "user_job_late"
+)
+
+// HostKeyFirstTrustScenarios 情境值域（順序固定）。
+func HostKeyFirstTrustScenarios() []string {
+	return []string{HostKeyFirstTrustTokenCall, HostKeyFirstTrustAddressSetter, HostKeyFirstTrustTokenJob, HostKeyFirstTrustTokenJobLate,
+		HostKeyFirstTrustUserJob, HostKeyFirstTrustUserJobMany, HostKeyFirstTrustUserJobLate}
+}
+
 // 以 API token 掛載既有憑證告警的入口值域。
 const (
 	CredentialAttachEntryAssetCreate   = "asset_create"
@@ -404,12 +484,36 @@ const (
 	CredentialAttachEntryBind          = "bind"
 	CredentialAttachEntryRebind        = "rebind"
 	CredentialAttachEntryImport        = "import"
+	// CredentialAttachEntryExecutorSet／ExecutorRebind 設定、更換專用帳號；HostJob 主機動作工作
+	CredentialAttachEntryExecutorSet    = "executor_set"
+	CredentialAttachEntryExecutorRebind = "executor_rebind"
+	CredentialAttachEntryHostJob        = "host_job"
 )
 
 // CredentialAttachEntries 入口值域（順序固定）。
 func CredentialAttachEntries() []string {
 	return []string{CredentialAttachEntryAssetCreate, CredentialAttachEntryAccountCreate,
-		CredentialAttachEntryBind, CredentialAttachEntryRebind, CredentialAttachEntryImport}
+		CredentialAttachEntryBind, CredentialAttachEntryRebind, CredentialAttachEntryImport,
+		CredentialAttachEntryExecutorSet, CredentialAttachEntryExecutorRebind, CredentialAttachEntryHostJob}
+}
+
+// 以 API token 用自帶的秘密設定專用帳號：情境決定通知的句型，來源說明秘密從哪裡來。
+const (
+	ExecutorOwnSecretInline           = "inline"
+	ExecutorOwnSecretConvert          = "convert"
+	ExecutorOwnSecretSharedCredential = "shared_credential"
+	ExecutorOwnSecretHostJob          = "host_job"
+	ExecutorOwnSecretImport           = "import"
+)
+
+// ExecutorOwnSecretSources 來源值域（順序固定）。
+func ExecutorOwnSecretSources() []string {
+	return []string{ExecutorOwnSecretInline, ExecutorOwnSecretConvert, ExecutorOwnSecretSharedCredential}
+}
+
+// ExecutorOwnSecretScenarios 情境值域（順序固定）。
+func ExecutorOwnSecretScenarios() []string {
+	return append(ExecutorOwnSecretSources(), ExecutorOwnSecretHostJob, ExecutorOwnSecretImport)
 }
 
 const systemAlertMaxTokens = 12

@@ -100,6 +100,12 @@
             >
               {{ t('executorHost.jobs.retryOf', { id: row.retry_of_job_id }) }}
             </div>
+            <div
+              v-if="row.retry_of_api_token"
+              class="sub"
+            >
+              {{ t('executorHost.token.origin', { name: row.retry_of_api_token.name }) }}
+            </div>
           </template>
         </el-table-column>
         <el-table-column
@@ -131,15 +137,24 @@
               class="sub"
               data-test="job-out-of-scope"
             >
-              {{ t('executorHost.job.outOfScope', { n: row.out_of_scope_asset_count }) }}
+              {{ t('executorHost.job.outOfScope', { n: row.out_of_scope_asset_count }, row.out_of_scope_asset_count) }}
             </div>
           </template>
         </el-table-column>
         <el-table-column
           :label="t('executorHost.jobs.col.by')"
           min-width="100"
-          prop="initiated_by_name"
-        />
+        >
+          <template #default="{ row }">
+            <JobInitiator
+              v-if="row.api_token"
+              :job="row"
+            />
+            <template v-else>
+              {{ row.initiated_by_name }}
+            </template>
+          </template>
+        </el-table-column>
         <el-table-column
           v-for="col in timeCols"
           :key="col.field"
@@ -180,6 +195,7 @@
 </template>
 
 <script setup>
+import JobInitiator from '@/components/executor-host/JobInitiator.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'

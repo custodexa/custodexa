@@ -43,9 +43,9 @@ export function buildExecutorError(ctx) {
       const to = Number(errorParam(data, 'count')) || ctx.shownCount
       return {
         placement: 'confirm-count',
-        text: t(row.messageKey, { from: ctx.confirmedFrom, to, secret: ctx.secretWord }),
+        text: t(row.messageKey, { from: ctx.confirmedFrom, to, secret: ctx.secretWord }, to),
         fixAction: 'confirmCount',
-        fixLabel: t('assetExecutor.error.confirmCount', { count: to }),
+        fixLabel: t('assetExecutor.error.confirmCount', { count: to }, to),
         count: to,
       }
     }

@@ -2249,6 +2249,14 @@ const securityChangeList = computed(() =>
   isEdit.value && drawerVisible.value ? securityChangeFields(securityBaseline.value, form) : []
 )
 
+// SSH 開關無法區分 WinRM、停用與依協議推導。比對回填後的表單，未改動就保留伺服端原值。
+// CA 本體不回填，只有輸入新內容時才算改動。
+const shouldSendRotationChannel = () => {
+  if (!isEdit.value || form.winrm_ca_cert) return true
+  const fields = ['protocol', 'rotation_channel', 'winrm_scheme', 'winrm_port', 'winrm_tls_mode', 'rotation_ssh_port']
+  return fields.some((field) => form[field] !== securityBaseline.value[field])
+}
+
 // 開啟編輯當下的覆寫值，供降級確認比對（'' 表示跟隨全域）
 const accessPolicyBaseline = ref('')
 
@@ -2413,9 +2421,9 @@ const handleSubmit = async () => {
       data.rdp_verify_cert = form.rdp_verify_cert
     }
 
-    // 改密通道側車：rdp／ssh 整份送出（含清空用的空值）；資料庫協議只在涉及 db_native 時送通道欄
+    // rdp／ssh 新增或改動時整份送出（含清空用的空值）；資料庫協議只在涉及 db_native 時送通道欄
     if (form.protocol === 'rdp' || form.protocol === 'ssh') {
-      Object.assign(data, buildRotationChannelPayload())
+      if (shouldSendRotationChannel()) Object.assign(data, buildRotationChannelPayload())
     } else if (DB_ROTATION_PROTOCOLS.includes(form.protocol)) {
       Object.assign(data, buildDBRotationChannelPayload())
     }

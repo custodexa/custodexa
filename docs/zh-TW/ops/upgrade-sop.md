@@ -16,6 +16,8 @@
 > 都不需要 `-f`。在某個資料夾裡手打這些指令之前，先在那裡跑一次腳本；腳本從未跑過的地方，`docker compose` 不會啟動資料庫與代理。
 > 安裝包部署由管理腳本升級（第 2 節第一小節）；在其部署目錄下手打 compose 指令時，見
 > [備份與還原 §2.3](./backup-and-restore.md#23-本文-shell-指令如何取得部署變數動手前先讀)。
+> 本文指令帶有 `-f docker-compose.yml` 時，安裝包部署請去掉這個參數：部署目錄裡沒有這個檔案，`.env` 的 `COMPOSE_FILE` 已指向正確的 compose 檔。
+> 原始碼部署的 `.env` 若把 `COMPOSE_FILE` 指向別的檔案（例如 `docker-compose.dev.yml`），則相反：沒有帶 `-f` 的 `docker compose` 指令，都要加上 `-f docker-compose.yml`。
 
 ---
 
@@ -189,6 +191,8 @@ docker run --rm --network none -v "$PWD/data/recordings:/r" --entrypoint /bin/sh
 
 > 適用於安裝包部署，自 1.13.0 起。
 
+不支援把平台安裝在 CentOS 7。管理腳本需要 Bash 4.4 以上，可用 `bash --version` 查詢。CentOS 7 內建的 Bash 4.2 不符合此要求。CentOS 7 仍可作為被平台管理的主機。
+
 **開始之前**
 
 1. 讀 §2.0。其中適用於你這個部署的檢查照樣適用；腳本的預覽會提醒委託金鑰（`KEK_PROVIDER=kms`）
@@ -288,9 +292,8 @@ sudo /opt/custodexa/custodexa.sh upgrade /path/to/custodexa-X.Y.Z.tar.gz    # SH
 或中斷在第 5 到 7 步但舊版已重新啟動時，下次升級會先警告再從頭開始。這些畫面上的指令都帶完整路徑、
 專案名稱與 compose 檔，在任何目錄下都能執行。
 
-**回到舊版。** 要回到升級前的版本，先執行 `sudo /opt/custodexa/custodexa.sh rollback`。
-新版沒有改動過資料庫時，它會把部署指回上一版並保留資料。升級把內建資料庫換了大版本時（自 1.23.0 起，見[把內建資料庫轉換到 PostgreSQL 18](#把內建資料庫轉換到-postgresql-18)），`rollback` 同樣能指回，但新版啟動後寫入的資料不在退回後的資料庫裡；新版以其他方式改動過資料庫，或讀不到資料庫時，`rollback` 不做任何變更，
-畫面會印出要改執行的 `restore` 指令或手動程序。還原該次升級所做的備份，備份之後記錄的一切會遺失；換成 PostgreSQL 18 之後的 `rollback` 也一樣。
+**回到舊版。** 升級成功後要回到上一版，請依照完成畫面的指引操作。腳本會先核對升級紀錄、未完成的作業、資料庫和本機的上一版映像，確認能直接退回才列出 `rollback`。無法確認時，畫面會列出使用升級前備份的 `restore` 指令，或說明如何手動還原。
+新版沒有改動過資料庫時，`rollback` 會把部署指回上一版並保留資料。升級把內建資料庫換了大版本時（自 1.23.0 起，見[把內建資料庫轉換到 PostgreSQL 18](#把內建資料庫轉換到-postgresql-18)），`rollback` 同樣能指回，但新版啟動後寫入的資料不在退回後的資料庫裡。還原該次升級所做的備份，備份之後記錄的一切會遺失；換成 PostgreSQL 18 之後的 `rollback` 也一樣。
 細節見[備份與還原 §5.1](./backup-and-restore.md#51-以管理腳本升級後回到升級前的版本)。
 
 #### 把內建資料庫轉換到 PostgreSQL 18
@@ -388,7 +391,7 @@ sudo /opt/custodexa/custodexa.sh backup
 **擴充套件。** 列出 `plpgsql` 以外的擴充套件：
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "SELECT extname, extversion FROM pg_extension WHERE extname <> 'plpgsql'"
 ```
@@ -396,7 +399,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 逐一移除拒絕畫面指出的擴充套件。若有你的物件依賴該擴充套件，指令會拒絕並列出依賴它的項目；請先處理那些物件，不要加 `CASCADE`，因為 `CASCADE` 會把它們一併刪除。上面的查詢不再回傳任何列，就表示已沒有擴充套件。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "DROP EXTENSION <extension name>"
 ```
@@ -404,7 +407,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 **自訂 tablespace。** 列出兩個內建 tablespace 以外的 tablespace，以及存放在其中的物件：
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "SELECT spcname, pg_tablespace_location(oid) FROM pg_tablespace
    WHERE spcname NOT IN ('pg_default', 'pg_global')" -c \
@@ -417,7 +420,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 把該 tablespace 中的全部物件移到預設 tablespace，再刪除該 tablespace。搬移會重寫每張表的檔案並在執行期間鎖住該表，請選在離峰時段。上面兩個查詢都不再回傳任何列，就表示已沒有自訂 tablespace。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "ALTER TABLE ALL IN TABLESPACE <tablespace name> SET TABLESPACE pg_default" -c \
   "ALTER INDEX ALL IN TABLESPACE <tablespace name> SET TABLESPACE pg_default" -c \
@@ -428,7 +431,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 **應用帳號以外的角色。** 列出不是應用帳號與 `pg_` 開頭內建角色、卻在應用 schema 的物件（資料表或序列、欄位、schema、函式、型別、大型物件、外部伺服器）、預設權限（`ALTER DEFAULT PRIVILEGES`）或資料庫上持有權限的角色。這與升級所用的判準相同：
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "WITH us AS (SELECT oid FROM pg_namespace
      WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\_toast%')
@@ -451,7 +454,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 對每個角色，先確認沒有任何程式還用它登入，再把它擁有的物件轉給應用帳號、撤銷它的授權並刪除它。`DROP OWNED` 也會移除該角色的預設權限，且只撤銷目前資料庫內的授權；若 `DROP ROLE` 回報該角色在另一個資料庫仍持有權限，請對那個資料庫（改 `-d`）先執行同樣的兩條語句。上面的查詢不再回傳任何列，就表示已沒有這類角色。
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "REASSIGN OWNED BY <role name> TO CURRENT_USER" -c \
   "DROP OWNED BY <role name>" -c \
@@ -493,7 +496,7 @@ guacd 服務不由本專案建置：1.13.0 起編排檔以版本加 digest 引�
 舊版映像保有自己的名字。以映像檔交付時，交付的映像也包含這顆官方映像。
 
 > **本節的適用範圍**：`Custodexa 1.0` 的資料庫 schema 以單一 baseline
-> （`20260816_schema_baseline`）為起點，其後以**增量 migration** 演進（本版的七十一條見下 §2.5）；
+> （`20260816_schema_baseline`）為起點，其後以**增量 migration** 演進（本版的七十三條見下 §2.5）；
 > 因此本節適用於同屬 1.0 baseline 世代的版本更替，
 > 也就是資料庫已套用過該 baseline 的部署。
 >
@@ -506,6 +509,213 @@ guacd 服務不由本專案建置：1.13.0 起編排檔以版本加 digest 引�
 > **單實例守衛的保證範圍**：本版起，第二個應用實例對同一資料庫啟動會被攔下並要求確認（§2.6b）。
 > 這道互斥**只在守衛版之間成立**：不含守衛的舊版本不持鎖，首次自無守衛版升級到本版時，
 > 新版能取得鎖**不代表**舊版已停。§2.3 步驟 5 的首次升級檢核就是為此而設，不可略過。
+
+#### 升到 1.30.0
+
+新增兩條遷移。`20261225_executor_token_access` 在 `host_account_scans`、`assets`、`executor_host_jobs` 與 `executor_host_job_items` 加上可為空的欄位，重建 `host_account_scans` 上盤點狀態的約束，並在 `executor_host_job_items` 加一條約束。`20261226_executor_bulk_operations` 在 `executor_host_jobs` 加一個可為空的欄位，並放寬工作動作的約束。兩條都沒有資料步驟，也不改寫任何一列。套用任何一條之後，回退的方式是還原升級前備份（§4.1）：`custodexa.sh rollback` 不會停止任何東西，以代碼 3 結束，並印出 `restore` 指令，或在自備備份等情形下改為指引手動還原程序。若這次升級同時把內建資料庫轉換到 PostgreSQL 18，則例外，見「升到 1.24.0」所述。
+
+升級之前先做這四件事：
+
+1. 找出升級後會失去部分主機操作權的帳號與 API token，並調整它們的角色。做法見下面三節。
+2. 檢視既有的讀寫 API token。讀寫角色含有管理專用帳號或盤點主機帳號權限的 token，升級後不必重新建立，就能讓平台連到主機。請讀[讀寫 token 能讓平台做什麼](./deployment-topology-limits.md#讀寫-token-能讓平台做什麼)，並撤銷不該有這種能力的 token。
+3. 從 1.29.0 升級時，建議在沒有進行中的部署工作時才開始。升級前不久，開啟「資產 → 專用帳號部署」，看有沒有標示「進行中」的工作。這一頁只列出含有您可管理專用帳號之主機的工作，請由能管理全部資產專用帳號的人查看。
+   - 等這些工作結束。想縮短等待，就開啟該工作，按「取消排隊中的 … 台」，再等正在進行的主機做完。只有發起工作的人，或能在全系統管理專用帳號的人可以取消。取消的主機可以在升級後重試。
+   - 服務停止時仍在進行的主機，下次啟動時會標為「中斷」。平台不會自動重做，主機上可能做了一部分，也可能已經做完。升級後請開啟該工作，核對每一台中斷主機的結果，等工作結束後再用「重試…」。
+   - 仍在排隊的主機會留在佇列，升級後平台會接著處理。
+
+   1.29.0 停止時，進行中的主機可能用完寫入剩餘稽核紀錄的時間。若有紀錄沒能寫入，升級會停下，畫面會說明要檢查什麼。
+4. 確認讀得到後端日誌。升級時要靠它確認後端停止時稽核紀錄已經寫完。
+
+   ```bash
+   sudo docker logs --tail 1 custodexa-backend
+   ```
+
+   有輸出且沒有錯誤就可以。若顯示 `configured logging driver does not support reading`，表示 Docker 的日誌設定不能讀回，例如 `none`，或關閉了本機快取的 `syslog`。這時請先改設定再升級。過程會中斷所有連線，重新啟動 Docker 也可能停止這台主機上的其他容器，請安排維護時段。
+
+   - 在 Docker 的設定檔（通常是 `/etc/docker/daemon.json`）把 `log-driver` 設為 `json-file` 或 `local`，並移除 `log-opts` 裡屬於原驅動的選項。要繼續用 `syslog`，則改為移除 `log-opts` 裡的 `cache-disabled`。若您自己的 compose 檔為後端設定了 `logging`，請改那裡。
+   - 既有容器會沿用舊的日誌設定，所以要重新建立後端容器。安裝包部署請逐行執行下列指令，`/opt/custodexa` 請換成實際的部署資料夾。第一行會要求確認，請回答 `y`。重新啟動 Docker 可能會自動帶起服務，請繼續執行第三行：
+
+     ```bash
+     sudo /opt/custodexa/custodexa.sh stop
+     sudo systemctl restart docker
+     sudo bash -c 'cd /opt/custodexa && set -a && . ./current/images.env && set +a && docker compose --project-directory . up -d --force-recreate backend'
+     sudo /opt/custodexa/custodexa.sh start
+     ```
+
+     其他 Compose 部署請重新啟動 Docker，再執行 `docker compose up -d --force-recreate backend`。
+   - 採 `KEK_PROVIDER=ui` 或 `kms` 時，請解封系統。然後再執行一次最前面的指令。
+
+   下列三種情況升級會停下，服務維持停止：
+
+   - 讀不到後端日誌。
+   - 後端沒有在期限內自己停完，被強制結束。這時畫面只會說停止服務失敗；部分稽核紀錄可能沒有寫入。
+   - 後端停止期間，有稽核紀錄寫不進資料庫。
+
+   此時升級還沒有更動資料庫。請照畫面上的指令啟動舊版，排除原因後再升級。使用 `--backup-ref` 時，畫面只顯示原因：請執行 `sudo /opt/custodexa/custodexa.sh start` 啟動舊版，再次停止服務之後重新建立快照。
+
+**API 呼叫端會看到的改變。**
+
+- **確認共用憑證的台數。** 用共用憑證設定或更換專用帳號時，要確認的總台數現在也計入未完成工作中還在排隊的主機。自行計算這個數字的腳本可能收到 409，回應裡有正確的數字。
+- **主機回報的訊息。** 以 API token 發出的請求不再收到主機回報的訊息。工作項目與資產專用帳號裡的 `diagnostic` 固定是空字串，`diagnostic_expired` 固定是 `false`，無法從這兩欄判斷是否曾有訊息。步驟與原因碼照常提供。
+- **有效的 token 從不允許的位址使用時**，現在收到 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`，不再是 401。見 [API token 因來源位址被擋時](./deployment-topology-limits.md#api-token-因來源位址被擋時)。
+
+**升級前由 API token 設定位址的資產沒有標記。** 這些資產第一次連線時，只有由 API token 發起的連線才會產生新的告警「API token 首次記錄主機金鑰」。
+
+##### 哪些人不能再操作看不到的主機
+
+1.30.0 起，測試登入、主機帳號盤點與部署工作都另外要求帳號看得到該資產。帳號或 API token 只在下列情形看得到資產：
+
+- 帳號是超級管理者或稽核人員。使用 API token 時，建立 token 所選的角色必須包含它。
+- 持有含檢視資產權限的角色，以指定節點的方式指派，而且資產在這些節點內。**以全系統指派的檢視資產權限不算。**
+- 帳號有該資產的連線授權。
+- 帳號是審核人員，而且資產在它的審核範圍內。
+
+下列指派會受影響，直接指派或透過使用者群組都一樣：
+
+- 自訂角色含管理專用帳號或盤點主機帳號的權限，但沒有檢視資產。
+- 自訂角色含上述任一權限，也有檢視資產，而以全系統指派。
+- 內建的資產管理員以全系統指派。受影響的只有盤點，因為這個角色不能管理專用帳號。
+
+| 動作 | 升級後，對帳號或 token 看不到的資產 |
+|---|---|
+| 測試登入，或讀取最近一次的結果 | 404，與資產不存在時相同 |
+| 發起盤點，或忽略、重新開啟盤點發現 | 404，與資產不存在時相同 |
+| 部署工作的送出前檢查 | 計入無法使用的台數，回應不說是哪一台 |
+| 送出或重試部署工作 | 有一台就整批拒絕，回應只有台數 |
+
+這些帳號在 1.29.0 也打不開這些資產、讀不到盤點結果，資產清單也不會列出它們。因此受影響的主要是腳本、API token 與 Terraform。1.29.0 的 API token 已經可以讀取最近一次測試登入的結果，以及忽略或重新開啟盤點發現，使用這些功能的自動化可能停止運作。設定或清除專用帳號，以及查看或取消工作，都與先前相同。
+
+##### 找出受影響的帳號與 API token
+
+在 1.29.0 的資料庫上執行這個查詢。它只會讀取，結果不含 token 的值或雜湊。請在部署資料夾存成 `executor-access-check.sql`：
+
+```sql
+WITH RECURSIVE actions (permission_key, by_login, by_token, token_needs_write) AS (
+  VALUES ('asset:executor-manage', 'Login test, host jobs', 'Read last login test result', false),
+         ('account:discover', 'Host account inventory', 'Ignore or reopen inventory findings', true)
+), grants AS (  -- roles each active account holds now, directly or through a group
+  SELECT ur.user_id, 'user' AS kind, ur.user_id AS subject_id, NULL AS group_name, ur.role_id, ur.scope_kind FROM user_roles ur
+  UNION ALL
+  SELECT m.user_id, 'user_group', ug.id, ug.name, gr.role_id, gr.scope_kind
+  FROM user_group_roles gr
+  JOIN user_groups ug ON ug.id = gr.user_group_id AND ug.deleted_at IS NULL
+  JOIN user_group_members m ON m.user_group_id = ug.id
+), counted AS (  -- roles that count: all of them for a login session (token_id 0), only the selected ones for a token
+  SELECT g.*, 0::bigint AS token_id, a.permission_key FROM grants g CROSS JOIN actions a
+  UNION ALL
+  SELECT g.*, t.id, a.permission_key
+  FROM api_tokens t
+  JOIN api_token_roles tr ON tr.api_token_id = t.id
+  JOIN grants g ON g.user_id = t.user_id AND g.role_id = tr.role_id
+  CROSS JOIN actions a
+  WHERE t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())
+    AND t.restore_generation = (SELECT restore_generation FROM authz_state WHERE id = 1)
+    AND (tr.level = 'read_write' OR NOT a.token_needs_write)
+), role_perms AS (
+  SELECT r.id AS role_id, p.permission_key FROM roles r JOIN role_permissions p ON p.role_id = r.id
+  WHERE r.deleted_at IS NULL AND r.builtin_key IS NULL
+  UNION ALL
+  SELECT r.id, k FROM roles r CROSS JOIN unnest(ARRAY['asset:view', 'account:discover']) k
+  WHERE r.deleted_at IS NULL AND r.builtin_key = 'asset_admin'
+), tree AS (  -- every node with everything below it
+  SELECT id AS root, id FROM asset_groups WHERE deleted_at IS NULL
+  UNION ALL
+  SELECT t.root, c.id FROM tree t JOIN asset_groups c ON c.parent_id = t.id AND c.deleted_at IS NULL
+), node_assets AS (
+  SELECT DISTINCT b.subject_kind, b.subject_id, b.role_id, an.asset_id
+  FROM role_binding_nodes b JOIN tree t ON t.root = b.node_id JOIN asset_nodes an ON an.node_id = t.id
+), can_act AS (
+  SELECT c.user_id, c.token_id, c.permission_key, a.id AS asset_id
+  FROM counted c JOIN role_perms p USING (role_id, permission_key) CROSS JOIN assets a WHERE c.scope_kind = 'global'
+  UNION
+  SELECT c.user_id, c.token_id, c.permission_key, n.asset_id
+  FROM counted c JOIN role_perms p USING (role_id, permission_key)
+  JOIN node_assets n ON n.subject_kind = c.kind AND n.subject_id = c.subject_id AND n.role_id = c.role_id
+  WHERE c.scope_kind = 'nodes'
+), can_see AS (
+  SELECT DISTINCT c.user_id, c.token_id, c.permission_key, n.asset_id
+  FROM counted c JOIN role_perms v ON v.role_id = c.role_id AND v.permission_key = 'asset:view'
+  JOIN node_assets n ON n.subject_kind = c.kind AND n.subject_id = c.subject_id AND n.role_id = c.role_id
+  WHERE c.scope_kind = 'nodes'
+), sees_all AS (
+  SELECT DISTINCT c.user_id, c.token_id, c.permission_key
+  FROM counted c JOIN roles r ON r.id = c.role_id AND r.deleted_at IS NULL
+  WHERE c.scope_kind = 'global' AND r.builtin_key IN ('super_admin', 'auditor')
+), affected AS (
+  SELECT x.user_id, x.token_id, x.permission_key, count(*) AS assets,
+         count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM asset_nodes an WHERE an.asset_id = x.asset_id)) AS without_node
+  FROM can_act x JOIN assets a ON a.id = x.asset_id AND a.deleted_at IS NULL
+  WHERE NOT EXISTS (SELECT 1 FROM can_see s WHERE (s.user_id, s.token_id, s.permission_key, s.asset_id) = (x.user_id, x.token_id, x.permission_key, x.asset_id))
+    AND NOT EXISTS (SELECT 1 FROM sees_all s WHERE (s.user_id, s.token_id, s.permission_key) = (x.user_id, x.token_id, x.permission_key))
+  GROUP BY 1, 2, 3
+)
+SELECT u.username AS account,
+       CASE WHEN f.token_id = 0 THEN 'login session' ELSE 'API token' END AS used_through,
+       COALESCE(t.name, '') AS token_name,
+       CASE WHEN f.token_id = 0 THEN a.by_login ELSE a.by_token END AS action,
+       f.assets AS assets_blocked,
+       f.without_node AS of_which_in_no_node,
+       (SELECT string_agg(DISTINCT r.name
+                 || CASE WHEN c.group_name IS NULL THEN ' (assigned directly' ELSE ' (through group ' || c.group_name END
+                 || CASE c.scope_kind WHEN 'global' THEN ', all system' ELSE ', selected nodes' END
+                 || CASE WHEN EXISTS (SELECT 1 FROM role_perms v WHERE v.role_id = r.id AND v.permission_key = 'asset:view')
+                         THEN ', includes asset view)' ELSE ', no asset view)' END, '; ')
+        FROM counted c JOIN role_perms p USING (role_id, permission_key) JOIN roles r ON r.id = c.role_id
+        WHERE (c.user_id, c.token_id, c.permission_key) = (f.user_id, f.token_id, f.permission_key)) AS roles_allowing_it
+FROM affected f
+JOIN users u ON u.id = f.user_id AND u.deleted_at IS NULL AND u.active AND u.kind = 'human'
+JOIN actions a USING (permission_key)
+LEFT JOIN api_tokens t ON t.id = f.token_id
+ORDER BY 1, 2 DESC, 3, 4;
+```
+
+在同一個資料夾執行。`DB_USER` 與 `DB_NAME` 取自 `.env`（見[備份與還原 §2.3](./backup-and-restore.md#23-本文-shell-指令如何取得部署變數動手前先讀)）。使用外部資料庫時，請用自己的用戶端執行這個檔案。
+
+```bash
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" \
+  < executor-access-check.sql
+```
+
+每一列是一個帳號以登入或某一把 API token 使用的一類動作，以及升級後可能被拒的資產數。沒有任何列時，不必調整。
+
+| 欄位 | 意義 |
+|---|---|
+| `account` | 帳號名稱。`API token` 的列是 token 的持有人 |
+| `used_through` | `login session`：本人登入。`API token`：個人 API token |
+| `token_name` | token 的名稱，本人登入的列為空 |
+| `action` | `Login test, host jobs`：測試登入與讀取結果，以及部署工作的送出前檢查、送出與重試。`Host account inventory`：發起盤點、忽略或重新開啟發現。`Read last login test result` 與 `Ignore or reopen inventory findings`：同樣的動作中，1.29.0 的 API token 已經能用的部分 |
+| `assets_blocked` | 這個動作在 1.29.0 可用、升級後可能被拒的資產數 |
+| `of_which_in_no_node` | 其中不屬於任何節點的資產數。調整角色指派對它們沒有作用 |
+| `roles_allowing_it` | 允許這個動作的角色。括號內依序是：直接指派或透過哪個群組、全系統或指定節點、角色是否含檢視資產 |
+
+- **每一列都要分別處理。** 帳號本人沒有問題時，它的 token 仍可能受影響，例如建立 token 時沒有選到提供檢視的角色。
+- **查詢可能多列，但不會少列。** 它沒有扣除連線授權與審核範圍。要核對某一列，請以該帳號登入後看資產清單，或以那把 token 呼叫 `GET /api/v1/assets`：清單上的資產不受影響。
+- **`Ignore or reopen inventory findings` 不能只看這份清單**，因為清單也計入唯讀的角色。請確認 token 中含檢視資產的角色是讀寫，或帳號對這些資產有連線授權或審核範圍。
+- **已撤銷、到期或因還原而失效的 token，以及停用或刪除的帳號，都不會列出。** 升級前若啟用帳號，或改動角色、群組或節點，請再查一次。
+
+##### 調整角色指派
+
+除非 token 很難更換，請用第一種方式。標示 `no asset view` 的角色只能用第一種。
+
+| | 1. 另外指派一個只含檢視資產的角色，指定節點 | 2. 把既有角色改為指定節點 |
+|---|---|---|
+| 前提 | 沒有。既有指派保留 | 角色含檢視資產，而且沒有只在全系統才生效的權限 |
+| 角色的其他權限 | 不變 | 一併縮小到這些節點 |
+| 別人發起的部署工作 | 與先前相同。重試時還要看得到每一台目標 | 不能再取消或重試，除非另有全系統的指派提供管理專用帳號的權限 |
+| 既有的 API token | 不會取得新角色。請重新建立 token 並選取兩個角色；需要改動內容時，兩個都選讀寫 | 使用這個角色的 token 不必重新建立 |
+
+只有 token 受影響，而且持有人已有提供檢視的角色時，重新建立 token 並一併選取那個角色即可，不必改動指派。
+
+指定節點的指派有三種情形涵蓋不到，請逐項檢查：
+
+- **每個最上層節點都要各自指派。** 指派最上層節點會涵蓋它底下的全部內容，但沒有一個節點能涵蓋所有最上層節點。
+- **之後新增的最上層節點不會涵蓋**，要另外指派。
+- **不屬於任何節點、顯示在「未分組」的資產永遠不會涵蓋。** 請先把它放進節點。連線授權也能讓人看到它，但同時也讓那個人能連線。
+
+調整之後再查一次。
+
+**退回 1.29.0。** 唯一的方式是還原升級前的備份（§4.1、§4.2）。**1.30.0 遷移過的資料庫，不要用更早的版本啟動**，即使改動看起來很小：舊版不認得新版寫入的全部內容，也會繼續執行還在排隊的部署工作。主機上已經做的事不會隨資料庫退回。還原之前，先[匯出備份之後的清單](#還原或退回舊版之前先保留紀錄)。還原之後，照清單[逐台核對主機](#還原資料庫備份之後)。1.29.0 會拒絕含 `executor_credential_id` 欄的匯入檔，請改用舊的範本。
 
 #### 升到 1.29.0
 
@@ -830,7 +1040,7 @@ Web 會話刷新 cookie 要不要只在 https 連線保存，由安全政策
 - **已記下幾張業務表的列數**，供 §2.5 升級後核對「接到的是同一份資料」：
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
     "SELECT 'users', count(*) FROM users
      UNION ALL SELECT 'sessions', count(*) FROM sessions
@@ -978,7 +1188,7 @@ done
      wget -qO- http://localhost:8080/metrics | grep custodexa_audit_queue_depth
    ```
 
-4. 只停應用服務、讓資料庫繼續跑：`docker compose -f docker-compose.yml stop backend guacd frontend`
+4. 只停應用服務、讓資料庫繼續跑：`docker compose stop backend guacd frontend`
    （會送 SIGTERM，走優雅關閉路徑）。postgres 保持運作，因為第 5 步要向它查連線數；
    它由 §2.5 的 `up -d` 與其他服務一併處理。若下的是不帶服務名的 `docker compose stop`，
    postgres 也會一起停掉，第 5 步的查詢就會以 `service "postgres" is not running` 失敗。
@@ -990,7 +1200,7 @@ done
      [備份與還原 §2.3](./backup-and-restore.md#23-本文-shell-指令如何取得部署變數動手前先讀)）：
 
      ```bash
-     docker compose -f docker-compose.yml exec -T postgres \
+     docker compose exec -T postgres \
        psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
        "SELECT count(*) FROM pg_stat_activity
         WHERE datname = current_database() AND usename = current_user
@@ -1097,7 +1307,7 @@ guacd 服務沒有 build 區塊，映像是官方的 `guacamole/guacd:1.6.0`，�
 
 **升級到引入新增量 migration 的版本時**，每套用一條就多出一行 `執行 migration: <版本> (<名稱>)`，
 該增量在同一交易內套用；未見對應行即代表該增量**未跑**（多半是來源版本已含它），非異常。
-本版的七十一條增量對應的日誌行逐字為：
+本版的七十三條增量對應的日誌行逐字為：
 
 ```
   執行 migration: 20260824_audit_export_jobs (audit_export_jobs)
@@ -1171,6 +1381,8 @@ guacd 服務沒有 build 區塊，映像是官方的 `guacamole/guacd:1.6.0`，�
   執行 migration: 20261224_executor_host_item_account_origin (executor_host_item_account_origin)
   執行 migration: 20261224_executor_host_item_provision_origin (executor_host_item_provision_origin)
   執行 migration: 20261224_executor_host_item_provision_ref (executor_host_item_provision_ref)
+  執行 migration: 20261225_executor_token_access (executor_token_access)
+  執行 migration: 20261226_executor_bulk_operations (executor_bulk_operations)
 ```
 
 `20260825_evidence_offsite` 建立離機儲存的兩張表（設定世代表與保管帳冊）並對會話與匯出 job
@@ -1506,7 +1718,7 @@ TLS 最低版本 1.2。目標的監聽器憑證由貴方準備（需含 Server A
 
 1.29.0 起，平台可以代為準備以 SSH 管理的 Linux 主機：建立堡壘機專用帳號、放入公鑰並寫入 sudo 規則。建議採用這個做法。Unix 主機，以及不符合下列前提的 Linux 主機，請照本節最後的說明手動準備。
 
-設定專用帳號、測試它的登入，以及建立、查看、取消或重試部署工作，都只能在畫面上做。個人 API token 不能執行這些動作。
+這些動作可以在畫面上做。1.30.0 起，個人 API token 也能設定專用帳號、測試它的登入，以及建立、查看、取消或重試部署工作。讓 token 具有這種能力之前，請先讀[讀寫 token 能讓平台做什麼](./deployment-topology-limits.md#讀寫-token-能讓平台做什麼)。
 
 ##### 各個動作會做什麼
 
@@ -1516,6 +1728,7 @@ TLS 最低版本 1.2。目標的監聽器憑證由貴方準備（需含 Server A
 | **接管這個帳號** | 一次一台。在既有的帳號上加入平台的公鑰與 sudo 規則。帳號原有的密碼與其他金鑰會保留。 |
 | **重新部署** | 重寫目前的公鑰與 sudo 規則。主機上沒有這個帳號時會重新建立。**平台建立的帳號，其他金鑰會全部移除。** 接管的帳號則會保留其他金鑰。 |
 | **在主機上移除** | 拿掉平台寫入的規則檔與可辨識的平台公鑰。規則檔內容不符時會留在主機上。**不論資產顯示哪一種來源，都可能連同帳號與家目錄一起刪除。** 請先確認主機上的帳號並備份資料，見[從主機上移除帳號](#從主機上移除帳號)。 |
+| **掛上共用憑證** | 在平台上，用憑證庫裡的一筆憑證設定多台資產的專用帳號。不會寫入主機，見[使用既有的共用金鑰](#使用既有的共用金鑰)。 |
 | **清除** | 只改平台上的設定。帳號、公鑰與規則都留在主機上，之後也不能再用「在主機上移除」。 |
 
 平台建立的帳號預設名為 `custodexa-exec`，可以改用其他名稱。它沒有可用的密碼，家目錄只有自己能存取。平台也會嘗試取消這個帳號在主機本機的密碼與帳號到期設定；設有到期政策的主機尚未驗證。註解欄是 `Custodexa executor` 加一組識別碼，平台靠這一欄認出帳號，請勿修改。
@@ -1554,6 +1767,25 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 3. 按「下一步：送出前檢查」。查看會執行幾台、其他台略過的原因，以及有幾台是第一次連線。這項檢查只看平台上的資料。
 4. 按「下一步：確認並送出」，然後送出。「專用帳號部署」的工作頁會列出每一台的結果。
 5. 排除失敗主機的原因後，在工作頁按「重試…」。批次不接管既有帳號，這些主機請從資產逐台處理。
+
+##### 使用既有的共用金鑰
+
+如果團隊已經在許多主機上準備好同一個帳號，或想讓它們都用同一把金鑰，可以把金鑰存一次，再掛到各台資產。這只會在平台上設定專用帳號，不會寫入主機。
+
+1. 在「帳號憑證庫」建立一筆 SSH 用的共用憑證，填入帳號名稱與私鑰。也可以使用密碼。
+2. 用下列任一方式掛上：
+   - **隨新資產一起匯入。** 在匯入檔的 `executor_credential_id` 欄填入憑證的編號。這一欄選填，只適用於 `ssh` 資產，帳號名稱取自憑證。匯入不會連到任何主機，也不會發起工作。有一列不合格，就整批不建立。檔案裡有空白列時，錯誤訊息的列號仍與試算表顯示的一致。
+   - **掛到既有的資產。** 在「資產管理」勾選主機，最多 500 台，按「堡壘機專用帳號」，選「掛上共用憑證」。已有專用帳號的主機會略過，不會覆寫。「掛上之後，接著測試登入與盤點」預設勾選，主機上的帳號還沒備好時請取消。
+3. 確認使用這筆憑證的總台數。數字包含已經在使用的主機，以及其他工作中還在排隊的主機。送出之前數字若有變動，不會寫入任何內容，請確認新的數字。
+4. 依主機的狀況接著處理：
+   - 帳號已經備好：還沒測試過的主機，選「只做測試登入與盤點」。
+   - 帳號還不存在：選「重新部署」，平台會用這把金鑰建立帳號。憑證必須是私鑰型並存有公鑰，帳號名稱最多 32 個字元，只能用小寫英文字母、數字、連字號與底線，並以字母或底線開頭。其他憑證請手動準備帳號。
+
+兩種方式都需要對目標資產管理專用帳號的權限，以及掛載這筆憑證的權限。權限只涵蓋部分節點時，匯入檔中填了這一欄的每一台資產，都要至少有一個節點在涵蓋範圍內。兩項權限分別判斷，有一項不符，整批都會被拒絕。
+
+- **這筆憑證能登入掛上它的每一台主機。** 任何人取得它，就能用在全部主機上。每台各用一把金鑰時，影響只限一台。
+- **測試登入會連到主機。** 主機沒有指紋紀錄時，平台會記下看到的指紋，並以這筆憑證登入，見[登入帳號](#登入帳號)。使用密碼時，送出的就是密碼本身。
+- **密碼要連續五台被拒，工作才會停下**，依完成的先後計算。停下後，還在等待的主機不會掛上。中間有主機登入成功或連不到時會重新計數，所以主機狀況不一時，收到錯誤密碼的可能遠多於五台。帳號由目錄服務集中驗證時，這些失敗可能累計在一起而鎖定帳號。請先用少數主機試，重試之前也請核對密碼。
 
 ##### 主機前提
 
@@ -1600,7 +1832,7 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 
 - **第一次連線就會送出它的秘密。** 平台沒有某台主機的指紋時，會記下當時看到的指紋，並立刻以這個帳號的密碼或金鑰登入。也就是說，密碼會送給在該位址回應的那一台。送出前的檢查會列出有幾台屬於這種情形。第一次連線請在可信的網路中進行，並先確認位址正確。主機已有指紋紀錄而指紋不符時，平台會在送出任何秘密之前拒絕。
 - **密碼錯誤會計入主機的鎖定次數。** 每個動作最多把密碼交給 sudo 一次，但主機可能把一次錯誤的密碼計為兩次失敗。在鎖定門檻低的主機上，兩次失敗的動作就可能鎖住帳號。重試前請先確認密碼。
-- **共用帳號先用一台確認。** 多台主機使用同一個登入帳號時，請先以一台確認密碼正確，再送出整批。最近完成的五台都是驗證失敗時，工作會自動停下。計入的情形是登入被拒、sudo 拒絕密碼，以及以密碼測試登入被拒。以金鑰測試登入被拒不計入。停下時只取消還在排隊的主機，另外可能有至多兩台正在進行。從第一台起就都被拒時，最多會連到七台。前面有成功的主機時，總台數會更多。帳號由目錄服務集中鎖定時，這些失敗可能累計在一起。
+- **共用帳號先用一台確認。** 多台主機使用同一個登入帳號時，請先以一台確認密碼正確，再送出整批。最近完成的五台都是驗證失敗時，工作會自動停下。中間有主機成功或連不到時，會重新計數。計入的情形是登入被拒、sudo 拒絕密碼，以及以密碼測試登入被拒。以金鑰測試登入被拒不計入。停下時只取消還在排隊的主機，另外可能有至多兩台正在進行。從第一台起就都被拒時，最多會連到七台。前面有成功的主機時，總台數會更多。帳號由目錄服務集中鎖定時，這些失敗可能累計在一起。
 - **沒有 sudo 權限的帳號會留下紀錄。** 主機會記下一筆未授權的 sudo 嘗試，並可能依設定通知主機管理者。送出前的檢查不會連到主機，因此無法事先得知。
 - **sudo 的輸入輸出紀錄。** 主機有記錄 sudo 輸入時，紀錄會留下平台送出的整份腳本，包括專用帳號名稱、公鑰、識別碼與來源位址。sudo 要求密碼時，密碼直接交給 sudo，不在這份紀錄裡。
 - **工作進行中，請不要在平台上更改這個帳號的名稱。** 平台可能以新名稱登入，稽核紀錄寫的卻是舊名稱。
@@ -1669,10 +1901,11 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 - **「寫入主機時失敗：…」。** 這時已經開始寫入，帳號、公鑰或規則可能已經改變。請看主機回報的訊息，並到主機上核對帳號、它的 `authorized_keys` 與規則檔。排除原因後再重試。
 - **「中斷：主機上的結果不確定」，或訊息指出執行超過時限、主機處理得太慢、被主機要求停下。** 主機上可能做了一部分，也可能已經做完。請重試，平台會先核對主機再接著做。
 - **盤點還沒做完，服務就重新啟動。** 工作只負責發起盤點，之後盤點獨立執行。服務重新啟動會讓它中斷，按「重試…」也不會再發起。重新啟動之後，請到資產上查看盤點結果；顯示中斷時，請在那裡另外再盤點一次。
+- **「已停下：API token 失效」。** 工作由 API token 發起，而那把 token 已撤銷或到期，或它的帳號已不能使用。還在等待的主機已經取消，平台沒有連線。請由有權限的人按「重試…」，或用另一把 token 重新送出這些主機。
 - **短時間內次數過多。** 同一台主機、同一帳號名的測試登入與盤點共用次數限制，幾分鐘內重複操作就可能碰到。如果是建立或重新部署的工作，此時主機上的工作已經完成。「測試登入與盤點」的工作則完全不寫入主機。請等幾分鐘再重試。
 - **主機暫時拒絕連線。** OpenSSH 9.8 起有一項保護：同一來源短時間內多次登入失敗後，會暫時拒絕它的連線。部分發行版預設開啟，例如 Oracle Linux 9 與 Rocky Linux 9。在 Oracle Linux 9.9（OpenSSH 9.9p1）的測試中，約 20 秒後恢復登入。依預設值，單一來源最長 10 分鐘。平台只會顯示「連不到主機」，改密則可能顯示「以目前的憑證登入目標失敗」，這時憑證不一定有錯。請先看主機的 sshd 紀錄有沒有 `penalty`。有的話，修正帳號或金鑰，等一下再重試。頻繁發生時，可由主機管理者評估在 `sshd_config` 用 `PerSourcePenaltyExemptList` 排除平台的位址。排除之後，該來源就不受這項保護。
 - **從哪裡重試，做的事不同。** 主機那一步已經成功、平台上也仍是同一個專用帳號時，工作頁的「重試…」會接著做測試登入與盤點。工作套用了來源清單而測試登入被拒時，會再寫一次主機。資產上的「重試這一台」會重新部署已經部署好的帳號，所以也會再寫一次主機。
-- **送出之後，專用帳號被更換、改了名稱或清除。** 送出時主機已有專用帳號的，工作只處理那一個，接續未完成的建立也一樣。建立的工作在平台上設定好帳號之後，同樣只處理那一個。連線之前發現已經更換或改名時，那一台會停下，不連線，也不改動主機。帳號已被清除時，那一台通常記為略過，不會重新建立。改密與金鑰輪替不算更換。除了移除以外，按「重試…」時仍以原本的帳號為準，會再次停下。要處理現在的專用帳號，或要重新建立，請重新送出工作。移除的工作在重試時會要求重新確認，之後以現在的專用帳號為準。
+- **送出之後，專用帳號被更換、改了名稱或清除。** 送出時主機已有專用帳號的，工作只處理那一個，接續未完成的建立也一樣。建立的工作在平台上設定好帳號之後，同樣只處理那一個。連線之前發現已經更換或改名時，那一台會停下，不連線，也不改動主機。帳號已被清除時，那一台通常記為略過，不會重新建立。改密與金鑰輪替不算更換。除了移除以外，按「重試…」時仍以原本的帳號為準，會再次停下。要處理現在的專用帳號，或要重新建立，請重新送出工作。掛上共用憑證的工作不同：按「重試…」之前帳號已被清除的，會重新掛上這筆憑證。移除的工作在重試時會要求重新確認，之後以現在的專用帳號為準。
 - **「主機的帳號檔旁邊留有未完成的暫存檔」。** BusyBox 主機的帳號工具被強制結束時可能發生。這個檔留著時，整台主機都改不了密碼、建不了帳號。請主機管理者先確認沒有其他程式正在修改帳號，再刪除主機回報訊息裡指出的檔案（例如 `/etc/passwd+`），然後重試。
 - **帳號憑證庫裡留下共用金鑰。** 選擇產生共用金鑰，而每一台的主機步驟都失敗時，金鑰會留在憑證庫。重試同一個工作會沿用它。另開新工作時，再次選擇「產生一把共用的金鑰」才會再產生一把。是否刪除由管理者決定。刪除之前，請確認工作中沒有任何一台的結果是不確定，而且不會再重試這個工作。
 
@@ -1684,6 +1917,43 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 - 主機上：`getent passwd <帳號名稱>` 輸出的整行，以及 `/etc/sudoers.d/custodexa-executor` 的內容。
 
 **這些紀錄只能看出抄錄之後有沒有改變。** 它們不能證明帳號當初是誰建立的。
+
+另外，趁現在的版本還有資料，匯出備份之後的兩份清單。第一份是部署工作的每一台主機。第二份是備份之後建立的資產（包含匯入的），以及設定或更換過專用帳號的資產。請在部署資料夾執行，並把時間換成備份的時間，包含時區。`DB_USER` 與 `DB_NAME` 取自 `.env`。使用外部資料庫時，請用自己的用戶端執行查詢。
+
+```bash
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -v since='2026-01-31 02:00+00' \
+  -U "${DB_USER:?}" -d "${DB_NAME:?}" > host-jobs-since-backup.csv <<'SQL'
+COPY (
+  SELECT j.id AS job, j.action, j.created_at AS submitted_at, j.initiated_by_name AS submitted_by,
+         a.name AS asset, a.host, COALESCE(e.username, j.account_name) AS service_account,
+         i.status, i.reason_code, i.started_at, i.ended_at
+  FROM executor_host_jobs j
+  JOIN executor_host_job_items i ON i.job_id = j.id
+  LEFT JOIN assets a ON a.id = i.asset_id
+  LEFT JOIN asset_accounts e ON e.id = i.executor_account_id
+  WHERE j.created_at >= :'since' OR i.updated_at >= :'since'
+  ORDER BY j.id, a.name
+) TO STDOUT WITH (FORMAT csv, HEADER);
+SQL
+
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -v since='2026-01-31 02:00+00' \
+  -U "${DB_USER:?}" -d "${DB_NAME:?}" > assets-since-backup.csv <<'SQL'
+COPY (
+  SELECT a.name AS asset, a.protocol, a.host, a.port, a.created_at AS asset_created_at,
+         e.username AS service_account, e.created_at AS service_account_set_at,
+         p.origin, p.state, p.deployed_at
+  FROM assets a
+  LEFT JOIN asset_accounts e ON e.asset_id = a.id AND e.purpose = 'executor' AND e.deleted_at IS NULL
+  LEFT JOIN executor_host_provisions p ON p.asset_account_id = e.id
+  WHERE a.deleted_at IS NULL AND (a.created_at >= :'since' OR e.updated_at >= :'since')
+  ORDER BY a.name
+) TO STDOUT WITH (FORMAT csv, HEADER);
+SQL
+```
+
+在第一份清單的 `action` 欄，`provision` 是建立或接管，`attach` 是掛上共用憑證，`verify` 是只做測試登入與盤點。兩個檔案請放在還原會取代的資料夾之外。它們含有主機名稱、位址與帳號名稱，不含密碼或金鑰。
 
 ##### 手動收回存取
 
@@ -1698,12 +1968,13 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 
 ##### 還原資料庫備份之後
 
-主機維持現況，平台則回到備份當時。請核對備份之後部署、移除或重新部署過的主機：
+主機維持現況，平台則回到備份當時。請依[還原之前匯出的兩份清單](#還原或退回舊版之前先保留紀錄)，逐台核對備份之後部署、移除或重新部署過的主機。結果是失敗、中斷或進行中的主機也要核對，因為可能已經做了一部分：
 
 | 備份之後，這台主機 | 會看到的情形 | 處理方式 |
 |---|---|---|
 | 部署過 | 平台沒有這個帳號的紀錄。重新建立時，因為已有同名帳號而停下。 | 請主機管理者確認這是誰的帳號。可以給平台使用時，在該台資產選「接管這個帳號」。還原前的公鑰會留在 `authorized_keys`，直到你自行刪除。無法確認時，保留帳號，也不要接管，見[手動收回存取](#手動收回存取)。 |
 | 移除過 | 平台仍列出這個帳號，但登入失敗。 | 先到主機上確認現在有沒有同名帳號、是誰的。沒有時，重新部署把它建回來，或用「在主機上移除」清掉紀錄。這時留在主機上的家目錄可能被刪除，請先備份資料。 |
+| 只在平台上以匯入或掛上共用憑證設定過專用帳號 | 平台沒有專用帳號的紀錄，匯入的資產也不在。主機沒有改變。 | 先確認還原後執行的版本，以及憑證是否還在憑證庫。不在時請重新建立，**編號可能與原本不同**，使用前請核對名稱、帳號名稱與目前的編號。只匯入缺少的資產。在 1.30.0，把目前的編號填進匯入檔，或選取這筆憑證重新掛上。在 1.29.0，請用舊的匯入範本，再逐台設定專用帳號。 |
 | 換過金鑰或來源限定 | 登入可能失敗，或顯示的限定與主機不同。 | 拿主機上的帳號和抄錄的內容比對。有改變時，請主機管理者先查明原因，再重新部署。接管的帳號另外核對 `authorized_keys` 有沒有不再需要的公鑰行。 |
 
 ##### 退回 1.29.0 之前的版本
@@ -1785,7 +2056,7 @@ migration 那幾行不會出現，因為守衛的判定在 migration 之前。
   baseline schema 已建立：<N> 條 DDL、<M> 條內建告警規則
 ```
 
-**立刻停手**：`docker compose -f docker-compose.yml stop`，不要登入、不要讓使用者進來、
+**立刻停手**：`docker compose stop`，不要登入、不要讓使用者進來、
 不要做任何寫入。成因幾乎都是 §2.2 講的那一格——`.env` 的 `DATA_PATH` 是相對路徑，
 而新版原始碼樹在另一個目錄。原本那份資料還在原目錄、一個位元都沒被動到；
 把 `DATA_PATH` 指回去（或改成絕對路徑）再重來即可，錯的目錄下那份剛被建出來的空資料直接刪掉。
@@ -1800,12 +2071,12 @@ migration 那幾行不會出現，因為守衛的判定在 migration 之前。
 
 ```bash
 # 1. 升級前既有的那些列還在嗎
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
   "SELECT version FROM schema_migrations ORDER BY version"
 
 # 2. 業務列數與 §2.1 備份前記下的數字對得上嗎
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
   "SELECT 'users', count(*) FROM users
    UNION ALL SELECT 'sessions', count(*) FROM sessions
@@ -1830,7 +2101,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 1. **在啟動日誌裡看委託設定的那兩行。** 一行說明有哪些值自 `.env` 讀入資料庫，另一行列出已不再生效的鍵。兩行都不印值。
 
    ```bash
-   docker compose -f docker-compose.yml logs backend | grep KEKTopology
+   docker compose logs backend | grep KEKTopology
    ```
 
    一行都沒有，代表拓撲本來就已設在資料庫裡，或 `.env` 裡本來就沒有那些非秘密鍵。解封不以「有讀入」為前提；下一步會顯示系統實際持有的是什麼。
@@ -2002,7 +2273,7 @@ CRITICAL：單實例鎖由另一個資料庫工作階段持有。本版不支援
 [備份與還原 §2.3](./backup-and-restore.md#23-本文-shell-指令如何取得部署變數動手前先讀)）：
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c "
 SELECT a.pid, a.usename, a.application_name, a.backend_start, a.state, a.state_change
 FROM pg_locks l
@@ -2265,7 +2536,7 @@ worker 持有中、確定遺失）。只看到第一行，表示稽核排空已�
 
 升級後若要退回舊版本，走的是「部署回舊版映像，再還原升級前的備份」，程序見 §4.2。
 
-本版的資料庫有 schema baseline（`20260816_schema_baseline`）與其後的七十一條增量。
+本版的資料庫有 schema baseline（`20260816_schema_baseline`）與其後的七十三條增量。
 其中三十二條列在這裡（`20260824_audit_export_jobs`、`20260825_evidence_offsite`、`20260826_source_ip_forensics`、
 `20260826_db_query_console`、`20260903_security_policies_value_text`、
 `20260903_rotation_evidence_report`、`20260904_windows_local_account_rotation`、`20260905_account_batch_rotation`、`20260906_credential_library`、
@@ -2279,7 +2550,7 @@ worker 持有中、確定遺失）。只看到第一行，表示稽核排空已�
 `20260929_notification_channel_min_severity`、`20260930_identity_group_mappings`、`20261012_daily_review_signoff`、
 `20261115_user_group_name_live_unique`）。
 
-另外三十九條增量不在上面的清單中，因為它們都不提供正式環境的降版路徑：1.18.0 的十八條遷移（`20261016_authz_permission_model`、`20261017_permission_state_attestation`、`20261017_permission_state_event_integrity`、`20261017_role_definitions`、`20261018_system_security_alerts`、`20261019_asset_host_key_address`、`20261020_mapping_observation_times`、`20261018_checkpoint_v4_attestation`、`20261022_credential_job_authorization`、`20261023_credential_recovery_alert`、`20261024_system_alert_delivery_key`、`20261025_host_key_mismatch`、`20261026_security_policy_floor_raises`、`20261027_credential_host_identity`、`20261028_user_release_guidance`、`20261029_credential_ownership`、`20261031_change_secret_scope_columns`、`20261101_scoped_template_builtin_keys`）、1.21.0 的六條遷移（`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261102_asset_account_purpose`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method` 與 `20261103_executor_login_checks`）、1.22.0 的一條遷移（`20261105_keystroke_records`）、1.24.0 的一條遷移（`20261113_api_tokens`）、1.26.0 的一條遷移（`20261118_api_token_role_level`）、1.27.0 的四條遷移（`20261120_notification_delivery_layer`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at` 與 `20261121_targeted_notification`）、1.28.0 的兩條遷移（`20261201_webauthn` 與 `20261201_passkey_admin_alert_mark`），以及 1.29.0 的六條遷移（`20261221_system_alert_skipped_channels`、`20261222_executor_host_jobs`、`20261224_executor_host_source_mode`、`20261224_executor_host_item_account_origin`、`20261224_executor_host_item_provision_origin` 與 `20261224_executor_host_item_provision_ref`）。已套用它們的資料庫不能用管理腳本指回上一版；請還原升級前備份（見 §2.0 的「升到 1.18.0」、「升到 1.21.0」、「升到 1.22.0」、「升到 1.24.0」、「升到 1.26.0」、「升到 1.27.0」、「升到 1.28.0」與「升到 1.29.0」）。要回到 1.18.0 之前的版本，還須照該處說明更換 `JWT_SECRET` 並撤銷長效登入。
+另外四十一條增量不在上面的清單中，因為它們都不提供正式環境的降版路徑：1.18.0 的十八條遷移（`20261016_authz_permission_model`、`20261017_permission_state_attestation`、`20261017_permission_state_event_integrity`、`20261017_role_definitions`、`20261018_system_security_alerts`、`20261019_asset_host_key_address`、`20261020_mapping_observation_times`、`20261018_checkpoint_v4_attestation`、`20261022_credential_job_authorization`、`20261023_credential_recovery_alert`、`20261024_system_alert_delivery_key`、`20261025_host_key_mismatch`、`20261026_security_policy_floor_raises`、`20261027_credential_host_identity`、`20261028_user_release_guidance`、`20261029_credential_ownership`、`20261031_change_secret_scope_columns`、`20261101_scoped_template_builtin_keys`）、1.21.0 的六條遷移（`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261102_asset_account_purpose`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method` 與 `20261103_executor_login_checks`）、1.22.0 的一條遷移（`20261105_keystroke_records`）、1.24.0 的一條遷移（`20261113_api_tokens`）、1.26.0 的一條遷移（`20261118_api_token_role_level`）、1.27.0 的四條遷移（`20261120_notification_delivery_layer`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at` 與 `20261121_targeted_notification`）、1.28.0 的兩條遷移（`20261201_webauthn` 與 `20261201_passkey_admin_alert_mark`）、1.29.0 的六條遷移（`20261221_system_alert_skipped_channels`、`20261222_executor_host_jobs`、`20261224_executor_host_source_mode`、`20261224_executor_host_item_account_origin`、`20261224_executor_host_item_provision_origin` 與 `20261224_executor_host_item_provision_ref`），以及 1.30.0 的兩條遷移（`20261225_executor_token_access` 與 `20261226_executor_bulk_operations`）。已套用它們的資料庫不能用管理腳本指回上一版；請還原升級前備份（見 §2.0 的「升到 1.18.0」、「升到 1.21.0」、「升到 1.22.0」、「升到 1.24.0」、「升到 1.26.0」、「升到 1.27.0」、「升到 1.28.0」、「升到 1.29.0」與「升到 1.30.0」）。要回到 1.18.0 之前的版本，還須照該處說明更換 `JWT_SECRET` 並撤銷長效登入。
 
 **增量 migration 的 `Down` 不作為生產回退手段**，這是本產品的一貫立場，不隨版本增減而改變：
 `Down` 還原的是**結構**，不是資料。它刪掉的欄位與資料表裡有什麼，執行後就沒有第二個來源可補；
@@ -2303,7 +2574,7 @@ baseline 的 `Down` 一律回拒絕錯誤。它建的是**整個資料庫 schema
 啟用過離機儲存的部署，**回退前務必先把帳冊清冊匯出，與備份集同處保管**：
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_dump --data-only -t offsite_objects -U "${DB_USER:?}" -d "${DB_NAME:?}" \
   > "custodexa-offsite-ledger-$(date +%Y%m%d-%H%M).sql"
 ```
@@ -2315,7 +2586,7 @@ docker compose -f docker-compose.yml exec -T postgres \
   或以一句計數確認：
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
     "SELECT count(*) FROM offsite_objects WHERE state = 'local_purged'"
   ```
@@ -2349,7 +2620,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 （§2.1 的備份程序即為完整備份），這裡要做的只是在還原前確認一次：
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_restore --list < "<升級前的備份檔>" | grep 'TABLE DATA public session_commands'
 ```
 
@@ -2402,7 +2673,7 @@ docker compose -f docker-compose.yml exec -T postgres \
   存著它們。**任何退版之前先把它們匯出**，與備份集同保管：
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     pg_dump --data-only -t group_role_mappings -U "${DB_USER:?}" -d "${DB_NAME:?}" \
     > "custodexa-group-role-mappings-$(date +%Y%m%d-%H%M).sql"
   ```
@@ -2427,7 +2698,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 匯出來**，與備份集同保管：
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_dump --data-only -t policy_groups -t policy_clauses -t policy_clause_controls \
     -t policy_clause_annotations -U "${DB_USER:?}" -d "${DB_NAME:?}" \
     > "custodexa-policy-groups-$(date +%Y%m%d-%H%M).sql"
@@ -2493,6 +2764,8 @@ token 名稱快照與加密存放的原始引數留在原處，橫向移動規�
 **委託部署要在第 2 步之前先做完 §4.1 的 `.env` 工作。** 拓撲值必須在舊版啟動之前就在 `.env` 裡，因為那是它唯一會去找的地方。
 
 **從 1.29.0 或更新版退回更早的版本時，先請使用者把 Shared 裡還需要的檔案存到別處，並確認已經存好。** 這要在步驟 1 之前做。停止服務會結束所有連線，平台接著就會嘗試刪除這些連線的檔案。
+
+**從 1.29.0 或更新版退回時，先匯出備份之後在主機上做過哪些事的清單。** 這也要在步驟 1 之前做，因為還原會讓平台失去這些紀錄。指令見[還原或退回舊版之前：先保留紀錄](#還原或退回舊版之前先保留紀錄)。還原之後，照[還原資料庫備份之後](#還原資料庫備份之後)逐台核對清單上的主機。
 
 1. 停止全部服務。**回退前先確認守衛版已停**：`docker compose ps` 沒有 backend 在跑，
    且 §2.3 步驟 5 的連線數查詢為 0。回退目標若是無守衛版，舊版不持鎖，新舊並存不會被攔下；

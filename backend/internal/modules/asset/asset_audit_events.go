@@ -50,7 +50,7 @@ func auditActionForAccountOp(op string) model.AuditAction {
 // Resource 用 asset＋ResourceID＝assetID：帳號無獨立的審計查詢入口，掛在資產下
 // 才能在「這台資產發生過什麼」的既有時間線上被看見；帳號自身以 Details 的
 // account_id/account_username 辨識。
-func writeAssetAccountAudit(sink port.TxSink, tx *gorm.DB, a model.AssetAccountAudit, userID uint, operator string) error {
+func writeAssetAccountAudit(sink port.TxSink, tx *gorm.DB, a model.AssetAccountAudit, userID uint, operator string, refs ...*executorJobRef) error {
 	details := model.AssetAccountAuditDetails{
 		Resource:        "asset_account",
 		AccountID:       a.AccountID,
@@ -63,6 +63,7 @@ func writeAssetAccountAudit(sink port.TxSink, tx *gorm.DB, a model.AssetAccountA
 		SecretSource:    a.SecretSource,
 
 		Source:               a.ExecutorSource,
+		ExecutorEntry:        a.ExecutorEntry,
 		HostCount:            a.HostCount,
 		PreviousAccountID:    a.PreviousAccountID,
 		PreviousCredentialID: a.PreviousCredentialID,
@@ -74,7 +75,17 @@ func writeAssetAccountAudit(sink port.TxSink, tx *gorm.DB, a model.AssetAccountA
 	if status == "" {
 		status = model.StatusSuccess
 	}
-	detailsJSON, err := json.Marshal(details)
+	// 匯入沿用同一批的稽核關聯識別。單台與工作不增加匯入欄位。
+	var payload any = details
+	if len(refs) == 1 && refs[0] != nil && refs[0].importCount > 0 {
+		details.ExecutorEntry = "import"
+		payload = struct {
+			model.AssetAccountAuditDetails
+			ImportID    string `json:"import_id"`
+			ImportCount int    `json:"import_count"`
+		}{details, a.CorrelationID, refs[0].importCount}
+	}
+	detailsJSON, err := json.Marshal(payload)
 	if err != nil {
 		log.Printf("序列化帳號變更詳情失敗: %v", err)
 		detailsJSON = []byte("{}")

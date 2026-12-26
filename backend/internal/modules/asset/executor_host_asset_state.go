@@ -133,7 +133,7 @@ func (s *ExecutorHostJobService) latestItem(ctx context.Context, assetID uint, e
 func (i *hostJobItem) stillCurrent(action string, exec *model.AssetAccount) bool {
 	reverted := slices.ContainsFunc(i.steps, func(v model.ExecutorHostStepResult) bool { return v.Result == model.ExecutorHostStepResultReverted })
 	switch {
-	case reverted, i.ExecutorAccountID == nil && action == model.ExecutorHostActionProvision && exec == nil:
+	case reverted, i.ExecutorAccountID == nil && (action == model.ExecutorHostActionProvision || action == model.ExecutorHostActionAttach) && exec == nil:
 		return exec == nil
 	case i.ExecutorAccountID != nil:
 		return exec != nil && exec.ID == *i.ExecutorAccountID

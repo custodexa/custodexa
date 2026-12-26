@@ -250,7 +250,7 @@
           data-test="action-rotate"
           @click="rotateVisible = true"
         >
-          {{ t('credentials.rotate') }}
+          {{ t(isShared && secretKind === 'ssh_key' ? 'credentials.rotateKey' : 'credentials.rotate') }}
         </el-button>
         <el-button
           v-if="can('credential:bind')"
@@ -335,6 +335,7 @@
         v-model="rotateVisible"
         :credential-id="credential.id"
         :credential-name="displayName"
+        :secret-type="credential.secret_type"
         :binding-count="bindings.length"
         :out-of-scope-count="outOfScopeAssets"
         :executor-count="executorCount"

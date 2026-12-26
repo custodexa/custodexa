@@ -377,7 +377,7 @@ func (e *pgIdentityEnv) serverHostPort(t *testing.T) (string, int) { return serv
 func (e *pgIdentityEnv) seedOwnRecord(t *testing.T) model.AssetHostKey {
 	t.Helper()
 	host, port := e.serverHostPort(t)
-	_, err := e.f.hostKeys.Evaluate(e.f.assetID, host, port, e.f.server.currentHostKey().PublicKey())
+	_, err := e.f.hostKeys.Evaluate(HostKeyDialContext{AssetID: e.f.assetID}, host, port, e.f.server.currentHostKey().PublicKey())
 	require.NoError(t, err)
 	return e.ownRecord(t)
 }

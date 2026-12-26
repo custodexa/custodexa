@@ -218,7 +218,7 @@ func runBindingFailure(t *testing.T) {
 // bindingDB 綁定單元案例所需的最小表。
 func migrateBindingTables(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	require.NoError(t, db.AutoMigrate(&model.AssetHostKey{}, &model.AssetHostKeyMismatch{},
+	require.NoError(t, db.AutoMigrate(&model.Asset{}, &model.AssetHostKey{}, &model.AssetHostKeyMismatch{},
 		&model.ChangeSecretCandidate{}, &model.CredentialRotationMember{}))
 }
 

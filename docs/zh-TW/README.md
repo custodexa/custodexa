@@ -30,6 +30,8 @@
 
 受支援的 Linux 伺服器以安裝包與 `custodexa.sh` 安裝、備份及升級；`scripts/quickstart.sh` 用於開發和 macOS／Windows 試用。
 
+不支援把平台安裝在 CentOS 7。管理腳本需要 Bash 4.4 以上，可用 `bash --version` 查詢。CentOS 7 仍可作為被平台管理的主機。
+
 磁碟：至少 40 GB 可用空間，其中 Docker 資料目錄約需 10 GB。錄影與備份另外計算，增長估算見[容量與儲存規劃](./QUICKSTART.md#6-容量與儲存規劃)。升級到 1.23.0 需要額外的可用空間來轉換資料庫：約資料庫大小的兩倍，再加 2 GiB（[細節](./ops/upgrade-sop.md#把內建資料庫轉換到-postgresql-18)）。
 
 從 1.14.0 起，發行版的下載引導腳本會取得最新版安裝包與 `SHA256SUMS`、核對安裝包 SHA-256、解壓到 `/opt/custodexa`，再開啟管理選單：

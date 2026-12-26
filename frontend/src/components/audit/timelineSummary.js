@@ -6,6 +6,7 @@
  * 顯示得出這一列（時間、類別、對象都在），不得漏字、不得吐 raw i18n key、
  * 更不得整頁壞掉。
  */
+import { hostAuditSummary } from '@/utils/executorHostAudit'
 import { t, te } from '@/i18n'
 
 /** 後端 `type` 值域（六類，字串固定，與 backend TimelineEventType 對齊） */
@@ -48,6 +49,30 @@ export function summaryText(event) {
     ? code.slice(SUMMARY_PREFIX.length)
     : code
   const params = { ...(event?.params || {}) }
+  if (params.resource === 'asset') {
+    // 單台請求沒有交易明細的 operation。只有專用帳號本身的 PUT、DELETE 使用這兩種摘要。
+    if ((suffix === 'audit_log.update' || suffix === 'audit_log.delete') &&
+        /^\/api\/v1\/assets\/\d+\/executor$/.test(params.path)) {
+      const clear = suffix === 'audit_log.delete'
+      if (params.status === 'success') {
+        return t(clear ? 'auditorWorkbench.events.executorClear' : 'auditorWorkbench.events.executorSet')
+      }
+      const action = t(clear ? 'assetExecutor.clear' : 'assetExecutor.set')
+      return [t('assetExecutor.title'), action, statusLabel(params.status)].filter(Boolean).join(' · ')
+    }
+    if (suffix === 'audit_log.create' && params.operation === 'executor_set') return t('auditorWorkbench.events.executorSet')
+    if (suffix === 'audit_log.delete' && params.operation === 'executor_clear') return t('auditorWorkbench.events.executorClear')
+  }
+  if (suffix.startsWith('audit_log.') && (event.details || params.details)) {
+    const summary = hostAuditSummary({ ...event, ...params, action: suffix.slice('audit_log.'.length) })
+    if (summary) return summary
+  }
+  if (suffix === 'audit_log.login' && event.api_token_id && params.status === 'denied') {
+    return t('auditLogs.viaBadge') + ' · ' + statusLabel(params.status)
+  }
+  if (suffix === 'audit_log.cancel' && params.resource === 'executor_host_job') {
+    return t('executorHost.audit.cancelRequested')
+  }
   if (params.resource) params.resource = resourceLabel(params.resource)
 
   // 不掛規則的告警種類（`rule_id` 為 NULL、`rule_name` 存機器碼）：

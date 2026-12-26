@@ -10,7 +10,7 @@
  */
 import { isDatabaseProtocol, PROTOCOL_DEFAULT_PORTS } from '@/utils/protocol'
 
-/** 範本與欄位說明的 13 欄（順序即範本欄序） */
+/** 範本與欄位說明的 14 欄（順序即範本欄序） */
 export const BULK_FIELDS = [
   'name',
   'protocol',
@@ -25,6 +25,7 @@ export const BULK_FIELDS = [
   'k8s_namespace',
   'rdp_security',
   'db_tls_mode',
+  'executor_credential_id',
 ]
 
 /** 必填欄（k8s_namespace 另為 k8s 協定必填） */
@@ -50,6 +51,8 @@ export function fieldApplies(field, protocol) {
     case 'db_name':
     case 'db_tls_mode':
       return isDatabaseProtocol(protocol)
+    case 'executor_credential_id':
+      return protocol === 'ssh'
     case 'rdp_security':
       return protocol === 'rdp'
     case 'k8s_namespace':
@@ -72,6 +75,8 @@ export function newRow(protocol = 'ssh') {
     host: '',
     port: '',
     credential_id: null,
+    executor_credential_id: null,
+    executor_ref: null,
     // 伺服端回顯的憑證（名稱、帳號名）：該憑證不在相容清單時仍要顯示得出來
     credential_ref: null,
     tags: '',
@@ -101,6 +106,8 @@ export function duplicateRow(row) {
     port: row.port,
     credential_id: row.credential_id,
     credential_ref: row.credential_ref,
+    executor_credential_id: row.executor_credential_id,
+    executor_ref: row.executor_ref,
     tags: row.tags,
     node_ids: [...row.node_ids],
     node_paths: [...row.node_paths],
@@ -131,6 +138,7 @@ const TEXT_FIELDS = [
 export function isBlankRow(row) {
   return (
     TEXT_FIELDS.every((f) => String(row[f] ?? '').trim() === '') &&
+    row.executor_credential_id == null &&
     row.credential_id == null &&
     !row.node_ids.length &&
     !row.node_paths.length &&
@@ -156,6 +164,16 @@ export function applyProtocolChange(row, protocol) {
       row.hints = { ...row.hints, [field]: 'fieldCleared' }
       cleared.push(field)
     }
+  }
+  if (
+    !fieldApplies('executor_credential_id', protocol) &&
+    (row.executor_credential_id != null || row.raw.executor_credential_id)
+  ) {
+    row.executor_credential_id = null
+    row.executor_ref = null
+    delete row.raw.executor_credential_id
+    row.hints.executor_credential_id = 'fieldCleared'
+    cleared.push('executor_credential_id')
   }
   return cleared
 }
@@ -210,6 +228,9 @@ export function rowToPayload(row, { includeAccessPolicy = true } = {}) {
     rdp_security: row.rdp_security,
     db_tls_mode: row.db_tls_mode,
   }
+  if (row.executor_credential_id != null) payload.executor_credential_id = row.executor_credential_id
+  else if (row.raw.executor_credential_id)
+    localErrors.push({ field: 'executor_credential_id', code: 'VALIDATION_ASSET_IMPORT_FIELD_FORMAT', params: {} })
   // 無存取政策權限點：送出列不帶此鍵（伺服端對帶非空值者整批拒絕）
   if (!includeAccessPolicy) delete payload.access_policy
   if (row.node_paths.length) payload.node_paths = [...row.node_paths]
@@ -231,6 +252,10 @@ export function rowFromReport(report) {
   row.credential_id = v.credential_id ?? null
   row.credential_ref = report.resolved?.credential || null
   if (v.credential_id == null && raw.credential_id) row.raw = { credential_id: raw.credential_id }
+  row.executor_credential_id = v.executor_credential_id ?? null
+  row.executor_ref = report.resolved?.executor || null
+  if (row.executor_credential_id == null && raw.executor_credential_id)
+    row.raw.executor_credential_id = raw.executor_credential_id
   row.tags = v.tags || ''
   row.node_ids = [...(v.node_ids || [])]
   row.node_paths = [...(v.node_paths || [])]
@@ -251,8 +276,12 @@ export function rowFromReport(report) {
 export function importPayloadFromPreview(source, preview) {
   return {
     source,
+    ...(Object.keys(preview.executor_totals || {}).length
+      ? { confirmed_executor_totals: { ...preview.executor_totals } }
+      : {}),
     rows: preview.rows.map((r) => {
       const values = { ...r.values }
+      if (values.executor_credential_id == null) delete values.executor_credential_id
       const paths = values.node_paths?.length ? values.node_paths : r.resolved?.node_paths || []
       values.node_ids = [...(values.node_ids || [])]
       values.node_paths = [...paths]
@@ -266,7 +295,7 @@ export function countVerifyWithoutCa(rows) {
   return rows.filter((r) => isDatabaseProtocol(r.protocol) && DB_TLS_VERIFY_MODES.includes(r.db_tls_mode)).length
 }
 
-/** CSV 範本：UTF-8 BOM＋13 欄機器欄名（必填以 * 標示）、只有表頭 */
+/** CSV 範本：UTF-8 BOM＋14 欄機器欄名（必填以 * 標示）、只有表頭 */
 export function templateCsv() {
   const header = BULK_FIELDS.map((f) => (REQUIRED_FIELDS.includes(f) ? `*${f}` : f)).join(',')
   return `\uFEFF${header}\r\n`

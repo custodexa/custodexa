@@ -13,7 +13,7 @@
     >
       <el-table-column
         label="#"
-        width="56"
+        :width="narrow ? 46 : 56"
         fixed="left"
       >
         <template #default="{ row }">
@@ -33,7 +33,7 @@
 
       <el-table-column
         :label="`${t('common.name')}*`"
-        width="160"
+        :width="narrow ? 126 : 160"
         fixed="left"
       >
         <template #default="{ row }">
@@ -41,8 +41,9 @@
             class="cell"
             :data-cell="`${row.key}-name`"
           >
-            <el-input
+            <BulkEditor
               v-model="row.name"
+              type="el-input"
               size="small"
               :class="{ 'is-error': hasErr(row, 'name') }"
               data-test="bulk-name"
@@ -54,14 +55,15 @@
 
       <el-table-column
         :label="`${t('common.protocol')}*`"
-        width="120"
+        :width="narrow ? 94 : 120"
       >
         <template #default="{ row }">
           <div
             class="cell"
             :data-cell="`${row.key}-protocol`"
           >
-            <el-select
+            <BulkEditor
+              type="el-select"
               :model-value="row.protocol"
               size="small"
               :class="{ 'is-error': hasErr(row, 'protocol') }"
@@ -74,7 +76,7 @@
                 :label="p"
                 :value="p"
               />
-            </el-select>
+            </BulkEditor>
             <CellMessages :messages="errs(row, 'protocol')" />
           </div>
         </template>
@@ -82,15 +84,16 @@
 
       <el-table-column
         :label="`${t('assets.host')}*`"
-        width="150"
+        :width="narrow ? 144 : 150"
       >
         <template #default="{ row }">
           <div
             class="cell"
             :data-cell="`${row.key}-host`"
           >
-            <el-input
+            <BulkEditor
               v-model="row.host"
+              type="el-input"
               size="small"
               class="mono-input"
               :class="{ 'is-error': hasErr(row, 'host') }"
@@ -103,14 +106,15 @@
 
       <el-table-column
         :label="t('assets.port')"
-        width="120"
+        :width="narrow ? 92 : 120"
       >
         <template #default="{ row }">
           <div
             class="cell"
             :data-cell="`${row.key}-port`"
           >
-            <el-input
+            <BulkEditor
+              type="el-input"
               :model-value="row.port"
               size="small"
               inputmode="numeric"
@@ -126,14 +130,16 @@
 
       <el-table-column
         :label="t('assets.credentialSection.title')"
-        width="250"
+        :width="narrow ? 193 : 250"
       >
         <template #default="{ row }">
           <div
             class="cell"
             :data-cell="`${row.key}-credential_id`"
           >
-            <el-select
+            <BulkEditor
+              type="el-select"
+              :display="credentialPreview(row)"
               :model-value="row.credential_id ?? ''"
               size="small"
               filterable
@@ -152,9 +158,36 @@
                 :label="credentialLabel(c)"
                 :value="c.id"
               />
-            </el-select>
+            </BulkEditor>
             <CellMessages :messages="errs(row, 'credential_id')" />
             <CellHint :hint="row.hints.credential_id" />
+          </div>
+        </template>
+      </el-table-column>
+
+      <el-table-column
+        :label="t('assets.bulk.executor.label')"
+        :width="narrow ? 220 : 238"
+      >
+        <template #default="{ row }">
+          <div
+            class="cell"
+            :data-cell="row.key+'-executor_credential_id'"
+          >
+            <BulkExecutorPicker
+              v-if="row.protocol === 'ssh' || row.executor_credential_id != null || row.raw.executor_credential_id"
+              :row="row"
+              :options="row.protocol==='ssh' ? executorOptions : []"
+              :invalid="hasErr(row,'executor_credential_id')"
+              :resolved="executors[row.key]"
+              :loading="!credentials.ssh && !sshLoadFailed"
+              :load-failed="sshLoadFailed"
+              @retry="emit('retry-ssh')"
+              @pick="c=>setExecutor(row,c)"
+            />
+            <NotApplicable v-else />
+            <CellMessages :messages="errs(row,'executor_credential_id')" />
+            <CellHint :hint="row.hints.executor_credential_id" />
           </div>
         </template>
       </el-table-column>
@@ -168,7 +201,9 @@
             class="cell"
             :data-cell="`${row.key}-nodes`"
           >
-            <el-tree-select
+            <BulkEditor
+              type="el-tree-select"
+              :display="row.node_ids.map(id => nodeNames.get(id) || id).join(', ') || row.node_paths.join(';')"
               :model-value="row.node_ids"
               :data="nodeOptions"
               :props="{ label: 'name', children: 'children' }"
@@ -198,8 +233,9 @@
             class="cell"
             :data-cell="`${row.key}-tags`"
           >
-            <el-autocomplete
+            <BulkEditor
               v-model="row.tags"
+              type="el-autocomplete"
               size="small"
               :fetch-suggestions="tagSuggestions"
               :trigger-on-focus="false"
@@ -221,8 +257,9 @@
             class="cell"
             :data-cell="`${row.key}-description`"
           >
-            <el-input
+            <BulkEditor
               v-model="row.description"
+              type="el-input"
               size="small"
               :class="{ 'is-error': hasErr(row, 'description') }"
             />
@@ -240,8 +277,10 @@
             class="cell"
             :data-cell="`${row.key}-access_policy`"
           >
-            <el-select
+            <BulkEditor
               v-model="row.access_policy"
+              type="el-select"
+              :display="accessPolicyEnumLabels[row.access_policy] || t('assets.inheritPolicy')"
               size="small"
               :empty-values="[null, undefined]"
               :disabled="accessPolicyReadonly"
@@ -258,7 +297,7 @@
                 :label="label"
                 :value="value"
               />
-            </el-select>
+            </BulkEditor>
             <CellMessages :messages="errs(row, 'access_policy')" />
           </div>
         </template>
@@ -273,9 +312,10 @@
             class="cell"
             :data-cell="`${row.key}-db_name`"
           >
-            <el-input
+            <BulkEditor
               v-if="editable(row, 'db_name')"
               v-model="row.db_name"
+              type="el-input"
               size="small"
               :class="{ 'is-error': hasErr(row, 'db_name') }"
             />
@@ -299,8 +339,10 @@
               v-if="editable(row, 'db_tls_mode')"
               class="with-icon"
             >
-              <el-select
+              <BulkEditor
                 v-model="row.db_tls_mode"
+                :display="optionText(DB_TLS_OPTIONS, row.db_tls_mode)"
+                type="el-select"
                 size="small"
                 :empty-values="[null, undefined]"
                 :class="{ 'is-error': hasErr(row, 'db_tls_mode') }"
@@ -312,7 +354,7 @@
                   :label="t(o.label)"
                   :value="o.value"
                 />
-              </el-select>
+              </BulkEditor>
               <el-tooltip
                 v-if="DB_TLS_VERIFY_MODES.includes(row.db_tls_mode)"
                 :content="t('assets.bulk.caAfterImport')"
@@ -342,9 +384,11 @@
             class="cell"
             :data-cell="`${row.key}-rdp_security`"
           >
-            <el-select
+            <BulkEditor
               v-if="editable(row, 'rdp_security')"
               v-model="row.rdp_security"
+              :display="optionText(RDP_OPTIONS, row.rdp_security)"
+              type="el-select"
               size="small"
               :empty-values="[null, undefined]"
               :class="{ 'is-error': hasErr(row, 'rdp_security') }"
@@ -355,7 +399,7 @@
                 :label="t(o.label)"
                 :value="o.value"
               />
-            </el-select>
+            </BulkEditor>
             <NotApplicable v-else />
             <CellMessages :messages="errs(row, 'rdp_security')" />
             <CellHint :hint="row.hints.rdp_security" />
@@ -372,9 +416,10 @@
             class="cell"
             :data-cell="`${row.key}-k8s_namespace`"
           >
-            <el-input
+            <BulkEditor
               v-if="editable(row, 'k8s_namespace')"
               v-model="row.k8s_namespace"
+              type="el-input"
               size="small"
               :class="{ 'is-error': hasErr(row, 'k8s_namespace') }"
               data-test="bulk-k8s-namespace"
@@ -385,7 +430,7 @@
               >
                 <span class="required-mark">*</span>
               </template>
-            </el-input>
+            </BulkEditor>
             <NotApplicable v-else />
             <CellMessages :messages="errs(row, 'k8s_namespace')" />
             <CellHint :hint="row.hints.k8s_namespace" />
@@ -431,7 +476,9 @@
  * 不適用該列協定的欄呈「—」且不可編輯；但 CSV 帶進來的不適用值要讓使用者看得到、清得掉，
  * 故「有值」時仍開放編輯，清空後才收成「—」。
  */
-import { h, ref, nextTick, computed } from 'vue'
+import { useBulkEditor } from './useBulkEditor'
+import BulkExecutorPicker from './BulkExecutorPicker.vue'
+import { h, ref, nextTick, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Info } from 'lucide-vue-next'
 import { accessPolicyEnumLabels } from '@/utils/policyFormat'
@@ -450,14 +497,24 @@ const props = defineProps({
   lines: { type: Object, default: () => ({}) },
   // 協定 → 相容的共用憑證清單
   credentials: { type: Object, default: () => ({}) },
+  sshLoadFailed: Boolean,
+  executors: { type: Object, default: () => ({}) },
   nodeOptions: { type: Array, default: () => [] },
   tagNames: { type: Array, default: () => [] },
 })
 
-const emit = defineEmits(['protocol-change', 'duplicate', 'remove'])
+const emit = defineEmits(['retry-ssh', 'protocol-change', 'duplicate', 'remove'])
 
 const { t } = useI18n()
 const rootRef = ref(null)
+const BulkEditor = useBulkEditor(() => props.rows.length > 40)
+// 1024 寬時先讓專用帳號欄完整入鏡，其後的欄位仍在表格內水平捲動。
+const narrow = ref(window.innerWidth < 1190)
+function updateWidth() {
+  narrow.value = window.innerWidth < 1190
+}
+onMounted(() => window.addEventListener('resize', updateWidth))
+onUnmounted(() => window.removeEventListener('resize', updateWidth))
 // 無存取政策權限點：連線政策欄停用，送出列也不帶此鍵（見 rowToPayload）
 const accessPolicyReadonly = computed(() => !can(ACCESS_POLICY_PERM))
 
@@ -519,11 +576,50 @@ function credentialOptionsFor(row) {
   return [extra, ...list]
 }
 
+const nodeNames = computed(() => {
+  const names = new Map()
+  function collect(nodes) {
+    for (const node of nodes) {
+      names.set(node.id, node.name)
+      if (node.children) collect(node.children)
+    }
+  }
+  collect(props.nodeOptions)
+  return names
+})
+
+function optionText(options, value) {
+  const option = options.find(item => item.value === value)
+  return option ? t(option.label) : value
+}
+
+function credentialPreview(row) {
+  if (row.credential_id == null) return row.raw.credential_id || t('assets.bulk.credentialLater')
+  const c = credentialOptionsFor(row).find(item => item.id === row.credential_id)
+  return credentialLabel(c)
+}
+
+const executorOptions = computed(() =>
+  (props.credentials.ssh || []).filter(
+    (c) =>
+      c.scope === 'shared' &&
+      (c.purpose === 'executor' || (!c.purpose && c.binding_count === 0)) &&
+      ['password', 'ssh_key'].includes(c.secret_type) &&
+      c.actions?.bind?.allowed !== false
+  )
+)
+function setExecutor(row, c) {
+  row.executor_credential_id = c?.id ?? null
+  row.executor_ref = c
+  delete row.raw.executor_credential_id
+  delete row.hints.executor_credential_id
+}
+
 function setCredential(row, value) {
   row.credential_id = value === '' || value == null ? null : value
   const picked = (props.credentials[row.protocol] || []).find((c) => c.id === row.credential_id)
   row.credential_ref = picked ? { id: picked.id, name: credentialDisplayName(picked), username: picked.username } : null
-  row.raw = {}
+  delete row.raw.credential_id
   row.hints = { ...row.hints, credential_id: undefined }
 }
 
@@ -556,8 +652,8 @@ async function focusCell(key, field) {
   await nextTick()
   const cell = rootRef.value?.querySelector(`[data-cell="${key}-${field}"]`)
   if (!cell) return
-  cell.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
-  cell.querySelector('input')?.focus()
+  cell.querySelector('input,button')?.focus({ preventScroll: true })
+  cell.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
 }
 
 defineExpose({ focusCell })
@@ -572,6 +668,33 @@ defineExpose({ focusCell })
 
 .table :deep(.el-table__cell) {
   vertical-align: top;
+}
+
+.cell :deep(.editor-preview) {
+  display: block;
+  width: 100%;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-blank);
+  color: var(--el-text-color-regular);
+  font-size: var(--el-font-size-extra-small);
+}
+
+.cell :deep(.select-preview) {
+  position: relative;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cell :deep(.select-preview input) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
 }
 
 .line {

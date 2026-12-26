@@ -2,6 +2,7 @@
 // 解析順序、無效存值、fallback 鏈確定性、三語 key 對齊、document metadata、
 // singleton locale 汙染防護（順序獨立）
 import { describe, it, expect, afterEach, vi } from 'vitest'
+import { executorPlural } from './executorPlural'
 import i18n, {
   DEFAULT_LOCALE,
   LANG_STORAGE_KEY,
@@ -211,6 +212,13 @@ describe('locale 訊息語法（linked message 轉義）', () => {
   // 修掉了一個既有實例（filter 佔位符位置的 apiError 三語譯文寫了「OR（|）」，
   // 實際渲染成「…不可位於 OR（」）。要用複數形請登記於下方清單。
   const PLURAL_KEYS = new Set([
+    ...Object.keys(executorPlural),
+    'credentials.rotateDialog.key.summary',
+    'credentials.rotateDialog.key.groupHint',
+    'credentials.rotateDialog.key.executorTitle',
+    'credentials.rotateDialog.key.executorBody',
+    'credentials.rotateDialog.key.outOfScopeHint',
+    'credentials.impact.ackRotateKey',
     'assets.riskCount',
     'format.durationDays',
     'format.durationHours',
@@ -225,6 +233,7 @@ describe('locale 訊息語法（linked message 轉義）', () => {
     'transportPreflight.db_reject',
     'transportPreflight.rdp_reject',
     'transportPreflight.vnc_reject',
+    'assets.bulk.executor.quantity',
   ])
 
   it.each(['zh-TW', 'en-US', 'ja-JP'])('%s 的字面 | 僅出現於已登記的複數訊息', (name) => {
@@ -244,6 +253,14 @@ describe('locale 訊息語法（linked message 轉義）', () => {
 
   // en 的命中筆數曾寫死複數（「1 entries matched」）：登記為複數 key 之後，
   // 單複數兩支都必須真的選對——只驗其中一支等於沒驗
+  it('匯入摘要的英文台數使用正確單複數', () => {
+    setLanguage('en-US')
+    expect(t('assets.bulk.executor.quantity', 1)).toBe('1 host')
+    expect(t('assets.bulk.executor.quantity', 2)).toBe('2 hosts')
+    setLanguage(DEFAULT_LOCALE)
+    localStorage.removeItem(LANG_STORAGE_KEY)
+  })
+
   it('命中筆數的英文單複數各自選對分支', () => {
     setLanguage('en-US')
     expect(t('ldapDirectory.matched', 1)).toBe('1 entry matched')

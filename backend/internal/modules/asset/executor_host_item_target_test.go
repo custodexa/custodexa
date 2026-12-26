@@ -91,6 +91,7 @@ func newTargetEnv(h targetHost, login string) *targetEnv {
 	inventory.UseExecutorIdentity(f.assets, limiter)
 	t.Cleanup(inventory.wg.Wait)
 	checks := NewExecutorLoginCheckService(db, f.assets, keys, audit.NewTxSink(), limiter)
+	checks.UseInitiatorRecheck(allowTokenRecheck{}, allowExecutorScope{})
 	e := &targetEnv{h: h, inventory: inventory, checks: checks, itemEnv: &itemEnv{executorFixture: f, t: t}}
 	e.asset, err = f.assets.Create(WithSystemCaller(context.Background()), &CreateAssetRequest{Name: "target", Protocol: model.ProtocolSSH,
 		Host: h.name, Port: 22, Username: login, Password: h.data.Passwords[login], CreatedBy: 1})

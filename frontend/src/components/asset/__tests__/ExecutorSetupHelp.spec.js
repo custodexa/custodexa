@@ -29,6 +29,7 @@ describe('ExecutorSetupHelp', () => {
     const wrapper = mountHelp()
     await wrapper.get('[data-test="executor-help-toggle"]').trigger('click')
     const body = wrapper.get('[data-test="executor-help-body"]').text()
+    expect(body).not.toContain('Windows')
     expect(body).toContain('authorized_keys')
     expect(wrapper.get('[data-test="executor-help-sudo"]').text()).toContain('NOPASSWD: /usr/sbin/chpasswd')
   })
@@ -74,4 +75,16 @@ describe('ExecutorSetupHelp', () => {
       expect(/\b(tar|TAR_OPTIONS|env_reset)\b/.test(text)).toBe(false)
     }
   })
+})
+
+it('Windows 僅列本機帳號、通道權限與文件，不顯示 Linux 範例或插槽', () => {
+  const w = mount(ExecutorSetupHelp, {
+    global: { plugins: [ElementPlus] },
+    props: { expanded: true, windowsFamily: true },
+    slots: { 'read-rule': '<pre>sudo ALL=</pre>' },
+  })
+  expect(w.text()).toContain('不需要加公鑰')
+  expect(w.text()).toContain('本機 Administrators 群組')
+  expect(w.text()).not.toMatch(/sudo ALL=|authorized_keys|chpasswd/)
+  expect(w.find('pre').exists()).toBe(false)
 })

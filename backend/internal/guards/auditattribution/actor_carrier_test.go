@@ -24,14 +24,22 @@ import (
 
 // carrierExempt 不帶 API token 標示的組法：鍵為「相對路徑#函式#型別」。
 var carrierExempt = map[string]string{
-	"internal/modules/asset/host_inventory_service.go#HostAccountInventoryService.writeDoneAudit#InventoryActor": "盤點結束留痕以發起者身分寫入：盤點在背景工作執行，發起路由也不開放 API token",
-	"internal/modules/asset/executor_host_item.go#hostItemRun.loadAndRun#InventoryActor":                         "主機動作在背景工作執行，以授權脈絡記下的發起者身分寫入；發起的路由不開放 API token",
-	"internal/modules/identity/mapping_rule_preview.go#mappingWriteFromChange#Operator":                          "映射規則變更的影響預覽，只計算不寫入，不產生稽核列",
-	"internal/modules/identity/assignment_guard.go#systemOperator#Operator":                                      "系統操作者（閒置自動停用等背景工作），沒有請求",
+	"internal/modules/asset/asset_service.go#AssetService.testSSHDirect#HostKeyDialContext":                                          "資產連線測試的路由不開放 API token",
+	"internal/modules/asset/change_secret_runner.go#ChangeSecretRunner.bindingCallback#HostKeyDialContext":                           "改密由計劃的背景工作執行，依設計不帶建立計劃的 token；立即執行的路由不開放 API token",
+	"internal/modules/asset/credential_rotation_run.go#memberHostKeyDialContext#HostKeyDialContext":                                  "憑證輪替由背景工作執行；發起的路由不開放 API token",
+	"internal/modules/asset/hostkey_identity_retry.go#ChangeSecretRetryRunner.retryIdentityGuard#HostKeyDialContext":                 "改密的背景重試，沒有請求",
+	"internal/modules/asset/hostkey_identity_takeover_member.go#CredentialRotationService.verifyConfirmedMember#HostKeyDialContext":  "確認主機身分後的背景驗證；確認的路由不開放 API token",
+	"internal/modules/asset/hostkey_identity_takeover_verify.go#ChangeSecretRetryRunner.verifyConfirmedCandidate#HostKeyDialContext": "確認主機身分後的背景驗證；確認的路由不開放 API token",
+	"internal/modules/asset/hostkey_identity_verify.go#ChangeSecretRunner.candidateVerifyGuard#HostKeyDialContext":                   "改密的背景驗證，沒有請求",
+	"internal/modules/session/sftp_service.go#FileOpContext.hostKeyDialContext#HostKeyDialContext":                                   "檔案傳輸的路由不開放 API token",
+	"internal/sessionfiles/source_vnc.go#vncSource.connect#HostKeyDialContext":                                                       "圖形連線的檔案下載，連線入口不開放 API token",
+	"internal/sshproxy/establish.go#Handler.establishTerminal#HostKeyDialContext":                                                    "終端連線入口不開放 API token",
+	"internal/modules/identity/mapping_rule_preview.go#mappingWriteFromChange#Operator":                                              "映射規則變更的影響預覽，只計算不寫入，不產生稽核列",
+	"internal/modules/identity/assignment_guard.go#systemOperator#Operator":                                                          "系統操作者（閒置自動停用等背景工作），沒有請求",
 }
 
 // carrierLowerBound 掃到的操作者結構型別數下界：掃描退化時空集合會假綠。
-const carrierLowerBound = 9
+const carrierLowerBound = 10
 
 type carrierLiteral struct {
 	key   string // 相對路徑#函式#型別

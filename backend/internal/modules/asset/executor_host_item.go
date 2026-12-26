@@ -47,6 +47,8 @@ type ExecutorHostItemService struct {
 	executors *AssetExecutorService
 	checks    hostLoginChecker
 	inventory hostInventoryInitiator
+	// tokens 登錄專用帳號時重取 API token 當下的授權，由工作服務帶入
+	tokens APITokenRecheckPort
 
 	lockWait time.Duration
 	// runHost 撥號、提權並執行腳本；測試可替換
@@ -106,6 +108,7 @@ func (r *hostItemRun) loadAndRun(itemID uint) error {
 	if err := s.db.First(&r.job, r.item.JobID).Error; err != nil {
 		return err
 	}
+	token := hostJobToken(&r.job)
 	if err := json.Unmarshal([]byte(r.item.StepResults), &r.steps); err != nil {
 		return r.fail(model.ExecutorHostStepRegister, model.ExecutorHostUnexpected)
 	}
@@ -117,8 +120,9 @@ func (r *hostItemRun) loadAndRun(itemID uint) error {
 	if err != nil {
 		return r.end(model.ExecutorHostItemCancelled, "", model.ExecutorHostAuthorizationRevoked)
 	}
-	r.initiator = initiatorContext(auth)
-	r.actor = InventoryActor{UserID: auth.ActorID, Username: auth.ActorName, HostJobID: r.job.ID}
+	// 只帶歸因標示，不代表這是一次 API token 請求：既有服務寫的稽核都有標示，而依請求判斷的逐台告警不會各發一則
+	r.initiator = model.WithAuditAttribution(initiatorContext(auth), token)
+	r.actor = InventoryActor{UserID: auth.ActorID, Username: auth.ActorName, APIToken: token, HostJobID: r.job.ID, HostItemID: r.item.ID}
 	return r.run()
 }
 
@@ -171,6 +175,11 @@ func (r *hostItemRun) run() error {
 	case model.ExecutorHostActionRemove:
 		_, err := r.hostAction()
 		return err
+	case model.ExecutorHostActionAttach:
+		if ended, err := r.attach(); ended || err != nil {
+			return err
+		}
+		withInventory = true
 	case model.ExecutorHostActionVerify:
 		if ended, err := r.sameExecutor(); ended || err != nil {
 			return err
@@ -216,7 +225,7 @@ func (r *hostItemRun) sameExecutor() (ended bool, err error) {
 func (r *hostItemRun) replaced() bool {
 	id := r.item.ExecutorAccountID
 	if id == nil {
-		return r.job.Action != model.ExecutorHostActionProvision
+		return r.job.Action != model.ExecutorHostActionProvision && r.job.Action != model.ExecutorHostActionAttach
 	}
 	if *id != r.exec.ID {
 		return true
@@ -307,7 +316,17 @@ func (r *hostItemRun) endFields(status, step, reason string) map[string]any {
 
 func (r *hostItemRun) end(status, step, reason string) error {
 	r.ending = r.endFields(status, step, reason)
-	return r.update(r.s.db, r.ending)
+	return r.finish()
+}
+
+// finish 寫入主機動作以外的收尾；沒有連過主機就結束的，同一交易補一筆稽核。
+func (r *hostItemRun) finish() error {
+	return r.s.db.Transaction(func(tx *gorm.DB) error {
+		if err := r.update(tx, r.ending); err != nil {
+			return err
+		}
+		return auditHostNotConnected(r.s.executors.accounts.auditTx, tx, r.item.ID)
+	})
 }
 
 func (r *hostItemRun) skip(reason string) error {
@@ -337,7 +356,7 @@ func (r *hostItemRun) closeUnexpected() error {
 func (r *hostItemRun) settle() error {
 	switch {
 	case r.open == nil && r.ending != nil:
-		return r.update(r.s.db, r.ending)
+		return r.finish()
 	case r.open != nil && r.reported != nil && !r.reported.succeeded():
 		return r.closeHost(*r.reported)
 	}

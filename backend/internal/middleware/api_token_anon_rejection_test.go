@@ -13,8 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// API token 認證失敗沿用既有的有界匿名留痕：同一來源大量送不存在、已撤銷、來源不符的 token，
+// API token 認證失敗沿用既有的有界匿名留痕：同一來源大量送不存在、已撤銷的 token，
 // 逐筆列受限流上界約束，逾界部分進聚合摘要，列上的原因碼可追溯到真實原因；對外一律同一個未認證錯誤碼。
+// 來源不符另有回應與留痕，見 api_token_source_rejection_test.go。
 func TestAPITokenAuthFailuresUseBoundedAnonymousAudit(t *testing.T) {
 	const shots = 300
 	params := anonRejectionParams{
@@ -48,14 +49,6 @@ func TestAPITokenAuthFailuresUseBoundedAnonymousAudit(t *testing.T) {
 		t.Fatal("測試 token 構造失敗")
 	}
 	shoot(unknown)
-	// 來源不符：所屬帳號限定來源網段，請求來源不在其中
-	if err := f.db.Model(&model.User{}).Where("id = ?", f.owner.ID).Update("allowed_cidrs", "10.0.0.0/8").Error; err != nil {
-		t.Fatal(err)
-	}
-	shoot(f.plain)
-	if err := f.db.Model(&model.User{}).Where("id = ?", f.owner.ID).Update("allowed_cidrs", "").Error; err != nil {
-		t.Fatal(err)
-	}
 	// 已撤銷
 	op := identity.Operator{UserID: f.owner.ID, Username: f.owner.Username,
 		Principal: authz.NewPrincipal(f.owner.ID, authz.TokenFacts{SubjectKind: model.KindHuman}, nil)}
@@ -86,20 +79,13 @@ func TestAPITokenAuthFailuresUseBoundedAnonymousAudit(t *testing.T) {
 	if byReason[identity.APITokenReasonNotFound] == 0 || byReason[identity.APITokenReasonRevoked] == 0 {
 		t.Fatalf("原因碼應可追溯：%v", byReason)
 	}
-	sourceReason := ""
 	for reason, n := range byReason {
 		if n > int(params.PerKeyBurst) {
 			t.Fatalf("原因 %s 逐筆列 %d 超過同來源上界 %.0f", reason, n, params.PerKeyBurst)
 		}
-		if reason != identity.APITokenReasonNotFound && reason != identity.APITokenReasonRevoked {
-			sourceReason = reason
-		}
-	}
-	if sourceReason == "" {
-		t.Fatalf("來源不符應有自己的原因碼：%v", byReason)
 	}
 
-	// 窗結束後，三種原因各自的逾界次數落成聚合列
+	// 窗結束後，兩種原因各自的逾界次數落成聚合列
 	clock.advance(2 * time.Minute)
 	bearerRequest(r, http.MethodGet, "/api/v1/assets", f.plain)
 	aggregated := map[string]float64{}
@@ -111,7 +97,7 @@ func TestAPITokenAuthFailuresUseBoundedAnonymousAudit(t *testing.T) {
 			aggregated[reason] += n
 		}
 	}
-	for _, reason := range []string{identity.APITokenReasonNotFound, identity.APITokenReasonRevoked, sourceReason} {
+	for _, reason := range []string{identity.APITokenReasonNotFound, identity.APITokenReasonRevoked} {
 		if want := float64(shots - byReason[reason]); aggregated[reason] < want {
 			t.Errorf("原因 %s 的聚合次數 %v, want >= %v", reason, aggregated[reason], want)
 		}

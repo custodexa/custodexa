@@ -19,12 +19,12 @@ import (
 	"github.com/custodexa/backend/internal/apierror"
 )
 
-// importColumns 第一版的 13 欄（範本欄序）
+// importColumns 14 欄（範本欄序）
 var importColumns = []string{
 	importFieldName, importFieldProtocol, importFieldHost, importFieldPort,
 	importFieldCredentialID, importFieldTags, importFieldNodes, importFieldDescription,
 	importFieldAccessPolicy, importFieldDBName, importFieldK8sNamespace,
-	importFieldRDPSecurity, importFieldDBTLSMode,
+	importFieldRDPSecurity, importFieldDBTLSMode, importFieldExecutor,
 }
 
 // utf8BOM UTF-8 位元組順序標記（Excel 另存「CSV UTF-8」會帶）
@@ -58,7 +58,7 @@ func ParseImportCSV(data []byte) (*ImportBatch, error) {
 		return nil, &ImportFileError{Code: apierror.CodeAssetImportEmpty}
 	}
 	if err != nil {
-		return nil, malformed(1)
+		return nil, malformedCSVRecord(err, 0)
 	}
 	columns, ferr := parseImportHeader(header)
 	if ferr != nil {
@@ -66,17 +66,24 @@ func ParseImportCSV(data []byte) (*ImportBatch, error) {
 	}
 
 	batch := &ImportBatch{Source: ImportSourceCSV}
-	line := 1 // 表頭已佔第 1 列；全空記錄也佔一列。
+	embeddedLines := 0
+	for _, cell := range header {
+		embeddedLines += strings.Count(cell, "\n")
+	}
 	for {
 		rec, rerr := r.Read()
 		if errors.Is(rerr, io.EOF) {
 			break
 		}
 		if rerr != nil {
-			return nil, malformed(line + 1)
+			return nil, malformedCSVRecord(rerr, embeddedLines)
 		}
-		line++
-		// encoding/csv 會跳過完全空白的實體行；Excel 的全空列會寫成逗號分隔的記錄。
+		// FieldPos 保留 encoding/csv 略過的空白列，扣除儲存格內換行才是試算表列號。
+		physical, _ := r.FieldPos(0)
+		line := physical - embeddedLines
+		for _, cell := range rec {
+			embeddedLines += strings.Count(cell, "\n")
+		}
 		if blankRecord(rec) {
 			continue
 		}
@@ -106,8 +113,14 @@ func ParseImportCSV(data []byte) (*ImportBatch, error) {
 	return batch, nil
 }
 
-// malformed 解析器錯誤 → CSV_MALFORMED（列號取最後成功讀取記錄之後一列）
-func malformed(line int) *ImportFileError {
+// malformedCSVRecord 以格式錯誤那筆記錄的試算表起始列號回報。
+func malformedCSVRecord(err error, embeddedLines int) *ImportFileError {
+	// StartLine 含前面的空白列，不受本列引號內的換行影響。
+	var parse *csv.ParseError
+	line := 1
+	if errors.As(err, &parse) {
+		line = parse.StartLine - embeddedLines
+	}
 	return &ImportFileError{Code: apierror.CodeAssetImportCSVMalformed, Params: map[string]any{"line": line}}
 }
 
@@ -185,7 +198,7 @@ func csvRecordToRow(rec, columns []string, line int) (ImportRow, map[string]stri
 				continue
 			}
 			row.Port = &n
-		case importFieldCredentialID:
+		case importFieldCredentialID, importFieldExecutor:
 			if v == "" {
 				continue
 			}
@@ -195,7 +208,11 @@ func csvRecordToRow(rec, columns []string, line int) (ImportRow, map[string]stri
 				errs = append(errs, fieldErr(col, apierror.CodeAssetImportFieldFormat))
 				continue
 			}
-			row.CredentialID = &n
+			if col == importFieldExecutor {
+				row.ExecutorCredentialID = &n
+			} else {
+				row.CredentialID = &n
+			}
 		case importFieldTags:
 			row.Tags = v
 		case importFieldNodes:

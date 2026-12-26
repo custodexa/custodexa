@@ -187,6 +187,9 @@ func importReferencedNodeIDs(rows []ImportRow, lk *importLookups) []uint {
 // recheckImportScopeTx 提交交易內（拓撲序列化鎖之後、憑證列鎖之前）以交易內視圖重算逐列範圍。
 // 任一列不過回該列的 importTxRowError（整批回滾）；全部通過時範圍化主體的每台補涵蓋審計。
 func (s *AssetService) recheckImportScopeTx(ctx context.Context, tx *gorm.DB, prepared []*preparedAsset, rows []ImportRowReport) error {
+	if err := s.checkExecutorNodes(ctx, tx, rows); err != nil {
+		return err
+	}
 	sc := &importScope{}
 	if err := s.importCredentialScope(ctx, tx, sc, preparedCredentialIDs(prepared)); err != nil {
 		return err
@@ -231,6 +234,9 @@ func (s *AssetService) recheckImportScopeTx(ctx context.Context, tx *gorm.DB, pr
 				}
 			}
 			return &importTxRowError{index: i, err: errImportNodeUnavailable, path: importUserNodePath(paths, currentPaths[id])}
+		}
+		if sc.credOut[p.executorCredentialID] {
+			return &importTxRowError{index: i, err: errImportCredentialUnavailable, executor: true}
 		}
 		if p.sharedCredentialID != 0 && sc.credOut[p.sharedCredentialID] {
 			return &importTxRowError{index: i, err: errImportCredentialUnavailable}

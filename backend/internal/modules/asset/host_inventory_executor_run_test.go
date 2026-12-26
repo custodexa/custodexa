@@ -249,3 +249,31 @@ func TestInventoryExecutorLockOrdering(t *testing.T) {
 		assert.Less(t, time.Duration(done.Load()), 50*time.Millisecond+100*time.Millisecond)
 	})
 }
+
+// 以 token 對沒有專用帳號的資產發起盤點照常受理，以預設登入帳號連線；盤點紀錄與稽核帶 token。
+func TestInventoryTokenWithoutExecutorUsesDefaultAccount(t *testing.T) {
+	e := newExecInvEnv(t, false)
+	e.svc.collect = defaultInventoryCollector
+	e.svc.UseAPITokenRecheck(usableToken{}, &jobScope{outside: map[uint]bool{}, limited: map[uint]bool{}})
+	actor := invAdmin
+	actor.APIToken = model.APITokenRef{ID: 61, Name: "ci-deploy"}
+	_, err := e.svc.Initiate(e.assetID, actor)
+	require.NoError(t, err)
+	e.svc.Wait()
+	attempts := e.srv.authAttempts()
+	require.NotEmpty(t, attempts, "盤點有連到主機")
+	for _, a := range attempts {
+		assert.Equal(t, delegTargetUser, a.user)
+	}
+	var scan model.HostAccountScan
+	require.NoError(t, e.db.Where("asset_id = ?", e.assetID).First(&scan).Error)
+	require.NotNil(t, scan.APITokenID)
+	assert.EqualValues(t, 61, *scan.APITokenID)
+	var rows []model.AuditLog
+	require.NoError(t, e.db.Where("asset_id = ? AND action IN ?", e.assetID, []model.AuditAction{model.ActionInventoryScan, model.ActionInventoryScanDone}).Find(&rows).Error)
+	require.Len(t, rows, 2)
+	for _, r := range rows {
+		require.NotNil(t, r.APITokenID, r.Action)
+		assert.EqualValues(t, 61, *r.APITokenID)
+	}
+}

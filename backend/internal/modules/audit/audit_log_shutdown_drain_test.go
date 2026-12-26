@@ -213,3 +213,76 @@ func countFallbackLines(t *testing.T, dir string) int {
 	}
 	return total
 }
+
+func TestShutdownExpiredEmpty(t *testing.T) {
+	s := newDrainTestService(t, false)
+	logs := captureLog(t)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	s.wg.Add(1)
+	go func() { <-s.drainAbort; s.wg.Done() }()
+	require.NoError(t, s.Shutdown(ctx))
+	require.NotContains(t, logs.String(), "稽核佇列排空逾時")
+}
+
+func TestShutdownExpiredWorkerBatch(t *testing.T) {
+	s := newDrainTestService(t, false)
+	s.wg.Add(1)
+	s.inFlight.Add(1)
+	go func() { defer s.wg.Done(); <-s.drainAbort; s.drainOnShutdown(0, []*model.AuditLog{{}}) }()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var drain *ShutdownDrainError
+	require.ErrorAs(t, s.Shutdown(ctx), &drain)
+	require.Equal(t, 1, drain.Lost())
+}
+
+func TestOutboxStopPreservesAuditTime(t *testing.T) {
+	w := &SystemAlertOutboxWorker{stopCh: make(chan struct{}), doneCh: make(chan struct{})}
+	w.startOnce.Do(func() {})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// 主機工作已用完可等待的時間。通知尚未送完也要讓出剩下的時間。
+	timer := time.AfterFunc(time.Second, func() { close(w.doneCh) })
+	defer timer.Stop()
+	start := time.Now()
+	w.StopContext(ctx)
+	require.Less(t, time.Since(start), 500*time.Millisecond)
+	select {
+	case <-w.stopCh:
+	default:
+		t.Fatal("未停止通知")
+	}
+}
+
+// 期限到時還在寫的批次，即使在寬限期內結束，也要看逐列重試是否成功。
+func TestShutdownExpiredBatchWriteFailure(t *testing.T) {
+	for _, fallback := range []bool{false, true} {
+		s := newDrainTestService(t, fallback)
+		s.writeBatch = func([]*model.AuditLog) error { <-s.drainAbort; return fmt.Errorf("sink unavailable") }
+		s.wg.Add(1)
+		s.inFlight.Add(1)
+		go func() { defer s.wg.Done(); s.flushBatch(0, []*model.AuditLog{{}}) }()
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		var drain *ShutdownDrainError
+		require.ErrorAs(t, s.Shutdown(ctx), &drain)
+		require.Equal(t, 1, drain.Unflushed)
+		require.Zero(t, drain.InFlight)
+		if fallback {
+			require.Equal(t, 1, drain.FallbackFiled)
+		} else {
+			require.Equal(t, 1, drain.Lost())
+		}
+	}
+}
+
+func TestShutdownReportsFailedPreFlush(t *testing.T) {
+	s := newDrainTestService(t, false)
+	enqueueRows(t, s, 1)
+	s.writeBatch = func([]*model.AuditLog) error { return fmt.Errorf("sink unavailable") }
+	require.NoError(t, s.FlushQueued(context.Background()))
+	var drain *ShutdownDrainError
+	require.ErrorAs(t, s.Shutdown(context.Background()), &drain)
+	require.Equal(t, 1, drain.Lost())
+}

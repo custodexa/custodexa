@@ -22,6 +22,7 @@ setup() {
   : >"$DG/events"
   printf 'true 0001-01-01T00:00:00Z\n' >"$DG/running"
   printf '2026-09-30T01:00:00.000000000Z\n' >"$DG/started"
+  echo "0 false" >"$DG/exit"
   : >"$DG/logs.since"
   : >"$DG/logs.all"
   printf '0\n' >"$DG/conns"
@@ -75,15 +76,26 @@ case $1 in
   container)
     [ -s "$DG/running" ] || exit 1
     case $* in
+      *ExitCode*) echo "$(cat "$DG/exit") $(cat "$DG/started") false" ;;
       *StartedAt*) cat "$DG/started" ;;
       *) cat "$DG/running" ;;
     esac
     exit 0 ;;
   logs)
     case " $* " in
-      *" --since $(cat "$DG/started") "*) cat "$DG/logs.since" ;;
+      *" --since $(cat "$DG/started") "*)
+        if [ -f "$DG/logs.fragment" ]; then
+          head -n 1 "$DG/logs.since" >&2
+          cat "$DG/logs.fragment"
+          tail -n +2 "$DG/logs.since" >&2
+        else
+          cat "$DG/logs.since" >&2
+        fi
+        [ ! -f "$DG/logs.stdout" ] || cat "$DG/logs.stdout"
+        echo read >>"$DG/log.reads" ;;
       *) cat "$DG/logs.all" ;;
     esac
+    [ ! -e "$DG/logs.rc" ] || exit 1
     exit 0 ;;
   compose)
     printf 'compose %s\n' "$*" >>"$DG/events"
@@ -234,6 +246,7 @@ stop_steps() {
     . "$2/lib/backup_ref.sh"; . "$2/lib/upgrade_output.sh"; . "$2/lib/stop_check.sh"
     CX_ROOT=$3 CX_UP_KIND=package CX_OVERLAYS=""
     cx_bk_vars
+    CX_LOG_FILE="$DG/check.log"
     cx_up_stop 5 && cx_up_gone 6' _ "$1" "$SRC" "$ROOT"
 }
 
@@ -288,4 +301,309 @@ SCREEN
   [ "$status" -eq 1 ] && [[ $output == *"[FAIL]  6/13  The connections of the application account could not be read"* ]] \
     || { echo "$output"; return 1; }
   ! grep -q ' start \| up ' "$FAKE_DOCKER_LOG"
+}
+
+@test "stop accepts only four confirmed zero counts and logs the exception" {
+  local zero='稽核佇列排空逾時：0 列未確認落地（已降級寫檔 0 列、worker 持有中未回報 0 列、確定遺失 0 列）'
+  clock 0 11
+  printf '%s\n' "$zero" >"$DG/logs.since"
+  stop_steps en
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  grep -F "$zero" "$DG/check.log"
+}
+
+@test "stop refuses each nonzero count, malformed counts and a loss before a zero line" {
+  local zero='稽核佇列排空逾時：0 列未確認落地（已降級寫檔 0 列、worker 持有中未回報 0 列、確定遺失 0 列）' line
+  for line in "${zero/：0/：10}" "${zero/寫檔 0/寫檔 1}" "${zero/回報 0/回報 2}" "${zero/遺失 0/遺失 3}" "${zero/：0/：x0}" "${zero/遺失 0/遺失 ?}" "$DRAIN_LINE"$'\n'"$zero"; do
+    clock 0 11
+    printf '%s\n' "$line" >"$DG/logs.since"
+    stop_steps en
+    [ "$status" -eq 1 ] || { echo "$line $output"; return 1; }
+    [[ $output == *"audit"* ]] || return 1
+  done
+}
+
+drain_begin='2026/12/25 19:08:50 收到關閉訊號，開始優雅關閉...'
+drain_empty='2026/12/25 19:08:55 警告: 稽核佇列排空逾時：0 列未確認落地（已降級寫檔 0 列、worker 持有中未回報 0 列、確定遺失 0 列）'
+drain_abort='2026/12/25 19:08:55 Worker 2: 排空期限已到，停止取列（本輪已排空 10 列；手上 0 列未寫庫，其中 0 列已降級寫檔）'
+drain_batch='2026/12/25 19:08:51 Worker 1: 批次寫入失敗（10 條），逐列隔離後 8 條入庫、2 條仍失敗；錯誤: test sink unavailable'
+
+check_shutdown() {
+  local expected=$1
+  shift
+  printf '%s\n' "$@" >"$DG/logs.since"
+  clock 0 11
+  stop_steps en
+  [ "$status" -eq "$expected" ] || { cat "$DG/logs.since"; echo "$output"; return 1; }
+  if [ "$expected" = 1 ]; then
+    [[ $output == *"not all audit records"* ]] || return 1
+    [[ $output != *"test sink unavailable"* ]] || return 1
+  fi
+}
+
+@test "old backend: empty hands and successful retries allow a zero timeout" {
+  check_shutdown 0 "$drain_begin" "${drain_batch/8 條入庫、2/10 條入庫、0}" "$drain_abort" "$drain_empty"
+}
+
+@test "old backend: a worker holding three rows overrides a zero timeout even after the report" {
+  check_shutdown 1 "$drain_begin" "$drain_empty" "${drain_abort/手上 0/手上 3}"
+}
+
+@test "old backend: two failed retries during shutdown override a zero timeout" {
+  check_shutdown 1 "$drain_begin" "$drain_batch" "$drain_empty"
+  check_shutdown 1 "$drain_begin" "${drain_batch/Worker 1/Worker -1}" "$drain_empty"
+}
+
+@test "old backend: failures before shutdown do not block" {
+  check_shutdown 0 "$drain_batch" "$drain_begin" "$drain_empty"
+}
+
+@test "shutdown evidence: failed rows block even when the queue drained in time" {
+  check_shutdown 1 "$drain_begin" "$drain_batch" '稽核日誌服務已優雅關閉，佇列已排空'
+}
+
+@test "old backend: unparseable worker counts block a zero timeout" {
+  local line
+  for line in "${drain_abort/手上 0/手上 ?}" "${drain_abort/其中 0/其中 x}" "${drain_batch/2 條仍/? 條仍}" "${drain_batch/8 條入庫/X 條入庫}"; do
+    check_shutdown 1 "$drain_begin" "$line" "$drain_empty" || return 1
+  done
+}
+
+@test "old backend: overflow and unfinished flush during shutdown block a zero timeout" {
+  local line
+  for line in \
+    '警告: 稽核日誌 channel 滿載且檔案降級已關閉，本筆日誌丟棄' \
+    '警告: 稽核日誌 channel 滿載，降級至檔案備份' \
+    '警告: 收回金鑰材料前寫出稽核佇列失敗: 稽核佇列寫出未在期限內完成: context deadline exceeded' \
+    '錯誤: 寫入 fallback 檔案失敗: test sink unavailable' \
+    '錯誤: 稽核列逐列重試仍失敗（GET /example，status=403）: test sink unavailable'; do
+    check_shutdown 1 "$drain_begin" "2026/12/25 19:08:51 $line" "$drain_empty" || return 1
+  done
+}
+
+drain_end='2026/12/25 19:08:56 伺服器關閉過程有未完成項目，以非零碼結束'
+
+@test "shutdown evidence: forced exit, OOM and incomplete status stop the upgrade" {
+  local info
+  for info in '137 false' '0 true' '143 false' '2 false' '1 false' '0 unknown'; do
+    echo "$info" >"$DG/exit"
+    clock 0 11
+    stop_steps en
+    [ "$status" -eq 1 ] || { echo "$info $output"; return 1; }
+  done
+}
+
+@test "shutdown evidence: exit one needs the final line and still checks for lost rows" {
+  echo '1 false' >"$DG/exit"
+  check_shutdown 0 "$drain_begin" "$drain_empty" "$drain_end"
+  check_shutdown 1 "$drain_begin" "$drain_end" "$drain_batch"
+}
+
+@test "shutdown evidence: unreadable or partial docker logs block with the existing explanation" {
+  touch "$DG/logs.rc"
+  local line
+  for line in '' "$drain_empty"; do
+    printf '%s\n' "$line" >"$DG/logs.since"
+    clock 0 11
+    stop_steps en
+    [ "$status" -eq 1 ] && [[ $output == *'backend log could not be read'* ]] || { echo "$output"; return 1; }
+  done
+}
+
+@test "shutdown evidence: synchronous audit has no queue report" {
+  check_shutdown 0 "$drain_begin" '伺服器已優雅關閉'
+}
+
+@test "shutdown evidence: still sealed since startup" {
+  check_shutdown 0 '[Seal] KEK_PROVIDER=local：已封存啟動，段 2 延後至解封' "$drain_begin" '伺服器已優雅關閉'
+}
+
+@test "shutdown evidence: notification timeout alone is not an audit failure" {
+  check_shutdown 0 "$drain_begin" '[NotificationOutbox] 關機排空逾時，未完成的列保留於資料庫待重啟續送'
+}
+
+@test "shutdown evidence: an already stopped backend can resume" {
+  echo 'false 2026-09-30T02:16:13.123456789Z' >"$DG/running"
+  gate en
+  [ "$status" -eq 0 ]
+  check_shutdown 0 "$drain_begin" '伺服器已優雅關閉'
+}
+
+@test "shutdown evidence: starting the old services and stopping cleanly clears the last failure" {
+  clock 0 11
+  echo '137 false' >"$DG/exit"
+  stop_steps en
+  [ "$status" -eq 1 ] && [[ $output == *'start backend guacd frontend'* ]] || return 1
+  docker compose start backend guacd frontend
+  echo '0 false' >"$DG/exit"
+  echo '2026-09-30T03:00:00Z' >"$DG/started"
+  printf '%s\n' "$drain_begin" "$drain_batch" >"$DG/logs.all"
+  check_shutdown 0 "$drain_begin" '伺服器已優雅關閉'
+}
+
+audit_path='2026/12/25 19:08:51 [Audit] Worker 1 接收日誌：demo /example/'
+gin_path='[GIN] 2026/12/25 - 19:08:51 | 200 | 1ms | 192.0.2.1 | GET "/example/"'
+startup_text='Custodexa 後端服務啟動成功'
+completed_text='伺服器關閉過程有未完成項目，以非零碼結束'
+
+@test "request text: startup words do not change the current shutdown" {
+  local prefix
+  for prefix in "$audit_path" "$gin_path"; do
+    check_shutdown 1 "$drain_begin" "$prefix$startup_text" "$drain_batch" || return 1
+  done
+}
+
+@test "request text: access and audit fields cannot confirm exit one" {
+  local prefix
+  echo '1 false' >"$DG/exit"
+  for prefix in "$audit_path" "$gin_path"; do
+    printf '%s\n' "$drain_begin" "$prefix$completed_text" >"$DG/logs.since"
+    clock 0 11
+    stop_steps en
+    [ "$status" -eq 1 ] || return 1
+  done
+}
+
+@test "request text: audit and access fields are not write failures" {
+  local prefix
+  for prefix in "$audit_path" "$gin_path" '2026/12/25 19:08:51 [SystemAlert] 通道 2（'; do
+    check_shutdown 0 "$drain_begin" "${prefix}稽核日誌 channel 滿載" "${prefix}稽核佇列排空逾時" "${prefix}排空期限已到，停止取列" || return 1
+  done
+}
+
+@test "request text: a multiline path does not reset shutdown" {
+  check_shutdown 1 "$drain_begin" "$audit_path"$'\n'"2026/12/25 19:08:52 $startup_text" "$drain_batch"
+}
+
+@test "request text: a completion line without a shutdown step is insufficient" {
+  echo '1 false' >"$DG/exit"
+  local lines
+  for lines in "$drain_begin"$'\n'"$audit_path"$'\n'"$drain_end" "$audit_path"$'\n'"$drain_end" "$drain_begin"$'\n'"$drain_end"$'\n2026/12/25 19:08:56 服務中斷（:8080）: stopped'; do
+    printf '%s\n' "$lines" >"$DG/logs.since"
+    clock 0 11
+    stop_steps en
+    [ "$status" -eq 1 ] || return 1
+  done
+}
+
+@test "request text: retain the server warning and joined resource errors" {
+  local line
+  for line in '2026/12/25 19:08:55 警告: ' '2026/12/25 19:08:55 收束步驟 "段 2 資源" 未乾淨完成: seal: 釋放 "auditService" 失敗: ' 'seal: 釋放 "auditService" 失敗: '; do
+    check_shutdown 1 "$drain_begin" "$line${DRAIN_LINE#*02:15:30 }" || return 1
+  done
+}
+
+@test "request text: a listener shutdown error can confirm a nonzero exit without a queue" {
+  echo '1 false' >"$DG/exit"
+  check_shutdown 0 "$drain_begin" '2026/12/25 19:08:55 收束步驟 "主監聽" 未乾淨完成: context deadline exceeded' "$drain_end"
+}
+
+drain_step='2026/12/25 19:08:55 收束步驟 "主監聽" 未乾淨完成: context deadline exceeded'
+
+incomplete_shutdown() {
+  echo '1 false' >"$DG/exit"
+  printf '%s\n' "$@" >"$DG/logs.since"
+  clock 0 11
+  stop_steps en
+  [ "$status" -eq 1 ] && [[ $output == *'Stopping the services failed'* ]]
+}
+
+@test "exit one: a later database query on stdout does not invalidate completion" {
+  echo '1 false' >"$DG/exit"
+  printf '%s\n' $'\r' '2026/12/25 19:08:56 /app/internal/modules/policy/security_policy_service.go:1113 record not found' \
+    '[4243.605ms] [rows:0] SELECT * FROM "security_policies"' >"$DG/logs.stdout"
+  check_shutdown 0 "$drain_begin" "$drain_step" "$drain_end"
+}
+
+@test "exit one: later background messages on stderr do not invalidate completion" {
+  echo '1 false' >"$DG/exit"
+  check_shutdown 0 "$drain_begin" "$drain_step" "$drain_end" '2026/12/25 19:08:56 [NotificationOutbox] context canceled'
+}
+
+@test "exit one: stdout cannot supply the terminal line" {
+  echo "$drain_end" >"$DG/logs.stdout"
+  incomplete_shutdown "$drain_begin" "$drain_step"
+}
+
+@test "exit one: stdout cannot supply the signal, step or timeout" {
+  echo "$drain_begin" >"$DG/logs.stdout"
+  incomplete_shutdown "$drain_step" "$drain_end" || return 1
+  printf '%s\n' "$drain_step" "$drain_empty" >"$DG/logs.stdout"
+  incomplete_shutdown "$drain_begin" "$drain_end"
+}
+
+@test "exit one: completion and audit checks share one read" {
+  echo '1 false' >"$DG/exit"
+  check_shutdown 0 "$drain_begin" "$drain_step" "$drain_end" || return 1
+  [ "$(wc -l <"$DG/log.reads")" -eq 1 ]
+}
+
+@test "exit one: the failed step needs a timestamp" {
+  incomplete_shutdown "$drain_begin" "${drain_step#*19:08:55 }" "$drain_end"
+}
+
+@test "exit one: the terminal line needs a timestamp" {
+  incomplete_shutdown "$drain_begin" "$drain_step" "$completed_text"
+}
+
+@test "exit one: a timeout and terminal line without a shutdown signal are insufficient" {
+  incomplete_shutdown "$drain_empty" "$drain_end"
+}
+
+@test "exit one: the failure must precede completion and follow the signal" {
+  incomplete_shutdown "$drain_begin" "$drain_end" "$drain_step" || return 1
+  incomplete_shutdown "$drain_step" "$drain_begin" "$drain_end"
+}
+
+@test "shutdown evidence: a repeated signal cannot erase a failed write" {
+  check_shutdown 1 "$drain_begin" "$drain_batch" "$drain_begin" "$drain_empty"
+}
+
+@test "shutdown evidence: a warning quoted inside another message is ordinary text" {
+  check_shutdown 0 "$drain_begin" '2026/12/25 19:08:51 [SystemAlert] 通道 2（警告: 稽核日誌 channel 滿載，降級至檔案備份）'
+}
+
+@test "exit one: only stderr reports failed writes after completion" {
+  echo '1 false' >"$DG/exit"
+  check_shutdown 1 "$drain_begin" "$drain_step" "$drain_end" "$drain_batch" || return 1
+  echo "$drain_batch" >"$DG/logs.stdout"
+  check_shutdown 0 "$drain_begin" "$drain_step" "$drain_end"
+}
+
+resource_step='2026/12/25 19:08:55 收束步驟 "段 2 資源" 未乾淨完成: '
+session_error='seal: 釋放 "sessionFiles" 失敗: context deadline exceeded'
+audit_error='seal: 釋放 "auditService" 失敗: context canceled'
+
+@test "shutdown evidence: an unterminated SQL fragment cannot hide a failed batch" {
+  printf 'INSERT INTO audit_logs VALUES (%016384d' 1 >"$DG/logs.fragment"
+  check_shutdown 1 "$drain_begin" "$drain_batch"
+}
+
+@test "exit one: a resource deadline without individual releases blocks shutdown" {
+  incomplete_shutdown "$drain_begin" "${resource_step}context deadline exceeded" "$drain_end" || return 1
+  incomplete_shutdown "$drain_begin" "$drain_step" "${resource_step}context deadline exceeded" "$drain_empty" "$drain_end"
+}
+
+@test "exit one: a resource error must start with a named release" {
+  local err
+  for err in "context: $session_error" 'seal: 釋放 "" 失敗: context deadline exceeded' 'seal: 釋放 "other" 時 panic: stopped'; do
+    incomplete_shutdown "$drain_begin" "$resource_step$err" "$drain_end" || return 1
+  done
+}
+
+@test "exit one: an audit release error other than a drain timeout blocks shutdown" {
+  incomplete_shutdown "$drain_begin" "$resource_step$audit_error" "$drain_end"
+}
+
+@test "exit one: a joined audit error or panic overrides a session release" {
+  incomplete_shutdown "$drain_begin" "$resource_step$session_error" "$audit_error" "$drain_end" || return 1
+  incomplete_shutdown "$drain_begin" "$resource_step$session_error" 'seal: 釋放 "auditService" 時 panic: stopped' "$drain_end"
+}
+
+@test "exit one: session release and confirmed audit timeouts allow shutdown" {
+  echo '1 false' >"$DG/exit"
+  local timeout="seal: 釋放 \"auditService\" 失敗: ${drain_empty#*警告: }"
+  check_shutdown 0 "$drain_begin" "$resource_step$session_error" "$drain_end" || return 1
+  check_shutdown 0 "$drain_begin" "$resource_step$timeout" "$drain_end" || return 1
+  check_shutdown 0 "$drain_begin" "$resource_step$session_error" "$timeout" "$drain_end"
 }

@@ -17,8 +17,9 @@ import (
 // 封閉清單、預設拒絕：未登錄、查無路由（樣板路徑為空）、登錄為不開放、或三項任一不是認得的已分類值，
 // 一律不開放。開放而為 immediate 的路由只有列在 apiTokenImmediateOutboundExceptions 時才開放。
 // 每一條已註冊的路由都必須在此登錄（守衛以路由清冊雙向比對）；新增路由時預設登錄為不開放、兩項分類為
-// unclassified，要開放就必須先分類。只有程式化管理所需、且不會讓平台以保存的秘密對外連線、不改動外部
-// 服務目的地以致秘密或證據外流、不回傳機敏內容的管理與設定端點才登錄為開放。
+// unclassified，要開放就必須先分類。只有程式化管理所需、不改動外部服務目的地以致秘密或證據外流、不回傳機敏
+// 內容的管理與設定端點才登錄為開放。會讓平台以保存的秘密對外連線的動作原則上不開放，開放的逐條列在
+// apiTokenImmediateOutboundExceptions 並附理由。
 // 內容另以 testdata/api-token-route-scope.tsv 逐條對照。
 //
 // 性質決定以 API token 認證的請求計入哪些授權角色：性質恰為讀時計入全部授權角色，其他一律只計入層級為
@@ -140,7 +141,7 @@ var apiTokenRouteRegistry = map[string]APITokenRouteClass{
 	"GET /api/v1/assets/:id/account-inventory":                                      {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"POST /api/v1/assets/:id/account-inventory/findings/:findingId/ignore":          {RouteAccessOpen, RouteNatureWrite, RouteOutboundNone},
 	"POST /api/v1/assets/:id/account-inventory/findings/:findingId/reopen":          {RouteAccessOpen, RouteNatureWrite, RouteOutboundNone},
-	"POST /api/v1/assets/:id/account-inventory/scans":                               {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
+	"POST /api/v1/assets/:id/account-inventory/scans":                               {RouteAccessOpen, RouteNatureWrite, RouteOutboundImmediate},
 	"GET /api/v1/assets/:id/accounts":                                               {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"GET /api/v1/assets/:id/accounts/:accountId":                                    {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"POST /api/v1/assets/:id/accounts":                                              {RouteAccessOpen, RouteNatureWrite, RouteOutboundDeferred},
@@ -150,9 +151,9 @@ var apiTokenRouteRegistry = map[string]APITokenRouteClass{
 	"POST /api/v1/assets/:id/accounts/:accountId/set-default":                       {RouteAccessOpen, RouteNatureWrite, RouteOutboundDeferred},
 	"DELETE /api/v1/assets/:id/executor":                                            {RouteAccessOpen, RouteNatureWrite, RouteOutboundDeferred},
 	"GET /api/v1/assets/:id/executor":                                               {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
-	"PUT /api/v1/assets/:id/executor":                                               {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
+	"PUT /api/v1/assets/:id/executor":                                               {RouteAccessOpen, RouteNatureWrite, RouteOutboundDeferred},
 	"GET /api/v1/assets/:id/executor/login-check":                                   {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
-	"POST /api/v1/assets/:id/executor/login-check":                                  {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
+	"POST /api/v1/assets/:id/executor/login-check":                                  {RouteAccessOpen, RouteNatureWrite, RouteOutboundImmediate},
 	"GET /api/v1/assets/:id/executor/public-key":                                    {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"DELETE /api/v1/assets/:id/files":                                               {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
 	"GET /api/v1/assets/:id/files":                                                  {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
@@ -283,13 +284,13 @@ var apiTokenRouteRegistry = map[string]APITokenRouteClass{
 	"GET /api/v1/dashboard/retention-adjustments":                                   {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"GET /api/v1/db-console":                                                        {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
 	"GET /api/v1/db-console/sessions/:id/results/:event_id/export":                  {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
-	"GET /api/v1/executor-host-jobs":                                                {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
-	"POST /api/v1/executor-host-jobs":                                               {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
-	"GET /api/v1/executor-host-jobs/:id":                                            {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
-	"POST /api/v1/executor-host-jobs/:id/cancel":                                    {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
-	"GET /api/v1/executor-host-jobs/:id/items":                                      {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
-	"POST /api/v1/executor-host-jobs/:id/retry":                                     {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
-	"POST /api/v1/executor-host-jobs/precheck":                                      {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
+	"GET /api/v1/executor-host-jobs":                                                {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
+	"POST /api/v1/executor-host-jobs":                                               {RouteAccessOpen, RouteNatureWrite, RouteOutboundImmediate},
+	"GET /api/v1/executor-host-jobs/:id":                                            {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
+	"POST /api/v1/executor-host-jobs/:id/cancel":                                    {RouteAccessOpen, RouteNatureWrite, RouteOutboundNone},
+	"GET /api/v1/executor-host-jobs/:id/items":                                      {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
+	"POST /api/v1/executor-host-jobs/:id/retry":                                     {RouteAccessOpen, RouteNatureWrite, RouteOutboundImmediate},
+	"POST /api/v1/executor-host-jobs/precheck":                                      {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"GET /api/v1/identity-sources":                                                  {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"GET /api/v1/identity-sources/:type/:sourceId/external-groups":                  {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"PUT /api/v1/identity-sources/:type/:sourceId/external-groups/:externalGroupId": {RouteAccessOpen, RouteNatureWrite, RouteOutboundNone},
@@ -394,7 +395,7 @@ var apiTokenRouteRegistry = map[string]APITokenRouteClass{
 	"GET /api/v1/seal/status":                                                       {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
 	"POST /api/v1/seal/unseal":                                                      {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
 	"GET /api/v1/security-policies":                                                 {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
-	"PUT /api/v1/security-policies":                                                 {RouteAccessOpen, RouteNatureWrite, RouteOutboundNone},
+	"PUT /api/v1/security-policies":                                                 {RouteAccessOpen, RouteNatureWrite, RouteOutboundNone}, // 限定來源清單日後會寫到主機上，但不改連線位址、送哪一筆秘密或觸發條件，不屬於 deferred
 	"POST /api/v1/security-policies/apply-preview":                                  {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
 	"POST /api/v1/security-policies/compliance/preview":                             {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
 	"GET /api/v1/security-policies/defs/:key":                                       {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
@@ -489,18 +490,35 @@ var apiTokenRouteRegistry = map[string]APITokenRouteClass{
 // 或性質為寫而方法是 GET。值為理由。守衛檢查清單與登錄一致；執行期性質為讀而方法不是 GET 的路由，
 // 不在清單內即比照寫處理。
 var apiTokenMethodNatureMismatch = map[string]string{
-	"POST /api/v1/assets/import/preview":     "匯入預檢：解析上傳內容並回報逐列結果，不寫入資產",
-	"POST /api/v1/role-assignment-previews":  "角色指派預覽：試算變更前後的權限差異，不寫入指派",
-	"POST /api/v1/role-definitions/summary":  "角色草稿摘要：依請求帶的權限清單試算摘要，不保存草稿",
-	"POST /api/v1/schedules/next-runs":       "排程試算：依請求帶的 cron 算出下次執行時刻，不保存排程",
-	"POST /api/v1/users/source-policy/check": "來源網段試算：判定草稿清單是否放行某個位址，不保存清單（只寫讀取留痕）",
+	"POST /api/v1/assets/import/preview":       "匯入預檢：解析上傳內容並回報逐列結果，不寫入資產",
+	"POST /api/v1/executor-host-jobs/precheck": "主機動作的預檢：逐台判定能不能做與略過原因，不建立工作、不連線",
+	"POST /api/v1/role-assignment-previews":    "角色指派預覽：試算變更前後的權限差異，不寫入指派",
+	"POST /api/v1/role-definitions/summary":    "角色草稿摘要：依請求帶的權限清單試算摘要，不保存草稿",
+	"POST /api/v1/schedules/next-runs":         "排程試算：依請求帶的 cron 算出下次執行時刻，不保存排程",
+	"POST /api/v1/users/source-policy/check":   "來源網段試算：判定草稿清單是否放行某個位址，不保存清單（只寫讀取留痕）",
 }
 
 // apiTokenImmediateOutboundExceptions 開放且請求處理中即對外連線的例外（封閉清單，每條附理由）。
 // 不在清單內的 immediate 路由即使登錄為開放，執行期也視為不開放。
+//
+// 以保存的憑證連到資產的四條寫的是必要條件，不是充分條件：別的動作逐項符合也不因此開放，仍須逐條決定。
 var apiTokenImmediateOutboundExceptions = map[string]string{
-	"GET /api/v1/offsite-storage/status": "對管理者既定的離機儲存目的地做唯讀探測；目的地只能由登入工作階段設定，API token 改不了；回應不含憑證",
+	"GET /api/v1/offsite-storage/status":              "對管理者既定的離機儲存目的地做唯讀探測；目的地只能由登入工作階段設定，API token 改不了；回應不含憑證",
+	"POST /api/v1/assets/:id/executor/login-check":    apiTokenAssetDialReason,
+	"POST /api/v1/assets/:id/account-inventory/scans": apiTokenAssetDialReason,
+	"POST /api/v1/executor-host-jobs":                 apiTokenAssetDialReason + apiTokenHostActionReason,
+	"POST /api/v1/executor-host-jobs/:id/retry":       apiTokenAssetDialReason + apiTokenHostActionReason,
 }
+
+const (
+	apiTokenAssetDialReason = "以下是必要條件，不是充分條件；符合這些條件的其他動作不因此開放，仍須逐條決定。" +
+		"目的地是資產的連線位址，同一把 API token 可能設定得了它，所以位址變更與首次記下主機金鑰都有告警與留痕。" +
+		"送出的是該資產的專用帳號憑證或登入帳號憑證（盤點在資產沒有專用帳號時使用預設登入帳號）。" +
+		"主機金鑰與紀錄不符時在送出憑證之前拒絕；每一次連線的稽核帶 API token；API token 失效後，還沒開始的連線不再進行。" +
+		"這三項缺任何一項，例外即不成立。回應不含憑證，也不含主機輸出的原文"
+	apiTokenHostActionReason = "。另外，這個動作會以最高權限在主機上建立或移除帳號，" +
+		"帳號名、鑰匙來源、是否接管、是否限定來源由呼叫端決定"
+)
 
 // APITokenRouteVerdict 一次查登錄的結果。Registered 為假時其餘欄位皆為零值。
 type APITokenRouteVerdict struct {

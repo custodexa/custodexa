@@ -78,20 +78,32 @@ type ExecutorHostJob struct {
 	SourceMode        string `gorm:"size:16;not null;default:''" json:"source_mode"`
 	SourceUnknownMode string `gorm:"size:16;not null;default:''" json:"source_unknown_mode"`
 	SourceRestriction string `gorm:"type:text;not null;default:''" json:"-"`
+	// RunLoginCheck 僅 attach 有值，為 true 時接著測試登入並發起盤點。
+	RunLoginCheck *bool `json:"run_login_check"`
 	// RunInventory 完成後是否盤點；用指標是因為 GORM 遇到帶預設值的零值會改寫成預設值，false 會存成 true
 	RunInventory *bool `gorm:"not null;default:true" json:"run_inventory"`
 	// ConfirmedTotal 選用共用鑰匙時送出確認的總台數（這批完成後該憑證作為專用帳號的掛載總台數）
-	ConfirmedTotal  *int       `json:"confirmed_total"`
-	ItemCount       int        `gorm:"not null" json:"item_count"`
-	InitiatedBy     uint       `gorm:"not null;index:idx_executor_host_jobs_initiated_by" json:"initiated_by"`
-	InitiatedByName string     `gorm:"size:100;not null;default:''" json:"initiated_by_name"`
-	AuthorizationID *uint      `json:"-"`
-	Status          string     `gorm:"size:16;not null" json:"status"`
-	RetryOfJobID    *uint      `json:"retry_of_job_id"`
-	CancelledBy     *uint      `json:"cancelled_by"`
-	CancelledAt     *time.Time `json:"cancelled_at"`
-	CreatedAt       time.Time  `json:"created_at"`
-	EndedAt         *time.Time `json:"ended_at"`
+	ConfirmedTotal  *int   `json:"confirmed_total"`
+	ItemCount       int    `gorm:"not null" json:"item_count"`
+	InitiatedBy     uint   `gorm:"not null;index:idx_executor_host_jobs_initiated_by" json:"initiated_by"`
+	InitiatedByName string `gorm:"size:100;not null;default:''" json:"initiated_by_name"`
+	// APITokenID／APITokenName 送出這個工作的 API token 與當時的名稱；由登入工作階段送出者為空。
+	// 重試記的是送出重試的那一次，不沿用原工作的
+	APITokenID   *uint   `gorm:"column:api_token_id" json:"-"`
+	APITokenName *string `gorm:"column:api_token_name;size:100" json:"-"`
+	// FirstConnectionTotal 送出時算作第一次連線的項目數；升級前的工作為空，與 0 台分開
+	FirstConnectionTotal *int `json:"-"`
+	// FirstTrustAlerted／LateFirstTrustAlerted 首次信任告警是否已由某個項目認領：前者涵蓋送出時就算作
+	// 第一次連線的項目，後者涵蓋送出後才成為第一次連線的。空值視為還沒有認領
+	FirstTrustAlerted     *bool      `json:"-"`
+	LateFirstTrustAlerted *bool      `json:"-"`
+	AuthorizationID       *uint      `json:"-"`
+	Status                string     `gorm:"size:16;not null" json:"status"`
+	RetryOfJobID          *uint      `json:"retry_of_job_id"`
+	CancelledBy           *uint      `json:"cancelled_by"`
+	CancelledAt           *time.Time `json:"cancelled_at"`
+	CreatedAt             time.Time  `json:"created_at"`
+	EndedAt               *time.Time `json:"ended_at"`
 }
 
 // TableName 指定表名
@@ -119,6 +131,11 @@ func (j ExecutorHostJob) WantsInventory() bool { return j.RunInventory == nil ||
 // 公鑰與家目錄路徑。只給對該資產有專用帳號管理權限者，
 // 不進稽核與伺服端日誌，結束 30 天後清空。CorrelationID 配對主機動作的開始與結束稽核。
 // ClaimedAt 是工作者認領的時刻，每項期限自此起算（不含排隊時間）。
+// FirstConnection 是送出時算不算第一次連線（與預檢同一個算法），升級前的項目與不連主機的工作為空。
+// DialStartedAt 是第一次撥號之前記下的時刻，為空即從未開始連線；寫入後不變。HostKeyDecision 是最近一次的
+// 主機金鑰判定（ExecutorHostKeyDecision*），已有首次信任紀錄時不再寫。FirstTrust* 是這個項目讓平台第一次信任
+// 主機金鑰時的紀錄（連線位址、演算法、指紋、時間，以及當時設定位址的 token），只留第一次；之後改位址或重置金鑰
+// 不影響這裡的值。
 type ExecutorHostJobItem struct {
 	ID                  uint       `gorm:"primarykey;index:idx_executor_host_job_items_status,priority:2" json:"id"`
 	JobID               uint       `gorm:"not null;index:idx_executor_host_job_items_job_status,priority:1" json:"job_id"`
@@ -139,10 +156,22 @@ type ExecutorHostJobItem struct {
 	RetryOfItemID       *uint      `json:"retry_of_item_id"`
 	CorrelationID       string     `gorm:"size:64;not null;default:''" json:"-"`
 	ClaimedAt           *time.Time `json:"-"`
-	StartedAt           *time.Time `json:"started_at"`
-	EndedAt             *time.Time `json:"ended_at"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
+
+	FirstConnection            *bool      `json:"-"`
+	DialStartedAt              *time.Time `json:"-"`
+	HostKeyDecision            *string    `gorm:"size:16" json:"-"`
+	FirstTrustHost             *string    `gorm:"size:255" json:"-"`
+	FirstTrustPort             *int       `json:"-"`
+	FirstTrustAlgorithm        *string    `gorm:"size:64" json:"-"`
+	FirstTrustFingerprint      *string    `gorm:"size:128" json:"-"`
+	FirstTrustAt               *time.Time `json:"-"`
+	FirstTrustAddressTokenID   *uint      `json:"-"`
+	FirstTrustAddressTokenName *string    `gorm:"size:100" json:"-"`
+
+	StartedAt *time.Time `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // TableName 指定表名
@@ -181,6 +210,13 @@ type ExecutorHostLoginCheck struct {
 	CorrelationID string    `json:"correlation_id"`
 }
 
+// 項目上保存的主機金鑰判定：相符、沿用同位址既有紀錄、不符。首次信任另記在 FirstTrust* 欄位。
+const (
+	ExecutorHostKeyDecisionMatched  = "matched"
+	ExecutorHostKeyDecisionAdopted  = "adopted"
+	ExecutorHostKeyDecisionMismatch = "mismatch"
+)
+
 // 登入主機時送的是金鑰或密碼。同一筆憑證兩者都有時記為密碼：金鑰被拒後會接著送密碼。
 const (
 	ExecutorHostSecretKey      = "key"
@@ -193,6 +229,7 @@ const (
 	ExecutorHostActionRedeploy  = "redeploy"
 	ExecutorHostActionRemove    = "remove"
 	ExecutorHostActionVerify    = "verify"
+	ExecutorHostActionAttach    = "attach"
 )
 
 // 鑰匙取得方式：每台各自產生、產生一把供這批共用、選用憑證庫既有的共用鑰。
@@ -378,12 +415,24 @@ const (
 	// ExecutorHostProvisionOriginChanged 連線之前發現對象與送出時不同：專用帳號換了一個或改了名；移除另外包括佈署紀錄
 	// 換了一份或來源變了
 	ExecutorHostProvisionOriginChanged = "EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED"
+	// 送出工作或發起盤點的 API token 已不能再使用：還沒開始的全部停下
+	ExecutorHostTokenRevoked       = "EXECUTOR_HOST_TOKEN_REVOKED"
+	ExecutorHostTokenExpired       = "EXECUTOR_HOST_TOKEN_EXPIRED"
+	ExecutorHostTokenOwnerDisabled = "EXECUTOR_HOST_TOKEN_OWNER_DISABLED"
+	ExecutorHostTokenRestored      = "EXECUTOR_HOST_TOKEN_RESTORED"
+	// ExecutorHostTokenScopeLost 這把 token 的有效權限不再涵蓋這一台，只影響這一台
+	ExecutorHostTokenScopeLost = "EXECUTOR_HOST_TOKEN_SCOPE_LOST"
 	// 工作層級的停止
 	ExecutorHostConsecutiveAuthFailures = "EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES"
 	ExecutorHostCancelledByUser         = "EXECUTOR_HOST_CANCELLED_BY_USER"
 	ExecutorHostInterrupted             = "EXECUTOR_HOST_INTERRUPTED"
 	ExecutorHostUnexpected              = "EXECUTOR_HOST_UNEXPECTED"
 )
+
+// ExecutorHostTokenStopReasons API token 已不能再使用的原因碼：整個工作停下，與只影響一台的 ExecutorHostTokenScopeLost 不同。
+func ExecutorHostTokenStopReasons() []string {
+	return []string{ExecutorHostTokenRevoked, ExecutorHostTokenExpired, ExecutorHostTokenOwnerDisabled, ExecutorHostTokenRestored}
+}
 
 // ExecutorHostFailureReasons 全部失敗、取消與中斷的原因碼（依上方宣告順序）。
 func ExecutorHostFailureReasons() []string {
@@ -407,6 +456,8 @@ func ExecutorHostFailureReasons() []string {
 		ExecutorHostClearFailed,
 		ExecutorHostAuthorizationRevoked, ExecutorHostDefaultAccountChanged, ExecutorHostLoginAccountRotating,
 		ExecutorHostAccountBusy, ExecutorHostProvisionOriginChanged,
+		ExecutorHostTokenRevoked, ExecutorHostTokenExpired, ExecutorHostTokenOwnerDisabled, ExecutorHostTokenRestored,
+		ExecutorHostTokenScopeLost,
 		ExecutorHostConsecutiveAuthFailures, ExecutorHostCancelledByUser, ExecutorHostInterrupted,
 		ExecutorHostUnexpected,
 	}

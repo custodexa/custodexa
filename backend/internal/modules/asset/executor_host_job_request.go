@@ -1,6 +1,8 @@
 package asset
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -19,18 +21,41 @@ const ExecutorHostJobMaxAssets = 500
 type ExecutorHostJobRequest struct {
 	Action                    string                    `json:"action"`
 	AssetIDs                  []uint                    `json:"asset_ids"`
-	LoginAccountID            *uint                     `json:"login_account_id"`
-	KeySource                 string                    `json:"key_source"`
-	SharedCredentialID        *uint                     `json:"shared_credential_id"`
-	AccountName               string                    `json:"account_name"`
-	SharedCredentialName      string                    `json:"shared_credential_name"`
-	SharedCredentialOwnership *CredentialOwnershipInput `json:"shared_credential_ownership"`
-	Adopt                     bool                      `json:"adopt"`
-	SourceMode                string                    `json:"source_mode"`
-	SourceUnknownMode         string                    `json:"source_unknown_mode"`
-	RunInventory              *bool                     `json:"run_inventory"`
-	ConfirmedTotal            *int                      `json:"confirmed_total"`
-	ConfirmedRemove           *ExecutorHostRemoveInput  `json:"confirmed_remove"`
+	LoginAccountID            *uint                     `json:"login_account_id,omitempty"`
+	KeySource                 string                    `json:"key_source,omitempty"`
+	SharedCredentialID        *uint                     `json:"shared_credential_id,omitempty"`
+	AccountName               string                    `json:"account_name,omitempty"`
+	SharedCredentialName      string                    `json:"shared_credential_name,omitempty"`
+	SharedCredentialOwnership *CredentialOwnershipInput `json:"shared_credential_ownership,omitempty"`
+	Adopt                     bool                      `json:"adopt,omitempty"`
+	SourceMode                string                    `json:"source_mode,omitempty"`
+	SourceUnknownMode         string                    `json:"source_unknown_mode,omitempty"`
+	RunLoginCheck             *bool                     `json:"run_login_check,omitempty"`
+	RunInventory              *bool                     `json:"run_inventory,omitempty"`
+	ConfirmedTotal            *int                      `json:"confirmed_total,omitempty"`
+	ConfirmedRemove           *ExecutorHostRemoveInput  `json:"confirmed_remove,omitempty"`
+	supplied                  map[string]bool
+}
+
+// 保留欄位是否出現，避免把不適用的 false、空字串或 null 當成沒帶。
+func (r *ExecutorHostJobRequest) UnmarshalJSON(data []byte) error {
+	type wire ExecutorHostJobRequest
+	var v wire
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*r = ExecutorHostJobRequest(v)
+	r.supplied = make(map[string]bool, len(fields))
+	for key := range fields {
+		r.supplied[strings.ToLower(key)] = true
+	}
+	return nil
 }
 
 // ExecutorHostRemoveInput 移除時操作者確認過的內容，三個都要帶。Confirmations 是確認值：送出時一個，重試時選到的每一組各一個。
@@ -111,6 +136,8 @@ type hostJobSpec struct {
 	// confirmedRemove 移除時操作者確認過的內容
 	confirmedRemove *hostRemoveConfirmed
 	retry           *hostJobRetry
+	// visible 主體看得到的資產，在交易之前算好；不在其中的與範圍外同樣處理
+	visible map[uint]bool
 }
 
 // hostJobRetry 由先前的工作開出新工作時沿用的內容，以資產識別為鍵。
@@ -137,9 +164,9 @@ type hostRetryItem struct {
 	steps []model.ExecutorHostStepResult
 }
 
-// resumed 建立的原項目送出時已有專用帳號：重試也只接續那一個。送出時還沒有的不算，以重試當下的狀態判定。
+// resumed 建立看原項目的帳號摘要，掛載看登錄是否成功。失敗時可能留有原帳號編號，不能單憑編號判為接續。
 func (r hostRetryItem) resumed(action string) bool {
-	return action == model.ExecutorHostActionProvision && r.executorRef != ""
+	return action == model.ExecutorHostActionProvision && r.executorRef != "" || action == model.ExecutorHostActionAttach && hostStepDone(r.steps, model.ExecutorHostStepRegister)
 }
 
 func (s *hostJobSpec) retryItem(assetID uint) hostRetryItem {
@@ -154,9 +181,18 @@ func (s *hostJobSpec) deploys() bool {
 	return s.action == model.ExecutorHostActionProvision || s.action == model.ExecutorHostActionRedeploy
 }
 
-// usesSharedKey 用到共用鑰匙：送出前要確認總台數。
+// usesSharedKey 引用共用憑證時，新增掛載前要確認總台數。
 func (s *hostJobSpec) usesSharedKey() bool {
-	return s.keySource == model.ExecutorHostKeySourceShared || s.keySource == model.ExecutorHostKeySourceGenerateShared
+	return referencesSharedCredential(s.action, s.keySource)
+}
+
+func referencesSharedCredential(action, source string) bool {
+	return action == model.ExecutorHostActionAttach || source == model.ExecutorHostKeySourceShared || source == model.ExecutorHostKeySourceGenerateShared
+}
+
+// 僅沿用既有登錄的重試不會再次掛載，不要求新的掛載能力或台數確認。
+func (s *hostJobSpec) attachResumeOnly() bool {
+	return s.action == model.ExecutorHostActionAttach && s.retry != nil && !slices.ContainsFunc(s.assetIDs, func(id uint) bool { return !s.retryItem(id).resumed(s.action) })
 }
 
 // appliesSourceList 這個請求可能會用到安全政策的來源位址清單。
@@ -171,7 +207,8 @@ func (s *hostJobSpec) credentialCaps() []string {
 		return []string{CredCapCreate}
 	case model.ExecutorHostKeySourceGenerateShared:
 		return []string{CredCapCreate, CredCapBind}
-	case model.ExecutorHostKeySourceShared:
+	}
+	if s.usesSharedKey() {
 		return []string{CredCapBind}
 	}
 	return nil
@@ -184,7 +221,7 @@ func newHostJobSpec(req *ExecutorHostJobRequest) (*hostJobSpec, error) {
 	}
 	s := &hostJobSpec{action: req.Action, assetIDs: DedupeBatchIDs(req.AssetIDs), adopt: req.Adopt, confirmedTotal: req.ConfirmedTotal}
 	switch s.action {
-	case model.ExecutorHostActionProvision, model.ExecutorHostActionRedeploy, model.ExecutorHostActionRemove, model.ExecutorHostActionVerify:
+	case model.ExecutorHostActionProvision, model.ExecutorHostActionRedeploy, model.ExecutorHostActionRemove, model.ExecutorHostActionVerify, model.ExecutorHostActionAttach:
 	default:
 		return nil, hostJobField("action")
 	}
@@ -196,9 +233,19 @@ func newHostJobSpec(req *ExecutorHostJobRequest) (*hostJobSpec, error) {
 			return nil, hostJobField("asset_ids")
 		}
 	}
+	if s.action == model.ExecutorHostActionAttach {
+		for _, field := range []string{"key_source", "source_mode", "source_unknown_mode", "adopt", "login_account_id", "run_inventory", "account_name", "shared_credential_name", "shared_credential_ownership", "confirmed_remove"} {
+			if req.supplied[field] {
+				return nil, hostJobField(field)
+			}
+		}
+	}
+	if (req.RunLoginCheck != nil && s.action != model.ExecutorHostActionAttach) || (req.supplied["run_login_check"] && req.RunLoginCheck == nil) {
+		return nil, hostJobField("run_login_check")
+	}
 	single := len(s.assetIDs) == 1
 	if req.LoginAccountID != nil {
-		if !single || *req.LoginAccountID == 0 || s.action == model.ExecutorHostActionVerify {
+		if !single || *req.LoginAccountID == 0 || s.action == model.ExecutorHostActionVerify || s.action == model.ExecutorHostActionAttach {
 			return nil, hostJobField("login_account_id")
 		}
 		s.loginAccountID = *req.LoginAccountID
@@ -217,6 +264,9 @@ func newHostJobSpec(req *ExecutorHostJobRequest) (*hostJobSpec, error) {
 		return nil, hostJobField("run_inventory")
 	}
 	s.runInventory = withInventory && (req.RunInventory == nil || *req.RunInventory)
+	if s.action == model.ExecutorHostActionAttach {
+		s.runInventory = req.RunLoginCheck == nil || *req.RunLoginCheck
+	}
 	if req.ConfirmedTotal != nil && (!s.usesSharedKey() || *req.ConfirmedTotal < 0) {
 		return nil, hostJobField("confirmed_total")
 	}
@@ -245,7 +295,7 @@ func (s *hostJobSpec) readKeySource(req *ExecutorHostJobRequest) error {
 	case s.keySource != model.ExecutorHostKeySourceShared:
 		return hostJobField("key_source")
 	}
-	if shared := s.keySource == model.ExecutorHostKeySourceShared; shared != (req.SharedCredentialID != nil) || shared && *req.SharedCredentialID == 0 {
+	if shared := s.usesSharedKey() && !generated; shared != (req.SharedCredentialID != nil) || shared && *req.SharedCredentialID == 0 {
 		return hostJobField("shared_credential_id")
 	}
 	if req.SharedCredentialID != nil {

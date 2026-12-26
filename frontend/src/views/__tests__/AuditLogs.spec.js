@@ -134,6 +134,95 @@ describe('AuditLogs', () => {
     getAuditFailuresMock.mockResolvedValue({ data: { items: [], total: 0 } })
   })
 
+  const request = { id: 1, action: 'cancel', resource: 'executor_host_job', resource_id: 1290, status: 'success', created_at: '2026-12-20T08:00:00Z' }
+  async function cancelRows(...rows) {
+    setUserRoles(['auditor'])
+    getAuditLogsMock.mockResolvedValue({ data: rows, total: rows.length })
+    const wrapper = mountAuditLogs()
+    await flushPromises()
+    return wrapper
+  }
+
+  it('由人重試的稽核明細連回原工作查 token，無工作權限只顯示編號', async () => {
+    const row = { ...request, action: 'update', details: { operation: 'executor_host_job_submit', job_id: 1302, retry_of_job_id: 1301, item_count: 2, action: 'provision' } }
+    const w = await cancelRows(row)
+    w.vm.showDetails(row)
+    await flushPromises()
+    const origin = w.get('[data-test="audit-host-retryOf"]')
+    expect(origin.text()).toBe('#1301')
+    expect(origin.find('button').exists()).toBe(false)
+    setCapabilitiesForTests(['asset:executor-manage'])
+    await flushPromises()
+    await origin.get('button').trigger('click')
+    expect(routerPushMock).toHaveBeenCalledWith('/executor-host-jobs/1301')
+  })
+
+  it('無明細的取消請求在列表和詳情顯示主機工作', async () => {
+    const w = await cancelRows(request)
+    expect(w.get('.audit-action-tag').text()).toBe('取消主機工作')
+    expect(w.get('[data-test="audit-summary"]').text()).toBe('取消工作 #1290')
+    w.vm.showDetails(request)
+    await flushPromises()
+    expect(w.get('.el-descriptions').text()).toContain('取消主機工作')
+  })
+
+  it('409 沒有排隊項目時請人核對狀態', async () => {
+    const w = await cancelRows({ ...request, resource_id: 1294, status: 'failure', status_code: 409 })
+    expect(w.get('[data-test="audit-summary"]').text()).toBe('工作 #1294 的取消請求失敗，請核對工作狀態')
+  })
+
+  it('提交後讀取失敗仍並列實際取消台數', async () => {
+    const w = await cancelRows({ ...request, status: 'failure' }, {
+      ...request, id: 2, action: 'update',
+      details: JSON.stringify({ operation: 'executor_host_job_cancel', job_id: 1290, cancelled_count: 8 }),
+    })
+    expect(w.findAll('[data-test="audit-summary"]').map(n => n.text())).toEqual([
+      '工作 #1290 的取消請求失敗，請核對工作狀態', '取消工作 #1290：排隊中的 8 台不再執行',
+    ])
+  })
+
+  it('撤回連線申請維持原名與空摘要', async () => {
+    const w = await cancelRows({ ...request, resource: 'access_request' })
+    expect(w.get('.audit-action-tag').text()).toBe('撤回申請')
+    expect(w.get('[data-test="audit-summary"]').text()).toBe('-')
+  })
+
+  it('首次記錄告警落地時帶操作與起訖時間', async () => {
+    const params = { action: 'host_key_first_trust', start_time: '2026-12-23T05:00:00Z', end_time: '2026-12-24T00:00:00.000Z' }
+    routeState.query = { tab: 'logs', ...params }
+    await cancelRows()
+    expect(getAuditLogsMock).toHaveBeenCalledWith(expect.objectContaining(params))
+  })
+
+  it('首次記錄工作背景 IP 與觸發方式出現在日誌', async () => {
+    const row = { id: 7, action: 'host_key_first_trust', resource: 'asset', asset_id: 8, resource_id: 8, status: 'success',
+      created_at: '2026-12-20T08:00:00Z', api_token_id: 3, api_token_name: 'deploy',
+      details: JSON.stringify({ executor_host_job_id: 42, path: 'executor_host_provision', host: 'edge.example', port: 22,
+        asset_name: 'edge-01', algorithm: 'ssh-ed25519', fingerprint: 'SHA256:example', account_id: 4, correlation_id: 'example' }) }
+    const w = await cancelRows(row)
+    expect(w.get('.el-table').text()).toContain('—（由工作在背景執行）')
+    w.vm.showDetails(row)
+    await flushPromises()
+    expect(w.get('[data-test="audit-host-trigger"]').text()).toBe('由 API token 送出的工作')
+    expect(w.get('[data-test="audit-host-asset"]').text()).toBe('edge-01')
+  })
+
+  it('不把物件原型當成網址操作值', async () => {
+    routeState.query = { tab: 'logs', action: 'constructor' }
+    await cancelRows()
+    expect(getAuditLogsMock.mock.calls.at(-1)[0].action).not.toBe('constructor')
+  })
+
+  it('兩種取消共用篩選值', async () => {
+    const w = await cancelRows(request)
+    const option = w.findAllComponents({ name: 'ElOption' }).find(o => o.props('value') === 'cancel')
+    expect(option.props('label')).toBe('撤回申請／取消主機工作')
+    w.vm.filters.action = option.props('value')
+    w.vm.handleSearch()
+    await flushPromises()
+    expect(getAuditLogsMock).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'cancel' }))
+  })
+
   // 擋：沒有變更明細的系統紀錄（保留清除等）只剩一個空的「變更詳情」標題
   it('沒有 changes 的紀錄列原因與格式化的詳細資訊，不列變更詳情', async () => {
     setUserRoles(['auditor'])

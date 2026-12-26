@@ -27,12 +27,20 @@ func NewExecutorHostJobScope(e *ScopeEvaluator, db *gorm.DB, auths *AssetAuthori
 	return &ExecutorHostJobScope{e: e, db: db, auths: auths}
 }
 
-// ManageableAssets ids 中存在、且主體對它持有全部 capabilities 的資產。
+// ManageableAssets ids 中存在、且主體對它持有全部 capabilities 的資產。背景發起者的帳號已停用或刪除時為
+// 空集合，與沒有這些能力相同。
 func (w *ExecutorHostJobScope) ManageableAssets(ctx context.Context, db *gorm.DB, capabilities []string, ids []uint) (map[uint]bool, error) {
 	if w == nil || w.e == nil || w.e.topo == nil || len(capabilities) == 0 {
 		return nil, errAssetWriteScopeUnwired
 	}
-	p, err := w.e.resolveInTx(db, executorManagePrincipal(ctx))
+	principal, active, err := executorManagePrincipal(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	if !active {
+		return map[uint]bool{}, nil
+	}
+	p, err := w.e.resolveInTx(db, principal)
 	if err != nil {
 		return nil, err
 	}
@@ -45,20 +53,37 @@ func (w *ExecutorHostJobScope) ManageableAssets(ctx context.Context, db *gorm.DB
 	return pluckAssetSet(q)
 }
 
+// VisibleAssets ids 中請求主體看得到的資產，與單資產路由的逐資產可視守門同一口徑：連線可視或管理可視涵蓋這一台。
+func (w *ExecutorHostJobScope) VisibleAssets(ctx context.Context, ids []uint) (map[uint]bool, error) {
+	p, err := w.requestPrincipal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return w.visibleOn(ctx, p, ids)
+}
+
 // AccountVisibleAssets ids 中主體可以檢視其帳號的資產，與帳號列表的守門同一口徑：持有資產檢視，而且連線可視
 // 或管理可視涵蓋這一台。
 func (w *ExecutorHostJobScope) AccountVisibleAssets(ctx context.Context, ids []uint) (map[uint]bool, error) {
-	if w == nil || w.e == nil || w.db == nil || w.auths == nil {
-		return nil, errAssetWriteScopeUnwired
-	}
-	principal := PrincipalFromContext(ctx)
-	p, err := w.e.resolveInTx(w.db, principal)
+	p, err := w.requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !p.Has(PermAssetView) {
 		return map[uint]bool{}, nil
 	}
+	return w.visibleOn(ctx, p, ids)
+}
+
+// requestPrincipal 以讀取連線重解請求主體。
+func (w *ExecutorHostJobScope) requestPrincipal(ctx context.Context) (*Principal, error) {
+	if w == nil || w.e == nil || w.db == nil || w.auths == nil {
+		return nil, errAssetWriteScopeUnwired
+	}
+	return w.e.resolveInTx(w.db, PrincipalFromContext(ctx))
+}
+
+func (w *ExecutorHostJobScope) visibleOn(ctx context.Context, p *Principal, ids []uint) (map[uint]bool, error) {
 	q, err := w.e.ApplyManagementVisible(w.db, w.db.Model(&model.Asset{}).Where("assets.id IN ?", ids), managementVisibleOn(p))
 	if err != nil {
 		return nil, err

@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/custodexa/backend/internal/model"
+	"github.com/custodexa/backend/internal/shutdown"
 )
 
 // 工作者：固定數量的 goroutine 依先後從資料庫認領項目，認領後交給單台流程執行到結束。
@@ -131,6 +132,11 @@ func (s *ExecutorHostJobService) recoverOnce() (ok bool) {
 
 // Stop 停止認領，並等執行中的項目一小段時間。沒有等到的不取消：主機上的動作停不下來，結果由下次啟動時收為中斷。
 func (s *ExecutorHostJobService) Stop() {
+	s.StopContext(context.Background())
+}
+
+// StopContext 停止接新工作，僅在資源收尾仍有餘裕時等待。
+func (s *ExecutorHostJobService) StopContext(ctx context.Context) {
 	w := s.workers
 	if !w.started {
 		return
@@ -143,9 +149,11 @@ func (s *ExecutorHostJobService) Stop() {
 	}
 	done := make(chan struct{})
 	go func() { w.wg.Wait(); close(done) }()
+	wait, cancel := shutdown.WorkerWait(ctx, w.grace)
+	defer cancel()
 	select {
 	case <-done:
-	case <-time.After(w.grace):
+	case <-wait.Done():
 		log.Printf("[ExecutorHostJob] stopped with items still running; they will be closed at next start")
 	}
 }
@@ -273,9 +281,16 @@ func (s *ExecutorHostJobService) claim(smallOnly bool) (c hostClaim, err error) 
 			c = hostClaim{itemID: id, jobID: job.ID}
 			return nil
 		}
-		status, reason, err := s.judgeClaim(tx, &job, &item)
+		status, reason, tokenStop, err := s.judgeClaim(tx, &job, &item)
 		if err != nil {
 			return err
+		}
+		if tokenStop != "" {
+			if err := s.stopQueued(tx, job.ID, tokenStop); err != nil {
+				return err
+			}
+			c = hostClaim{itemID: id, jobID: job.ID}
+			return nil
 		}
 		if s.workers.beforeClaim != nil {
 			s.workers.beforeClaim(tx, id)
@@ -294,6 +309,9 @@ func (s *ExecutorHostJobService) claim(smallOnly bool) (c hostClaim, err error) 
 			c = hostClaim{}
 			return nil
 		}
+		if err := auditHostNotConnected(s.executors.accounts.auditTx, tx, id); err != nil {
+			return err
+		}
 		c = hostClaim{itemID: id, jobID: job.ID, run: status == "", deadline: now.Add(s.workers.deadline)}
 		return nil
 	})
@@ -303,50 +321,68 @@ func (s *ExecutorHostJobService) claim(smallOnly bool) (c hostClaim, err error) 
 	return c, nil
 }
 
-// judgeClaim 開始前的重新判定。status 非空表示不執行，直接以它結束；err 表示無法判定。
-func (s *ExecutorHostJobService) judgeClaim(tx *gorm.DB, job *model.ExecutorHostJob, item *model.ExecutorHostJobItem) (status, reason string, err error) {
-	revoked := func() (string, string, error) {
-		return model.ExecutorHostItemCancelled, model.ExecutorHostAuthorizationRevoked, nil
+// judgeClaim 開始前的重新判定。status 非空表示不執行，直接以它結束；tokenStop 非空表示送出工作的 API token 已不能
+// 再使用，整個工作其餘的都不執行；err 表示無法判定。
+//
+// 由 API token 送出的工作先看 token 本身，再看它當下的授權：能力與範圍都取自帶角色限定的主體，不是所屬帳號的全部權限。
+func (s *ExecutorHostJobService) judgeClaim(tx *gorm.DB, job *model.ExecutorHostJob, item *model.ExecutorHostJobItem) (status, reason, tokenStop string, err error) {
+	cancelled := func(reason string) (string, string, string, error) {
+		return model.ExecutorHostItemCancelled, reason, "", nil
 	}
 	gate := s.executors.accounts.mgmt
 	auth, err := loadJobAuthorization(tx, job.AuthorizationID)
 	if errors.Is(err, errJobAuthorizationQuery) {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err != nil {
-		return revoked()
+		return cancelled(model.ExecutorHostAuthorizationRevoked)
+	}
+	actor, tokenStop, err := recheckAPIToken(initiatorContext(auth), s.tokens, tx, job.APITokenID)
+	if err != nil || tokenStop != "" {
+		return "", "", tokenStop, err
 	}
 	switch restoreStopReason(gate, tx, auth) {
 	case "":
 	case model.ChangeSecretReasonAuthzRestored:
-		return revoked()
+		return cancelled(model.ExecutorHostAuthorizationRevoked)
 	default:
-		return "", "", errHostClaimUndecided
+		return "", "", "", errHostClaimUndecided
 	}
 	exec, err := findExecutor(tx, item.AssetID)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	stop, _ := revalidateAuthorizationVersion(gate, tx, nil, auth,
-		CredentialManagementRequest{AssetIDs: []uint{item.AssetID}}, []string{CapExecutorManage})
-	if stop == "" && job.Action == model.ExecutorHostActionProvision && exec == nil {
+	stop, _ := revalidateActor(gate, tx, actor, auth,
+		&CredentialManagementRequest{AssetIDs: []uint{item.AssetID}}, []string{CapExecutorManage})
+	needsRegistration := job.Action == model.ExecutorHostActionProvision && exec == nil ||
+		job.Action == model.ExecutorHostActionAttach && referencesSharedCredential(job.Action, job.KeySource) && item.ExecutorAccountID == nil
+	if stop == "" && needsRegistration {
 		// 還沒登錄的，登錄時要有鑰匙取得方式所需的憑證能力
 		var req *SetExecutorRequest
 		if req, err = hostRegisterRequest(job); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
-		if cerr := s.executors.requireSourceCaps(initiatorContext(auth), tx, req, item.AssetID, 0); cerr != nil {
+		if cerr := s.executors.requireSourceCaps(actor, tx, req, item.AssetID, 0); cerr != nil {
 			stop = revalidationReason(cerr)
 		}
 	}
 	switch stop {
 	case "":
 	case model.ChangeSecretReasonAuthzRevoked:
-		return revoked()
+		return cancelled(hostAuthorizationLost(job))
 	default:
-		return "", "", errHostClaimUndecided
+		return "", "", "", errHostClaimUndecided
 	}
-	return s.judgeLogin(tx, job, item, exec)
+	status, reason, err = s.judgeLogin(tx, job, item, exec)
+	return status, reason, "", err
+}
+
+// hostAuthorizationLost 開始之前權限已不涵蓋這一台時的原因碼：由 API token 送出的說的是那把 token，不說成發起者失去授權。
+func hostAuthorizationLost(job *model.ExecutorHostJob) string {
+	if job.APITokenID != nil {
+		return model.ExecutorHostTokenScopeLost
+	}
+	return model.ExecutorHostAuthorizationRevoked
 }
 
 // errHostClaimUndecided 讀不到權限或還原世代，不能證明發起者還有權。
@@ -407,8 +443,14 @@ func (s *ExecutorHostJobService) claimFailed(itemID uint, cause error) error {
 	if err := s.db.Select("id", "job_id").First(&item, itemID).Error; err != nil {
 		return errors.Join(cause, err)
 	}
-	if err := s.db.Model(&model.ExecutorHostJobItem{}).Where("id = ? AND status = ?", itemID, model.ExecutorHostItemQueued).
-		Updates(map[string]any{"status": model.ExecutorHostItemFailed, "reason_code": model.ExecutorHostUnexpected, "ended_at": time.Now()}).Error; err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.ExecutorHostJobItem{}).Where("id = ? AND status = ?", itemID, model.ExecutorHostItemQueued).
+			Updates(map[string]any{"status": model.ExecutorHostItemFailed, "reason_code": model.ExecutorHostUnexpected, "ended_at": time.Now()})
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		return auditHostNotConnected(s.executors.accounts.auditTx, tx, itemID)
+	}); err != nil {
 		return errors.Join(cause, err)
 	}
 	w.forget(itemID)
@@ -445,7 +487,10 @@ func (s *ExecutorHostJobService) closeStuck(c hostClaim) {
 
 // settle 一個項目結束之後：連續驗證失敗就停下其餘的，再更新工作的狀態。
 func (s *ExecutorHostJobService) settle(jobID uint) error {
-	if _, err := s.stopOnAuthFailures(s.db, jobID); err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		_, err := s.stopOnAuthFailures(tx, jobID)
+		return err
+	}); err != nil {
 		return err
 	}
 	return s.settleJobs(jobID)
@@ -468,9 +513,10 @@ func (s *ExecutorHostJobService) settleJobs(jobID uint) error {
 }
 
 // stopOnAuthFailures 最近完成的幾台都是同一類驗證失敗時，取消其餘排隊中的項目，免得同一組錯的帳密對幾百台各試一次。
-func (s *ExecutorHostJobService) stopOnAuthFailures(db *gorm.DB, jobID uint) (bool, error) {
+// 與整個工作的那一筆稽核同一交易；兩個工作者同時偵測到時，只有真的取消到項目的那一個寫。
+func (s *ExecutorHostJobService) stopOnAuthFailures(tx *gorm.DB, jobID uint) (bool, error) {
 	var recent []model.ExecutorHostJobItem
-	if err := db.Where("job_id = ? AND status IN ?", jobID,
+	if err := tx.Where("job_id = ? AND status IN ?", jobID,
 		[]string{model.ExecutorHostItemSucceeded, model.ExecutorHostItemFailed, model.ExecutorHostItemInterrupted}).
 		Order("ended_at DESC, id DESC").Limit(hostAuthFailureLimit).Find(&recent).Error; err != nil {
 		return false, fmt.Errorf("查詢最近完成的項目失敗: %w", err)
@@ -478,15 +524,24 @@ func (s *ExecutorHostJobService) stopOnAuthFailures(db *gorm.DB, jobID uint) (bo
 	if len(recent) < hostAuthFailureLimit || slices.ContainsFunc(recent, func(i model.ExecutorHostJobItem) bool { return !authFailure(&i) }) {
 		return false, nil
 	}
-	res := db.Model(&model.ExecutorHostJobItem{}).Where("job_id = ? AND status = ?", jobID, model.ExecutorHostItemQueued).
-		Updates(map[string]any{"status": model.ExecutorHostItemCancelled, "reason_code": model.ExecutorHostConsecutiveAuthFailures, "ended_at": time.Now()})
+	return true, s.stopQueued(tx, jobID, model.ExecutorHostConsecutiveAuthFailures)
+}
+
+// stopQueued 工作自己停下：取消其餘排隊中的項目，真的取消到才寫整個工作的那一筆稽核，兩者同一交易。
+func (s *ExecutorHostJobService) stopQueued(tx *gorm.DB, jobID uint, reason string) error {
+	res := tx.Model(&model.ExecutorHostJobItem{}).Where("job_id = ? AND status = ?", jobID, model.ExecutorHostItemQueued).
+		Updates(map[string]any{"status": model.ExecutorHostItemCancelled, "reason_code": reason, "ended_at": time.Now()})
 	if res.Error != nil {
-		return false, fmt.Errorf("停下其餘項目失敗: %w", res.Error)
+		return fmt.Errorf("停下其餘項目失敗: %w", res.Error)
 	}
-	if res.RowsAffected > 0 {
-		log.Printf("[ExecutorHostJob] job=%d stopped after consecutive authentication failures, cancelled=%d", jobID, res.RowsAffected)
+	if res.RowsAffected == 0 {
+		return nil
 	}
-	return true, nil
+	if err := s.writeStopAudit(tx, jobID, reason, int(res.RowsAffected)); err != nil {
+		return err
+	}
+	log.Printf("[ExecutorHostJob] job=%d stopped reason=%s cancelled=%d", jobID, reason, res.RowsAffected)
+	return nil
 }
 
 // authFailure 這一台是不是因為驗證被拒而失敗：登入帳號被拒、提權密碼被拒，或測試登入時送的是密碼而被拒。

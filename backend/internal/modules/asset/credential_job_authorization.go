@@ -227,11 +227,9 @@ func restoreStopReason(gate credentialManagementGate, db *gorm.DB, auth *model.C
 func revalidateAuthorizationVersion(gate credentialManagementGate, db *gorm.DB, caller context.Context,
 	auth *model.CredentialJobAuthorization, req CredentialManagementRequest, fallbackCaps []string) (string, int64) {
 
-	req.Operation = CredOpRun
-	req.Capabilities = authorizationCapabilities(auth, fallbackCaps)
-	decision, err := gate.require(initiatorContext(auth), db, req)
-	if err != nil {
-		return revalidationReason(err), 0
+	reason, version := revalidateActor(gate, db, initiatorContext(auth), auth, &req, fallbackCaps)
+	if reason != "" {
+		return reason, 0
 	}
 	if caller != nil {
 		if uid, _ := model.UserFromContext(caller); uid != 0 && uid != auth.ActorID {
@@ -239,6 +237,20 @@ func revalidateAuthorizationVersion(gate credentialManagementGate, db *gorm.DB, 
 				return revalidationReason(err), 0
 			}
 		}
+	}
+	return "", version
+}
+
+// revalidateActor 以 actor 這個背景脈絡重驗授權脈絡記下的能力；req 的操作與能力由這裡填入。由 API token 發起的工作，
+// actor 帶角色限定的主體，其餘是發起者本人（initiatorContext）。
+func revalidateActor(gate credentialManagementGate, db *gorm.DB, actor context.Context,
+	auth *model.CredentialJobAuthorization, req *CredentialManagementRequest, fallbackCaps []string) (string, int64) {
+
+	req.Operation = CredOpRun
+	req.Capabilities = authorizationCapabilities(auth, fallbackCaps)
+	decision, err := gate.require(actor, db, *req)
+	if err != nil {
+		return revalidationReason(err), 0
 	}
 	return "", decision.AuthzVersion
 }

@@ -34,7 +34,8 @@ func setupHostKeyDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&model.AssetHostKey{}, &model.AssetHostKeyMismatch{}, &model.AuditLog{}, &model.User{}); err != nil {
+	if err := db.AutoMigrate(&model.AssetHostKey{}, &model.AssetHostKeyMismatch{}, &model.AuditLog{}, &model.User{}, &model.Asset{},
+		&model.ExecutorHostJob{}, &model.ExecutorHostJobItem{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return db
@@ -46,6 +47,7 @@ func newHostKeyTestService(db *gorm.DB) (*HostKeyService, *recordingAlertSink) {
 	alerts := &recordingAlertSink{}
 	svc.SetAuditTxSink(audit.NewTxSink())
 	svc.SetSystemAlertSink(alerts)
+	svc.SetAPITokenOwnerLookup(func(_ *gorm.DB, id uint) (string, error) { return fmt.Sprintf("owner-%d", id), nil })
 	return svc, alerts
 }
 

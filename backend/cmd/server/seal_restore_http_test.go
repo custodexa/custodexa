@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -129,24 +130,32 @@ func TestUISealRestoreHTTP(t *testing.T) {
 		t.Fatalf("wrong material HTTP=%d", r.status)
 	}
 	time.Sleep(1100 * time.Millisecond)
+	// 解封停在段 2 中間，查到狀態後才放行；不停住的話，解封比查詢快就看不到 unsealing
+	entered, resume := make(chan struct{}), make(chan struct{})
+	var enterOnce, resumeOnce sync.Once
+	letGo := func() { resumeOnce.Do(func() { close(resume) }) }
+	defer letGo() // 中途失敗也要放行，否則 server.Close 等不到解封請求結束
+	prevGate := stage2BackgroundGate
+	stage2BackgroundGate = func(name string) bool {
+		enterOnce.Do(func() { close(entered) })
+		<-resume
+		return prevGate == nil || prevGate(name)
+	}
+	t.Cleanup(func() { stage2BackgroundGate = prevGate })
 	go func() {
 		r, _ := restoreHTTP(client, server.URL+"/api/v1/seal/unseal", "POST", fmt.Sprintf(`{"kek":%q}`, testInitialKEK), "")
 		done <- r
 	}()
-	sawUnsealing := false
-	finished := false
-	var restored restoreResponse
-	for !finished {
-		select {
-		case restored = <-done:
-			finished = true
-		default:
-			r := request("/api/v1/seal/status", "GET", "", "")
-			if r.state == "unsealing" {
-				sawUnsealing = true
-			}
-		}
+	select {
+	case <-entered:
+	case r := <-done:
+		t.Fatalf("restore finished before stage 2 HTTP=%d", r.status)
+	case <-time.After(10 * time.Second):
+		t.Fatal("restore did not reach stage 2")
 	}
+	sawUnsealing := request("/api/v1/seal/status", "GET", "", "").state == "unsealing"
+	letGo()
+	restored := <-done
 	if restored.status != 200 || !sawUnsealing {
 		t.Fatalf("restore HTTP=%d observed_unsealing=%v", restored.status, sawUnsealing)
 	}

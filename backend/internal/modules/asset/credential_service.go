@@ -631,6 +631,18 @@ func (s *CredentialService) List(ctx context.Context, filter CredentialFilter) (
 			return nil, err
 		}
 	}
+	// 清單仍按原有檢視範圍列出。僅替可作專用帳號的候選項補佈署資訊。
+	for i, dto := range out {
+		if dto.Scope != model.CredentialScopeShared || dto.ProtocolFamily != model.ProtocolFamilySSH ||
+			(dto.Purpose != model.AccountPurposeExecutor && (dto.Purpose != "" || dto.BindingCount != 0)) {
+			continue
+		}
+		if bind, ok := dto.Actions["bind"]; ok && !bind.Allowed {
+			continue
+		}
+		d := executorDeployment(&creds[i], dto.availablePublicKey)
+		dto.ExecutorDeployment = &d
+	}
 	return out, nil
 }
 

@@ -22,6 +22,7 @@
       </template>
     </el-table-column>
     <el-table-column
+      v-if="job.action !== 'attach'"
       :label="t('executorHost.job.col.login')"
       width="96"
     >
@@ -54,6 +55,9 @@
           :item="row"
           :job="job"
         />
+        <div v-if="row.first_trust">
+          {{ t('executorHost.item.firstTrust') }}
+        </div>
       </template>
     </el-table-column>
     <el-table-column

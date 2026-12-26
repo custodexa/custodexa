@@ -677,3 +677,40 @@ func TestTimelineSubjectsAssetKind(t *testing.T) {
 		t.Fatalf("已軟刪資產應查得到並標記 deleted=true，實得 %+v", subs)
 	}
 }
+
+func TestTimelineAssetAccountOperations(t *testing.T) {
+	db := setupTimelineDB(t)
+	aid := tlAssetID
+	cases := []struct {
+		action  model.AuditAction
+		details string
+		want    string
+	}{
+		{model.ActionCreate, `{"operation":"executor_set","account_username":"hidden","executor_source":"attach"}`, model.AccountOpExecutorSet},
+		{model.ActionDelete, `{"operation":"executor_clear","extra":"hidden"}`, model.AccountOpExecutorClear},
+		{model.ActionCreate, `{"operation":"create"}`, ""},
+		{model.ActionDelete, `{"operation":"executor_set"}`, ""},
+		{model.ActionDelete, `{"operation":"executor_clear",`, ""},
+	}
+	for _, c := range cases {
+		if err := db.Create(&model.AuditLog{
+			CreatedAt: baseQuery(SubjectAsset, aid).From.Add(time.Hour), Action: c.action,
+			Resource: model.ResourceAsset, AssetID: &aid, Details: c.details, Status: model.StatusSuccess,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := drainAll(t, NewTimelineService(db), baseQuery(SubjectAsset, aid), 10)
+	if len(events) != len(cases) {
+		t.Fatalf("got %d events", len(events))
+	}
+	for i, e := range events {
+		want := map[string]string{"resource": "asset", "path": "", "status": "success"}
+		if cases[i].want != "" {
+			want["operation"] = cases[i].want
+		}
+		if e.SummaryCode != "timeline.audit_log."+string(cases[i].action) || !reflect.DeepEqual(e.Params, want) {
+			t.Errorf("event %d code = %q, params = %v, want %v", i, e.SummaryCode, e.Params, want)
+		}
+	}
+}

@@ -62,8 +62,8 @@ describe('三種狀態分開', () => {
 describe('列表', () => {
   it('全部成功才寫已完成；有沒完成的寫已結束；自動停下、已取消與進行中各有說法', async () => {
     vi.mocked(listHostJobs).mockResolvedValue(list([
-      running,
-      makeJob({ id: 1295, retry_of_job_id: 1293, item_count: 34, counts: makeCounts({ succeeded: 30, failed: 4 }) }),
+      { ...running, api_token: { id: 61, name: 'ci-deploy' } },
+      makeJob({ id: 1295, retry_of_job_id: 1293, retry_of_api_token: { id: 61, name: 'ci-deploy' }, item_count: 34, counts: makeCounts({ succeeded: 30, failed: 4 }) }),
       makeJob({ id: 1294, action: 'verify', item_count: 200, counts: makeCounts({ succeeded: 200 }) }),
       makeJob({ id: 1291, stop_reason: 'EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES', counts: makeCounts({ failed: 7, cancelled: 493 }) }),
       makeJob({ id: 1290, action: 'remove', status: 'cancelled', item_count: 12, counts: makeCounts({ succeeded: 4, cancelled: 8 }) }),
@@ -72,6 +72,8 @@ describe('列表', () => {
     expect(w.findAll('[data-test="job-status"]').map((n) => n.text())).toEqual(['進行中', '已結束', '已完成', '已自動停下', '已取消'])
     expect(w.findAll('[data-test="job-counts"]')[1].text()).toBe('成功 30失敗 4')
     expect(w.get('[data-test="job-retry-of"]').text()).toBe('重試自 #1293')
+    expect(w.text()).toContain('原工作經由 API token「ci-deploy」')
+    expect(w.text()).toContain('alice.admin，經由 API token ci-deploy')
     expect(w.get('[data-test="host-name"]').attributes('aria-label')).toBe('app-11.dc1.example.internal')
     expect(w.get('[data-test="pager-range"]').text()).toBe('第 1–5 筆，共 5 筆')
     expect(w.findAllComponents(RouterLinkStub)[0].props('to')).toBe('/executor-host-jobs/1297')
@@ -131,4 +133,9 @@ describe('列表', () => {
     expect(text(w)).not.toContain('#1297')
     expect(w.get('[data-test="pager-range"]').text()).toBe('第 21–21 筆，共 40 筆')
   })
+})
+
+it('空清單只說一次 token 工作', async () => {
+  listHostJobs.mockResolvedValue(list([]))
+  expect(text(await open()).split('由 API token 送出的工作也會列在這裡。')).toHaveLength(2)
 })

@@ -3,6 +3,7 @@ package middleware
 import (
 	"bufio"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -235,8 +236,8 @@ func TestAPITokenRouteScopeCredentialAttachOpen(t *testing.T) {
 }
 
 // TestAPITokenDialOutRoutesClosed 會讓平台立刻以保存的秘密對外連線的動作對 API token 不開放：
-// 脫離共用、資產連線測試、立即改密（整組輪替、成員重試、計劃立即執行、建立改密批次、候選重試）、
-// 專用帳號的設定或更換與登入測試。專用帳號的清除與讀取開放。
+// 脫離共用、資產連線測試、立即改密（整組輪替、成員重試、計劃立即執行、建立改密批次、候選重試）。
+// 專用帳號與主機動作的路由開放，逐條分類見 TestAPITokenExecutorRoutesClassified。
 func TestAPITokenDialOutRoutesClosed(t *testing.T) {
 	closed := []string{
 		"POST /api/v1/credentials/:id/bindings/:accountId/detach",
@@ -246,10 +247,10 @@ func TestAPITokenDialOutRoutesClosed(t *testing.T) {
 		"POST /api/v1/change-secret-plans/:id/run",
 		"POST /api/v1/change-secret-batches",
 		"POST /api/v1/change-secret-candidates/:id/retry",
-		"PUT /api/v1/assets/:id/executor",
-		"POST /api/v1/assets/:id/executor/login-check",
 	}
 	open := []string{
+		"PUT /api/v1/assets/:id/executor",
+		"POST /api/v1/assets/:id/executor/login-check",
 		"DELETE /api/v1/assets/:id/executor",
 		"GET /api/v1/assets/:id/executor",
 		"GET /api/v1/assets/:id/executor/login-check",
@@ -266,5 +267,53 @@ func TestAPITokenDialOutRoutesClosed(t *testing.T) {
 	}
 	for _, k := range open {
 		check(k, true)
+	}
+}
+
+// TestAPITokenExecutorRoutesClassified 專用帳號、盤點與主機動作的路由逐條分類；會連到資產的四條列為例外，理由寫明是
+// 必要條件而非充分條件。
+func TestAPITokenExecutorRoutesClassified(t *testing.T) {
+	read, write := RouteNatureRead, RouteNatureWrite
+	none, immediate, deferred := RouteOutboundNone, RouteOutboundImmediate, RouteOutboundDeferred
+	dials := 0
+	for key, want := range map[string]APITokenRouteClass{
+		"PUT /api/v1/assets/:id/executor":                 {RouteAccessOpen, write, deferred},
+		"POST /api/v1/assets/:id/executor/login-check":    {RouteAccessOpen, write, immediate},
+		"POST /api/v1/assets/:id/account-inventory/scans": {RouteAccessOpen, write, immediate},
+		"POST /api/v1/executor-host-jobs/precheck":        {RouteAccessOpen, read, none},
+		"POST /api/v1/executor-host-jobs":                 {RouteAccessOpen, write, immediate},
+		"POST /api/v1/executor-host-jobs/:id/retry":       {RouteAccessOpen, write, immediate},
+		"POST /api/v1/executor-host-jobs/:id/cancel":      {RouteAccessOpen, write, none},
+		"GET /api/v1/executor-host-jobs":                  {RouteAccessOpen, read, none},
+		"GET /api/v1/executor-host-jobs/:id":              {RouteAccessOpen, read, none},
+		"GET /api/v1/executor-host-jobs/:id/items":        {RouteAccessOpen, read, none},
+	} {
+		if got := apiTokenRouteRegistry[key]; got != want {
+			t.Errorf("%s：分類 %+v，應為 %+v", key, got, want)
+		}
+		method, path, _ := strings.Cut(key, " ")
+		if v := LookupAPITokenRoute(method, path); !v.Open || v.CountsAllGrantedRoles() != (want.Nature == read) {
+			t.Errorf("%s：執行期判定 %+v", key, v)
+		}
+		if _, listed := apiTokenMethodNatureMismatch[key]; listed != (want.Nature == read && method != http.MethodGet) {
+			t.Errorf("%s：方法與性質不符清單 %v", key, listed)
+		}
+		reason, excepted := apiTokenImmediateOutboundExceptions[key]
+		if excepted != (want.Outbound == immediate) {
+			t.Errorf("%s：對外連線例外 %v", key, excepted)
+		}
+		if !excepted {
+			continue
+		}
+		dials++
+		if !strings.HasPrefix(reason, "以下是必要條件，不是充分條件") || strings.Contains(reason, "既定") {
+			t.Errorf("%s：理由的寫法不符：%s", key, reason)
+		}
+		if host := strings.HasPrefix(path, "/api/v1/executor-host-jobs"); strings.Contains(reason, "最高權限") != host {
+			t.Errorf("%s：主機動作另有一句：%s", key, reason)
+		}
+	}
+	if dials != 4 || len(apiTokenImmediateOutboundExceptions) != dials+1 {
+		t.Errorf("會連到資產的例外 %d 條，清單共 %d 條", dials, len(apiTokenImmediateOutboundExceptions))
 	}
 }

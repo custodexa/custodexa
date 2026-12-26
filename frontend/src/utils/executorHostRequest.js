@@ -5,7 +5,7 @@ import { MAX_JOB_ASSETS } from '@/constants/executorHostJobs'
 import { reasonView } from '@/utils/executorHostText'
 
 export const usesSharedKey = (form) =>
-  form.action === 'provision' && ['shared', 'generate_shared'].includes(form.keySource)
+  form.action === 'attach' || (form.action === 'provision' && ['shared', 'generate_shared'].includes(form.keySource))
 
 /**
  * 送出前要不要先確認總台數。
@@ -27,6 +27,12 @@ export const uniqueIds = (ids) => [...new Set(ids)]
  */
 export function buildHostJobBody(form, confirmedTotal = null) {
   const body = { action: form.action, asset_ids: uniqueIds(form.assetIds) }
+  if (form.action === 'attach') {
+    body.shared_credential_id = form.sharedCredentialId
+    body.run_login_check = form.runLoginCheck !== false
+    if (confirmedTotal !== null) body.confirmed_total = confirmedTotal
+    return body
+  }
   const single = body.asset_ids.length === 1
   if (single && form.loginAccountId && form.action !== 'verify') body.login_account_id = form.loginAccountId
   if (form.action === 'provision') {

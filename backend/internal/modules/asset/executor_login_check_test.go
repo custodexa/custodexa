@@ -25,6 +25,18 @@ import (
 
 var checkActor = InventoryActor{UserID: 7, Username: "alice", ClientIP: "10.0.0.9"}
 
+// allowExecutorScope 專用帳號管理一律成立。重驗的判定本身由 executor_login_check_recheck_test.go 以真的範圍驗證。
+type allowExecutorScope struct{}
+
+func (allowExecutorScope) AuthorizeExecutorManage(context.Context, *gorm.DB, uint) error { return nil }
+
+// allowTokenRecheck token 一律仍可使用。
+type allowTokenRecheck struct{}
+
+func (allowTokenRecheck) RecheckAPIToken(ctx context.Context, _ *gorm.DB, _ uint) (context.Context, string, error) {
+	return ctx, "", nil
+}
+
 type execCheckEnv struct {
 	*delegEnv
 	svc *ExecutorLoginCheckService
@@ -42,6 +54,7 @@ func newExecCheckEnv(t *testing.T) *execCheckEnv {
 	require.NoError(t, d.db.AutoMigrate(&model.ExecutorLoginCheck{}))
 	e := &execCheckEnv{delegEnv: d}
 	e.svc = NewExecutorLoginCheckService(d.db, d.assets, nil, audit.NewTxSink(), nil)
+	e.svc.UseInitiatorRecheck(allowTokenRecheck{}, allowExecutorScope{})
 	e.svc.hostKeyFor = func(HostKeyDialContext) ssh.HostKeyCallback { return ssh.InsecureIgnoreHostKey() }
 	return e
 }
@@ -435,4 +448,33 @@ func TestExecutorLoginCheckLockAndPin(t *testing.T) {
 		e.assertPaired(t)
 		assert.Contains(t, e.audits(t, model.ActionExecutorLoginCheckDone)[0].Details, model.ExecutorCheckEndInterrupted)
 	})
+}
+
+// 測試登入的操作者額度以帳號計：以 token 用完之後，所屬帳號本人也被拒，反過來也一樣；別的帳號不受影響。
+func TestLoginCheckLimitSharedWithToken(t *testing.T) {
+	human := checkActor
+	token := checkActor
+	token.APIToken = model.APITokenRef{ID: 61, Name: "ci-deploy"}
+	for name, order := range map[string][2]InventoryActor{"先 token 後本人": {token, human}, "先本人後 token": {human, token}} {
+		t.Run(name, func(t *testing.T) {
+			e := newExecCheckEnv(t)
+			e.withExecutor(t, delegExecutorUser, fakeSudoNopasswd, false, true)
+			c := testLimits()
+			c.AssetBurst, c.TargetBurst = 50, 50
+			e.svc.limiter, _ = newTestLimiter(c)
+			for range c.OperatorBurst {
+				res, err := e.svc.Run(t.Context(), e.assetID, order[0])
+				require.NoError(t, err)
+				require.True(t, res.Success)
+			}
+			dialed := len(e.srv.authAttempts())
+			for _, actor := range order {
+				_, err := e.svc.Run(t.Context(), e.assetID, actor)
+				require.ErrorIs(t, err, ErrExecutorCheckRateLimited)
+			}
+			assert.Len(t, e.srv.authAttempts(), dialed, "被拒的不連線")
+			_, err := e.svc.Run(t.Context(), e.assetID, InventoryActor{UserID: 8, Username: "bob"})
+			assert.NoError(t, err)
+		})
+	}
 }

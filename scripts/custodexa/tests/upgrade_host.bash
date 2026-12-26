@@ -158,7 +158,7 @@ case $1 in
     exit 0 ;;
   container)
     [ -s "$UP/running" ] || exit 1
-    case $* in *StartedAt*) echo 2026-09-30T02:20:00.000000000Z ;; *) cat "$UP/running" ;; esac
+    case $* in *ExitCode*) echo "0 false 2026-09-30T02:20:00.000000000Z false" ;; *StartedAt*) echo 2026-09-30T02:20:00.000000000Z ;; *) cat "$UP/running" ;; esac
     exit 0 ;;
   logs) cat "$UP/logs"; exit 0 ;;
   # An image the database fake knows ($DB/images: the PostgreSQL clients this host holds).
@@ -192,6 +192,7 @@ case $1 in
         [ -e "$UP/exports.rc" ] && { echo "Error response from daemon: no space left on device" >&2; exit 1; }
         [ -d "$UP/exports" ] || { echo "Error response from daemon: Could not find the file /var/lib/custodexa/exports/. in container 2eb2d0435ae8" >&2; exit 1; }
         cp -a "$UP/exports/." "${*: -1}"; exit 0 ;;
+      *" ps --status running --services "*) exec "$FAKE_DOCKER_REPLAY/db-hook" "$@" ;;
       *" ps "*) printf '%s\n' 'backend running ' 'guacd running ' 'frontend running ' 'postgres running healthy'; exit 0 ;;
       *" exec -T backend wget "*) [ -e "$UP/health.rc" ] && exit 1; cat "$UP/health"; exit 0 ;;
       *" psql "*pg_stat_activity*) printf '%s psql pg_stat_activity\n' "${CX_DB_ACTION:-none}" >>"$DB/db-calls"; echo 0; exit 0 ;;

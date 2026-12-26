@@ -1,12 +1,15 @@
 // 主機帳號盤點的呈現對應：值域逐一對應到三語鍵與視覺類別；未知值走退路並保留原碼。
 // 值域與後端 docs/API_SPEC.md「主機帳號盤點 API」一致；對照由單測讀同一份常數比對。
 
-export const SCAN_STATUSES = ['queued', 'running', 'succeeded', 'partial', 'failed', 'interrupted']
+import { TOKEN_REASONS } from '@/constants/executorHostJobs'
+
+export const SCAN_STATUSES = ['cancelled', 'queued', 'running', 'succeeded', 'partial', 'failed', 'interrupted']
 
 /** 進行中的狀態（需要輪詢） */
 export const ACTIVE_STATUSES = ['queued', 'running']
 
 export const FAILURE_REASONS = [
+  ...Object.keys(TOKEN_REASONS),
   'INVENTORY_HOST_KEY_MISMATCH',
   'INVENTORY_HOST_KEY_CHECK_FAILED',
   'INVENTORY_LOGIN_FAILED',

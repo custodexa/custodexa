@@ -32,6 +32,8 @@ carry a signature an auditor can verify offline.
 
 For a supported Linux server, the release package and `custodexa.sh` are the installation, backup and upgrade path. `scripts/quickstart.sh` is for development and macOS or Windows evaluation.
 
+Installing the platform on CentOS 7 is not supported. The management script requires Bash 4.4 or later. Check the version with `bash --version`. The platform can still manage hosts running CentOS 7.
+
 Disk: at least 40 GB free, of which about 10 GB is the Docker data folder. Recordings and backups are counted on top of that; the growth estimate is in [Capacity and storage planning](docs/QUICKSTART.md#6-capacity-and-storage-planning). Upgrading to 1.23.0 needs extra free space for the database conversion: about twice the size of the database, plus 2 GiB ([details](docs/ops/upgrade-sop.md#converting-the-bundled-database-to-postgresql-18)).
 
 From 1.14.0, the release download guide fetches the latest package and `SHA256SUMS`, checks the package SHA-256, unpacks it to `/opt/custodexa`, and opens the management menu:

@@ -182,6 +182,13 @@
       "migration": "20261222_executor_host_jobs",
       "tables": ["executor_host_provisions", "executor_host_jobs", "executor_host_job_items"],
       "columns": {}
+    },
+    {
+      "migration": "20261225_executor_token_access",
+      "tables": [],
+      "columns": {
+        "assets": ["address_token_id", "address_token_name", "address_token_at"]
+      }
     }
   ]
 }

@@ -102,6 +102,24 @@ cx_rb_premise() {
 # cx_rb_hint_ok: the upgrade screens offer `rollback` (it still decides for itself).
 cx_rb_hint_ok() { cx_rb_premise; }
 
+# Collect warnings in display order, stopping at the first blocking operation.
+# A load in progress only needs a reminder. A resumed rollback skips its own record.
+cx_rb_pending_check() {
+  local fresh=$1
+  CX_RB_PENDING=()
+  local key prefix step
+  for key in "${CX_STATE_KEYS[@]}"; do
+    [[ $key == *.result ]] || continue
+    [ "${CX_STATE[$key]}" = in_progress ] || continue
+    prefix=${key%.result} step=${CX_STATE[${key%.result}.step]:-?}
+    if [ "$fresh" = 0 ] && [ "$prefix" = last_rollback ]; then continue; fi
+    if [ "$prefix" = last_upgrade ] && [[ $step =~ ^[0-9]+$ ]] && [ "$step" -ge 9 ]; then continue; fi
+    CX_RB_PENDING+=("$prefix")
+    [ "$prefix" = load ] || return 1
+  done
+  return 0
+}
+
 # cx_rb_ext_client: choose the client for an external database from the tool images the deployment
 # recorded (the choice every command that talks to that database makes first). Reading the
 # migrations needs one client that is on this host and settings it can use; it does not need the

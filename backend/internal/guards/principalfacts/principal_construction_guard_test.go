@@ -33,7 +33,7 @@ const (
 	classTarget           = "目標保護資格"  // 被操作帳號的身分，維持完整身分
 	classProjection       = "清單與投影"   // 呈現帳號的權限，維持完整身分或取請求主體
 	classCredentialCheck  = "獨立的帳密驗證" // 與請求主體無關
-	classBackground       = "背景作業"    // 以帳號完整身分重驗
+	classBackground       = "背景作業"    // 請求結束之後重驗；由 API token 發起的帶角色限定，其餘以帳號完整身分
 	classNoAccount        = "不涉及帳號"   // 以給定的假設指派計算，不重查任何帳號
 	classResolver         = "解析器本體"   // 主體的唯一建構函式
 )
@@ -117,6 +117,10 @@ var principalConstructionSites = []constructionSite{
 	// 背景作業
 	{"Principal{}", "internal/modules/authz/credential_ownership_scope.go", "CredentialActorPrincipal", 1, classBackground, dispFullIdentity,
 		"只在帶背景發起者標示（且不是請求脈絡）時以帳號完整身分重驗；其餘缺主體一律拒絕"},
+	{"Principal{}", "internal/modules/identity/api_token_recheck.go", "APITokenRechecker.RecheckAPIToken", 1, classBackground, dispCarriesFilter,
+		"背景工作重驗發起它的 API token：限定為 token 當下授權、層級為讀寫的角色；token 不存在或不屬於發起者時限定為無"},
+	{"TokenFacts{}", "internal/modules/identity/api_token_recheck.go", "APITokenRechecker.RecheckAPIToken", 1, classBackground, dispCarriesFilter,
+		"同上，主體內的請求主體事實"},
 	{"TokenFacts{}", "internal/modules/authz/targeted_daily_review.go", "DailyReviewSignerAllowed", 1, classBackground, dispFullIdentity,
 		"每日簽核提醒的收件人判定與送出前重驗：沒有請求主體，以帳號完整身分判斷能否簽核且能進入簽核頁"},
 	{"TokenFacts{}", "cmd/server/stage2.go", "runStage2", 1, classBackground, dispRouteExcluded,

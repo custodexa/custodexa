@@ -12041,6 +12041,8 @@
               "current_version_no": 1,
               "has_password": true,
               "has_private_key": false,
+              "deploy_block_reason": "password",
+              "deployable": false,
               "id": 14,
               "name": "baseline-unbound",
               "note": "baseline",
@@ -12058,7 +12060,7 @@
           "total": 15
         }
       },
-      "reason": "Exact new body of this scenario: each credential gains its ownership field; existing keys and values are unchanged."
+      "reason": "Each credential gains its ownership field. EBO adds deployable=false and deploy_block_reason=password only to the unbound shared SSH credential (14). All other fields and list membership remain unchanged."
     },
     {
       "id": "CAND-C02",
@@ -12720,6 +12722,8 @@
               "current_version_no": 1,
               "has_password": true,
               "has_private_key": false,
+              "deploy_block_reason": "password",
+              "deployable": false,
               "id": 14,
               "name": "baseline-unbound",
               "note": "baseline",
@@ -12737,7 +12741,7 @@
           "total": 15
         }
       },
-      "reason": "Exact new body of this scenario: each credential gains its ownership field; existing keys and values are unchanged."
+      "reason": "Each credential gains its ownership field. EBO adds deployable=false and deploy_block_reason=password only to the unbound shared SSH credential (14). All other fields and list membership remain unchanged."
     },
     {
       "id": "CAND-C10",
@@ -13399,6 +13403,8 @@
               "current_version_no": 1,
               "has_password": true,
               "has_private_key": false,
+              "deploy_block_reason": "password",
+              "deployable": false,
               "id": 14,
               "name": "baseline-unbound",
               "note": "baseline",
@@ -13416,7 +13422,7 @@
           "total": 15
         }
       },
-      "reason": "Exact new body of this scenario: each credential gains its ownership field; existing keys and values are unchanged."
+      "reason": "Each credential gains its ownership field. EBO adds deployable=false and deploy_block_reason=password only to the unbound shared SSH credential (14). All other fields and list membership remain unchanged."
     },
     {
       "id": "CAND-C18",
@@ -30253,12 +30259,26 @@
                 "key": "shared_drive_low_space"
               },
               "count": 1
+            },
+            {
+              "path": "types",
+              "match": {
+                "key": "api_token_host_key_first_trust"
+              },
+              "count": 1
+            },
+            {
+              "path": "types",
+              "match": {
+                "key": "api_token_executor_own_secret"
+              },
+              "count": 1
             }
           ]
         }
       },
       "require_all_keys": true,
-      "reason": "The system alert type list gains one type for an existing stored credential attached to an asset by a request authenticated with an access token; every existing type is unchanged apart from the types already approved for this record. The list also gains the type for an account that can manage other users and has passkeys but no authenticator app (passkey_only_admin). The list also gains the type raised when an alert type's severity is changed (system_alert_severity_changed). The list also gains the type raised when the shared drive volume is low on free space (shared_drive_low_space)."
+      "reason": "The system alert type list gains one type for an existing stored credential attached to an asset by a request authenticated with an access token; every existing type is unchanged apart from the types already approved for this record. The list also gains the type for an account that can manage other users and has passkeys but no authenticator app (passkey_only_admin). The list also gains the type raised when an alert type's severity is changed (system_alert_severity_changed). The list also gains the type raised when the shared drive volume is low on free space (shared_drive_low_space). The list also gains the type raised when a connection involving an API token records a host key for the first time (api_token_host_key_first_trust). The list also gains the type raised when a request authenticated with an access token sets up a dedicated account with a secret the platform did not generate (api_token_executor_own_secret)."
     },
     {
       "id": "AD-50b-01",

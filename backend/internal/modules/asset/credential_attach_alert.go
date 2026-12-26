@@ -121,3 +121,52 @@ func (r credentialAttachRequest) raiseImport(sink port.SystemAlertSink, tx *gorm
 	}
 	return nil
 }
+
+// 一列可同時觸發兩種告警，但同類告警每列只計一次。
+type importAlerts struct {
+	attached, own         map[uint]bool
+	attachedRows, ownRows int
+}
+
+func newImportAlerts() importAlerts {
+	return importAlerts{attached: map[uint]bool{}, own: map[uint]bool{}}
+}
+
+func (a *importAlerts) add(tx *gorm.DB, login, executor *model.Credential) error {
+	if login != nil {
+		a.attached[login.ID] = true
+	}
+	if executor != nil {
+		if !a.attached[executor.ID] && !a.own[executor.ID] {
+			v, err := credentialVersion(tx, executor.CurrentVersionID)
+			if err != nil {
+				return err
+			}
+			if platformHeldVersion(v) {
+				a.attached[executor.ID] = true
+			} else {
+				a.own[executor.ID] = true
+			}
+		}
+		if a.own[executor.ID] {
+			a.ownRows++
+		}
+	}
+	if login != nil || executor != nil && a.attached[executor.ID] {
+		a.attachedRows++
+	}
+	return nil
+}
+
+func (a *importAlerts) raise(r credentialAttachRequest, sink port.SystemAlertSink, tx *gorm.DB, userID uint, username string) error {
+	if err := r.raiseImport(sink, tx, userID, username, a.attachedRows, len(a.attached)); err != nil {
+		return err
+	}
+	if !r.active || a.ownRows == 0 {
+		return nil
+	}
+	target := port.SystemAlertTarget{Kind: port.SystemAlertTargetUser, ID: strconv.FormatUint(uint64(userID), 10)}
+	return r.raiseOwnSecret(sink, tx, userID, username, target, nil, map[string]string{
+		"scenario": audit.ExecutorOwnSecretImport, "source": audit.ExecutorOwnSecretSharedCredential, "change": audit.ExecutorOwnSecretImport,
+		"asset_count": strconv.Itoa(a.ownRows), "credential_count": strconv.Itoa(len(a.own))})
+}

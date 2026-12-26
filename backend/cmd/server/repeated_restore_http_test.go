@@ -30,6 +30,28 @@ func backgroundWorkers() map[string]int {
 	}
 	return counts
 }
+
+// hostJobWorkerFamily 主機工作的工作者在取樣中的名稱。
+const hostJobWorkerFamily = "created by github.com/custodexa/backend/internal/modules/asset.(*ExecutorHostJobService).Start.func1"
+
+// restoreStartupMarkers 解封回應返回時可能還在執行、做完即結束的背景工作。
+var restoreStartupMarkers = append([]string{
+	// 主機工作的啟動：先收掉上次中斷的項目，再啟動工作者。工作者本身的來源是 Start.func1，不會配到這一條
+	"(*ExecutorHostJobService).Start in goroutine",
+}, baselineBackgroundMarkers...)
+
+// startedWorkers 等解封帶起的一次性工作都結束後再取樣。主機工作的工作者由其中一個背景工作啟動，早一步取樣
+// 會漏掉它們：漏在基準，正常的工作者被算成增長；漏在還原之後，舊服務圖殘留的工作者可能被少算。
+func startedWorkers(t *testing.T) map[string]int {
+	t.Helper()
+	awaitGoroutines(t, baselineSettleTimeout, pendingNotifications, restoreStartupMarkers)
+	sample := backgroundWorkers()
+	if sample[hostJobWorkerFamily] == 0 {
+		t.Fatalf("啟動完成後看不到主機工作的工作者，取樣判準可能已與產品的函式名稱脫節：%v", sample)
+	}
+	return sample
+}
+
 // settledWorkers 等一次性的背景工作收尾後再取樣：解封後啟動、做完即結束的工作
 // （封印期日誌回灌）在解封回應返回的當下可能還在執行，立刻取樣會把它算成增長。
 // 真正殘留的工作不會在期限內消失，期限到時回傳的取樣仍高於基準，照樣被判為增長。
@@ -66,10 +88,7 @@ func TestRepeatedSealRestoreHTTP(t *testing.T) {
 			if err != nil || initial.status != 200 {
 				t.Fatalf("startup HTTP=%d", initial.status)
 			}
-			baseline := backgroundWorkers()
-			if len(baseline) == 0 {
-				t.Fatal("no worker observation")
-			}
+			baseline := startedWorkers(t)
 			for round := 1; round <= 2; round++ {
 				old := e.machine.Snapshot()
 				g := old.Services.(*appGraph)
@@ -147,6 +166,7 @@ func TestRepeatedSealRestoreHTTP(t *testing.T) {
 				if err = g.Release(context.Background()); err != nil {
 					t.Fatal(err)
 				}
+				startedWorkers(t)
 				after := settledWorkers(baseline, 5*time.Second)
 				for name, count := range after {
 					if count > baseline[name] {

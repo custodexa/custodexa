@@ -160,8 +160,10 @@ func TestOffsiteDisabledStateKeepsRetrievalAndInventory(t *testing.T) {
 		}
 	})
 
-	// 背景刷新的首刷在自己的 goroutine 內，等它把快照寫進去（上限 3 秒）
-	body := waitForMetric(t, env.s1.metrics, "custodexa_offsite_foreign")
+	// 背景刷新的首刷在自己的 goroutine 內，等它把快照寫進去（上限 3 秒）。憑證狀態是這批最後寫入的序列，
+	// 等到它出現再重新取一次內容：看到它的那一次採集可能在寫入途中，較早的序列不一定齊全
+	waitForMetric(t, env.s1.metrics, "custodexa_offsite_credential_state")
+	body := scrapeStage2Metrics(t, env.s1.metrics)
 	for _, name := range []string{
 		"custodexa_offsite_failed",
 		"custodexa_offsite_integrity_mismatch",

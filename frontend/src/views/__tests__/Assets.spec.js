@@ -77,6 +77,7 @@ const getAssetMock = vi.fn()
 const getAssetTagsMock = vi.fn()
 
 vi.mock('@/api/assets', () => ({
+  getAssetNodeTree: vi.fn().mockResolvedValue({ data: [] }),
   getAssetList: (...args) => getAssetListMock(...args),
   getAsset: (...args) => getAssetMock(...args),
   createAsset: vi.fn(),
@@ -902,6 +903,7 @@ describe('Assets 改密通道側車', () => {
     resetCapabilities()
     setUserRoles(['admin'])
     getAssetListMock.mockResolvedValue(sampleAssets)
+    getAssetTagsMock.mockResolvedValue({ data: [] })
     getAssetGroups.mockResolvedValue({ data: [], total: 0 })
     getSecurityPoliciesMock.mockResolvedValue({
       data: [{ key: 'access_policy_default', type: 'enum', value: 'open' }],
@@ -1134,6 +1136,89 @@ describe('Assets 改密通道側車', () => {
       effective_rotation_channel: 'posix_ssh',
     })
     expect(wrapper.vm.windowsSshEnabled).toBe(false)
+  })
+
+  const winrm = {
+    rotation_channel: 'windows_winrm', winrm_scheme: 'https', winrm_port: 15986,
+    winrm_tls_mode: 'ca', has_winrm_ca_cert: true,
+  }
+  const editChannel = async (asset, change) => {
+    updateAsset.mockResolvedValue({ data: { code: 0, data: {} } })
+    const wrapper = await mountForm()
+    wrapper.vm.handleEdit({
+      id: 31, name: 'server', protocol: 'ssh', host: 'server.example', port: 22,
+      username: 'ops', active: true, ...asset,
+    })
+    await flushPromises()
+    change(wrapper.vm)
+    await flushPromises()
+    await wrapper.vm.handleSubmit()
+    expect(updateAsset).toHaveBeenCalledTimes(1)
+    return updateAsset.mock.calls[0][1]
+  }
+
+  it.each([
+    ['SSH WinRM', winrm],
+    ['SSH none', { rotation_channel: 'none' }],
+    ['SSH Windows OpenSSH', { rotation_channel: 'windows_ssh' }],
+    ['RDP WinRM', { ...winrm, protocol: 'rdp', port: 3389 }],
+  ])('只改名稱保留原通道與連線設定：%s', async (_, asset) => {
+    const payload = await editChannel(asset, ({ form }) => { form.name = 'renamed' })
+    expect(payload.name).toBe('renamed')
+    for (const field of ['rotation_channel', 'winrm_scheme', 'winrm_port', 'winrm_tls_mode', 'winrm_ca_cert', 'rotation_ssh_port']) {
+      expect(payload).not.toHaveProperty(field)
+    }
+  })
+
+  it.each([
+    [winrm, true, 'windows_ssh'],
+    [{ rotation_channel: 'windows_ssh' }, false, ''],
+  ])('編輯 SSH 切換 Windows 開關時送出通道並清除舊設定 %o', async (asset, enabled, channel) => {
+    const payload = await editChannel(asset, (vm) => { vm.windowsSshEnabled = enabled })
+    expect(payload).toMatchObject({
+      rotation_channel: channel, winrm_scheme: '', winrm_port: 0,
+      winrm_tls_mode: '', winrm_ca_cert: '', rotation_ssh_port: 0,
+    })
+  })
+
+  it('編輯 RDP 只改改密 SSH 埠也送出通道與新埠', async () => {
+    const payload = await editChannel(
+      { protocol: 'rdp', port: 3389, rotation_channel: 'windows_ssh', rotation_ssh_port: 2222 },
+      ({ form }) => { form.rotation_ssh_port = 2201 },
+    )
+    expect(payload).toMatchObject({ rotation_channel: 'windows_ssh', rotation_ssh_port: 2201 })
+  })
+
+  it('編輯 RDP 改成 SSH，通道從不改密重設為依協議推導', async () => {
+    const payload = await editChannel({ protocol: 'rdp', port: 3389, rotation_channel: 'none' }, (vm) => {
+      vm.form.protocol = 'ssh'
+      vm.handleProtocolChange('ssh')
+    })
+    expect(payload).toMatchObject({
+      protocol: 'ssh', rotation_channel: '', winrm_scheme: '', winrm_port: 0,
+      winrm_tls_mode: '', winrm_ca_cert: '', rotation_ssh_port: 0,
+    })
+  })
+
+  it('編輯 RDP 改成 SSH 後選回同一通道，仍清掉 RDP 專用的改密埠', async () => {
+    const payload = await editChannel({ protocol: 'rdp', port: 3389, rotation_channel: 'windows_ssh' }, (vm) => {
+      vm.form.protocol = 'ssh'
+      vm.handleProtocolChange('ssh')
+      vm.windowsSshEnabled = true
+    })
+    expect(payload).toMatchObject({ protocol: 'ssh', rotation_channel: 'windows_ssh', rotation_ssh_port: 0 })
+  })
+
+  it.each([
+    { winrm_port: 25986 },
+    { winrm_tls_mode: 'system', winrm_ca_cert: '' },
+    { winrm_ca_cert: 'replacement-ca' },
+  ])('編輯 RDP 只改 WinRM 子欄仍送出新設定 %o', async (change) => {
+    const payload = await editChannel({ ...winrm, protocol: 'rdp', port: 3389 }, ({ form }) => {
+      Object.assign(form, change)
+    })
+    expect(payload).toMatchObject({ rotation_channel: 'windows_winrm', winrm_scheme: 'https', ...change })
+    if (!('winrm_ca_cert' in change)) expect(payload).not.toHaveProperty('winrm_ca_cert')
   })
 
   it('資料庫資產編輯儲存：已設 db_native 只改名稱時照送 db_native；未設通道者不帶通道欄位', async () => {

@@ -687,18 +687,25 @@ func TestRouteRegistrationConfinedToRegisterRoutes(t *testing.T) {
 
 // ── self-check ────────────────────────────────────────────────────────────────
 
-// sampleDir 於 testdata 下建臨時 package 目錄。
+// sampleDir 在原始碼樹之外建臨時 module，供自檢樣本做型別檢查。
 //
-// 必須是 module 內的真實目錄：型別檢查需經 go list 解析 gin 相依，記憶體樣本辦不到。
-// 置於 testdata 是因為 go 工具鏈會忽略該目錄名，樣本不會被正常建置捲入。
+// 型別檢查需經 go list 解析 gin 相依，記憶體樣本辦不到，所以把本 module 的
+// go.mod 與 go.sum 一併複製過去：樣本用到的 gin 與受查程式是同一個版本。
+//
+// 不得建在原始碼樹內（包括 testdata）：其他套件的守衛會同時走訪整棵樹，
+// 讀到剛被刪除的目錄就會失敗。
 func sampleDir(t *testing.T, files map[string]string) string {
 	t.Helper()
-	base := filepath.Join(cmdServerDir(t), "testdata")
-	dir, err := os.MkdirTemp(base, "guardselfcheck-")
-	if err != nil {
-		t.Fatalf("建立樣本目錄失敗: %v", err)
+	root, dir := guardModuleRoot(t), t.TempDir()
+	for _, name := range []string{"go.mod", "go.sum"} {
+		raw, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatalf("讀取 %s 失敗: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
+			t.Fatalf("複製 %s 失敗: %v", name, err)
+		}
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
 	for name, src := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
 			t.Fatalf("寫入樣本 %s 失敗: %v", name, err)

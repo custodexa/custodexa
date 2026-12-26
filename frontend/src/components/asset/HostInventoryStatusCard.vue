@@ -32,7 +32,43 @@
         class="inv-lastrun"
         data-test="inv-lastrun"
       >
-        {{ lastRunText }}
+        <i18n-t
+          :keypath="active || scan.status === 'cancelled' ? 'hostInventory.thisRun' : 'hostInventory.lastRun'"
+          scope="global"
+        >
+          <template #time>
+            {{ formatDateTime(runTime) }}
+          </template>
+          <template #by>
+            <i18n-t
+              v-if="scan.api_token"
+              keypath="hostInventory.byViaToken"
+              scope="global"
+            >
+              <template #user>
+                {{ scan.initiated_by_name }}
+              </template>
+              <template #badge>
+                <el-tag
+                  size="small"
+                  effect="plain"
+                  data-test="inv-token"
+                >
+                  {{ t('auditLogs.viaBadge') }}
+                </el-tag>
+              </template>
+              <template #name>
+                {{ scan.api_token.name }}
+              </template>
+            </i18n-t>
+            <template v-else>
+              {{ scan.initiated_by_name }}
+            </template>
+          </template>
+          <template #identity>
+            {{ identityText }}
+          </template>
+        </i18n-t>
       </p>
       <p
         v-if="startMessage"
@@ -130,6 +166,7 @@ import { ExternalLink, Info, Loader2 } from 'lucide-vue-next'
 import { t } from '@/i18n'
 import { formatDateTime } from '@/utils/format'
 import { visibleText } from '@/utils/visibleName'
+import { isTokenReason } from '@/constants/executorHostJobs'
 import { isActiveStatus, statusKey, statusTone } from '@/utils/hostInventoryPresentation'
 
 // 盤點抽屜的狀態卡：目前狀態、上次由誰以哪個身分執行、發起與輪詢的回饋；發起鈕由預設插槽放入
@@ -159,6 +196,8 @@ const statusLine = computed(() => {
   const s = props.scan
   if (!s) return t('hostInventory.line.never')
   switch (s.status) {
+    case 'cancelled':
+      return isTokenReason(s.failure_reason) ? t(`hostInventory.failure.${s.failure_reason}`) : statusText.value
     case 'queued':
       return t('hostInventory.line.queued')
     case 'running':
@@ -189,6 +228,7 @@ const statusLine = computed(() => {
 const identityText = computed(() => {
   const s = props.scan
   if (!s) return ''
+  if (s.status === 'cancelled') return t('hostInventory.notSignedIn')
   if (s.identity_mode === 'executor') return t('hostInventory.login.executor')
   // 預設帳號模式＝這台沒有堡壘機專用帳號（有專用帳號時盤點改用它登入），括號說明可能讀不到的原因
   // 帳號名取盤點當時的身分（identity_username）；舊回應沒有此欄時退用目前的預設帳號名。
@@ -203,14 +243,6 @@ const identityText = computed(() => {
 })
 // 等待中還沒有開始時間，退用建立時間
 const runTime = computed(() => props.scan?.started_at || props.scan?.created_at || '')
-// 進行中寫「這次」，其餘寫「上次」
-const lastRunText = computed(() =>
-  t(active.value ? 'hostInventory.thisRun' : 'hostInventory.lastRun', {
-    time: runTime.value ? formatDateTime(runTime.value) : '',
-    by: props.scan?.initiated_by_name || '',
-    identity: identityText.value,
-  })
-)
 </script>
 
 <style scoped>

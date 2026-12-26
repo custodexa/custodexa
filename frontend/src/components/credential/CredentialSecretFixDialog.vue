@@ -182,17 +182,17 @@
           data-test="secret-fix-rotate-hint"
         >
           <template v-if="rotateAvailable">
-            {{ t('credentials.secretFix.rotateHint', { noun }) }}
+            {{ t(kind === 'ssh_key' ? 'credentials.secretFix.rotateHintKey' : 'credentials.secretFix.rotateHint', { noun }) }}
             <el-button
               link
               type="primary"
               class="rotate-link"
               data-test="secret-fix-rotate-link"
               @click="goRotate"
-            >{{ t('credentials.secretFix.rotateLink') }}</el-button>{{ t('credentials.secretFix.rotateHintAfter') }}
+            >{{ t(kind === 'ssh_key' ? 'credentials.secretFix.rotateLinkKey' : 'credentials.secretFix.rotateLink') }}</el-button>{{ t('credentials.secretFix.rotateHintAfter') }}
           </template>
           <template v-else>
-            {{ t('credentials.secretFix.rotateHintDrawer', { noun }) }}
+            {{ t(kind === 'ssh_key' ? 'credentials.secretFix.rotateHintDrawerKey' : 'credentials.secretFix.rotateHintDrawer', { noun }) }}
           </template>
         </span>
         <div class="footer-actions">

@@ -29,6 +29,8 @@ type hostPlanItem struct {
 	prov   *model.ExecutorHostProvision
 
 	firstContact bool
+	// connects 會執行，而且會連到主機。移除工作裡主機上已移除、只剩清除平台設定的不連主機
+	connects bool
 	// sourceState 目前的來源限定（只在重新佈署選「維持」時判定）；sourceApplied 這次怎麼處理
 	sourceState, sourceApplied string
 	sourceCount                int
@@ -49,6 +51,18 @@ type hostPlanItem struct {
 }
 
 func (i *hostPlanItem) runs() bool { return i.skip == "" }
+
+// firstConnection 這次執行會是第一次連到這台主機。預檢的台數、工作列與項目上的標記都用這一個判斷。
+func (i *hostPlanItem) firstConnection() bool { return i.connects && i.firstContact }
+
+func (p *hostJobPlan) firstConnections() (n int) {
+	for i := range p.items {
+		if p.items[i].firstConnection() {
+			n++
+		}
+	}
+	return n
+}
 
 // 預檢回報的來源限定狀態。
 const (
@@ -392,7 +406,7 @@ func planHostJob(db *gorm.DB, spec *hostJobSpec, allowed map[uint]bool, policySo
 		return nil, ErrExecutorHostSourceListEmpty
 	}
 	var extra []uint
-	if spec.sharedCredentialID != 0 {
+	if spec.sharedCredentialID != 0 && !spec.attachResumeOnly() {
 		extra = append(extra, spec.sharedCredentialID)
 	}
 	f, err := loadHostPlanFacts(db, ids, extra...)
@@ -405,9 +419,9 @@ func planHostJob(db *gorm.DB, spec *hostJobSpec, allowed map[uint]bool, policySo
 		}
 	}
 	var shared *model.Credential
-	if spec.sharedCredentialID != 0 {
+	if spec.sharedCredentialID != 0 && !spec.attachResumeOnly() {
 		shared = f.creds[spec.sharedCredentialID]
-		if err := checkSharedExecutorCredential(db, shared); err != nil {
+		if err := checkSharedExecutorCredential(db, shared, spec.action); err != nil {
 			return nil, err
 		}
 	}
@@ -423,8 +437,8 @@ func planHostJob(db *gorm.DB, spec *hostJobSpec, allowed map[uint]bool, policySo
 		}
 		p.items = append(p.items, item)
 	}
-	if spec.usesSharedKey() {
-		total, err := sharedExecutorTotal(db, spec.sharedCredentialID, p)
+	if spec.usesSharedKey() && !spec.attachResumeOnly() {
+		total, err := sharedExecutorTotal(db, spec, p)
 		if err != nil {
 			return nil, err
 		}
@@ -433,13 +447,19 @@ func planHostJob(db *gorm.DB, spec *hostJobSpec, allowed map[uint]bool, policySo
 	return p, nil
 }
 
-// checkSharedExecutorCredential 所選共用憑證能不能當這批的專用帳號。密碼型或沒有公鑰不在這裡擋，逐台略過。
-func checkSharedExecutorCredential(db *gorm.DB, c *model.Credential) error {
+// checkSharedExecutorCredential 所選共用憑證能不能當這批的專用帳號。掛載只需可用的 SSH 憑證，不要求可以在主機建立同名帳號。
+func checkSharedExecutorCredential(db *gorm.DB, c *model.Credential, action string) error {
 	if c == nil || c.DeletedAt.Valid {
 		return ErrCredentialNotFound
 	}
-	if c.Scope != model.CredentialScopeShared || c.ProtocolFamily != model.ProtocolFamilySSH ||
-		executorhost.ValidateAccountName(c.Username) != nil {
+	if c.Scope != model.CredentialScopeShared || c.ProtocolFamily != model.ProtocolFamilySSH {
+		return hostJobField("shared_credential_id")
+	}
+	if action == model.ExecutorHostActionAttach {
+		if c.SecretType != model.ChangeSecretTypePassword && c.SecretType != model.ChangeSecretTypeSSHKey {
+			return hostJobField("shared_credential_id")
+		}
+	} else if executorhost.ValidateAccountName(c.Username) != nil {
 		return hostJobField("shared_credential_id")
 	}
 	return assertCredentialPurpose(db, c.ID, model.AccountPurposeExecutor)
@@ -479,7 +499,7 @@ func (i *hostPlanItem) judge(f *hostPlanFacts, spec *hostJobSpec, shared *model.
 	if i.skip == "" && !hostDone && i.sourceState == hostSourceUnknown && spec.unknownMode == model.ExecutorHostSourceSkip {
 		i.skip = model.ExecutorHostSkipSourceUnknown
 	}
-	if i.skip == "" && !hostDone && spec.action != model.ExecutorHostActionVerify {
+	if i.skip == "" && !hostDone && spec.action != model.ExecutorHostActionVerify && spec.action != model.ExecutorHostActionAttach {
 		switch {
 		case i.login != nil && i.exec != nil && i.login.ID == i.exec.ID:
 			i.skip = model.ExecutorHostSkipLoginIsExecutor
@@ -491,6 +511,11 @@ func (i *hostPlanItem) judge(f *hostPlanFacts, spec *hostJobSpec, shared *model.
 	}
 	if i.skip == "" && (i.exec != nil && f.busy(i.exec) || i.mounts && sharedCredentialBusy(shared)) {
 		i.skip = model.ExecutorHostSkipCredentialRotating
+	}
+	i.connects = i.runs() && (spec.action != model.ExecutorHostActionRemove || i.target)
+	if spec.action == model.ExecutorHostActionAttach {
+		i.connects = i.runs() && spec.runInventory && !hostStepDone(i.steps, model.ExecutorHostStepInventory)
+		i.firstContact = i.connects && i.firstContact
 	}
 	if i.skip != "" {
 		i.sourceApplied, i.restriction, i.steps = "", "", nil
@@ -504,7 +529,7 @@ func sharedCredentialBusy(c *model.Credential) bool {
 
 // pickLogin 決定登入帳號。操作者指定的沿用指定的那一個；沒有指定就取當下的預設登入帳號，重試也一樣。
 func (i *hostPlanItem) pickLogin(f *hostPlanFacts, spec *hostJobSpec, retry hostRetryItem) error {
-	if spec.action == model.ExecutorHostActionVerify {
+	if spec.action == model.ExecutorHostActionVerify || spec.action == model.ExecutorHostActionAttach {
 		i.origin = model.ExecutorHostAccountOriginSpecified
 		return nil
 	}
@@ -528,6 +553,21 @@ func (i *hostPlanItem) pickLogin(f *hostPlanFacts, spec *hostJobSpec, retry host
 // judgeExecutor 專用帳號現在的狀態適不適用這個動作。
 func (i *hostPlanItem) judgeExecutor(f *hostPlanFacts, spec *hostJobSpec, shared *model.Credential, hostDone bool) string {
 	switch spec.action {
+	case model.ExecutorHostActionAttach:
+		if spec.retryItem(i.asset.ID).resumed(spec.action) {
+			if i.exec == nil {
+				return model.ExecutorHostSkipNoExecutor
+			}
+			return ""
+		}
+		if i.exec != nil {
+			return model.ExecutorHostSkipExecutorExists
+		}
+		if f.nameTaken(i.asset.ID, shared.Username) {
+			return model.ExecutorHostSkipAccountNameTaken
+		}
+		i.mounts = true
+		return ""
 	case model.ExecutorHostActionProvision:
 		if retry := spec.retryItem(i.asset.ID); retry.resumed(spec.action) {
 			if i.exec == nil {
@@ -557,7 +597,7 @@ func (i *hostPlanItem) judgeExecutor(f *hostPlanFacts, spec *hostJobSpec, shared
 		name := spec.accountName
 		if shared != nil {
 			name = shared.Username
-			if shared.SecretType != model.ChangeSecretTypeSSHKey || !usablePublicKey(f.version(shared.CurrentVersionID).PublicKey) {
+			if !executorDeployment(shared, usablePublicKey(f.version(shared.CurrentVersionID).PublicKey)).Deployable {
 				return model.ExecutorHostSkipPublicKeyMissing
 			}
 		}
@@ -637,35 +677,42 @@ func (i *hostPlanItem) judgeSource(f *hostPlanFacts, spec *hostJobSpec, supporte
 // sharedExecutorTotal 這批完成後，這把共用鑰匙作為專用帳號的總台數：現在掛著的、這批會新掛的，以及其他還沒
 // 結束的工作裡等著掛這一把的，同一台只算一次。把其他工作算進來，是因為兩個人各自確認的數字若都不含對方，
 // 最後的台數就沒有任何人確認過。
-func sharedExecutorTotal(db *gorm.DB, credentialID uint, p *hostJobPlan) (int, error) {
+func sharedExecutorTotal(db *gorm.DB, spec *hostJobSpec, p *hostJobPlan) (int, error) {
 	seen := map[uint]bool{}
 	for i := range p.items {
 		if p.items[i].runs() && p.items[i].mounts {
 			seen[p.items[i].asset.ID] = true
 		}
 	}
+	var exclude uint
+	if spec.retry != nil {
+		exclude = spec.retry.jobID
+	}
+	return executorTotal(db, spec.sharedCredentialID, exclude, seen, 0)
+}
+
+// executorTotal 用同一個查詢快照讀現掛和排定，避免認領完成時兩邊都沒讀到。
+// 匯入只建新資產，尚無 ID 的列與既有集合必定不相交。
+func executorTotal(db *gorm.DB, credentialID, exclude uint, seen map[uint]bool, created int) (int, error) {
 	if credentialID == 0 {
-		return len(seen), nil
+		return len(seen) + created, nil
 	}
-	var mounted, queued []uint
-	if err := db.Model(&model.AssetAccount{}).Where("credential_id = ? AND purpose = ?", credentialID, model.AccountPurposeExecutor).
-		Pluck("asset_id", &mounted).Error; err != nil {
-		return 0, fmt.Errorf("計算共用台數失敗: %w", err)
-	}
-	// 已有專用帳號的不會再新掛：掛的是這一把就已計入，不是這一把也不會改掛
-	if err := db.Model(&model.ExecutorHostJobItem{}).
+	mounted := db.Model(&model.AssetAccount{}).Select("asset_id").Where("credential_id = ? AND purpose = ?", credentialID, model.AccountPurposeExecutor)
+	queued := db.Model(&model.ExecutorHostJobItem{}).Select("executor_host_job_items.asset_id").
 		Joins("JOIN executor_host_jobs ON executor_host_jobs.id = executor_host_job_items.job_id").
-		Where("executor_host_jobs.shared_credential_id = ? AND executor_host_jobs.action = ? AND executor_host_job_items.status IN ?",
-			credentialID, model.ExecutorHostActionProvision, hostItemUnfinished).
-		Where("executor_host_job_items.asset_id NOT IN (?)", db.Model(&model.AssetAccount{}).Select("asset_id").
-			Where("purpose = ?", model.AccountPurposeExecutor)).
-		Pluck("executor_host_job_items.asset_id", &queued).Error; err != nil {
+		Where("executor_host_jobs.shared_credential_id = ? AND executor_host_jobs.action IN ? AND executor_host_job_items.status IN ?", credentialID, []string{model.ExecutorHostActionProvision, model.ExecutorHostActionAttach}, hostItemUnfinished).
+		Where("executor_host_job_items.asset_id NOT IN (?)", db.Model(&model.AssetAccount{}).Select("asset_id").Where("purpose = ?", model.AccountPurposeExecutor))
+	if exclude != 0 {
+		queued = queued.Where("executor_host_job_items.job_id <> ?", exclude)
+	}
+	var ids []uint
+	if err := db.Raw("? UNION ?", mounted, queued).Scan(&ids).Error; err != nil {
 		return 0, fmt.Errorf("計算共用台數失敗: %w", err)
 	}
-	for _, id := range append(mounted, queued...) {
+	for _, id := range ids {
 		seen[id] = true
 	}
-	return len(seen), nil
+	return len(seen) + created, nil
 }
 
 // policySourceList 安全政策現在的來源位址清單（已正規化）。

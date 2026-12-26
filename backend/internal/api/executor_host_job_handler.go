@@ -168,8 +168,16 @@ func (h *ExecutorHostJobHandler) Items(c *gin.Context) {
 			return
 		}
 	}
+	firstTrust := false
+	if raw, ok := c.GetQuery("first_trust"); ok {
+		var err error
+		if firstTrust, err = strconv.ParseBool(raw); err != nil {
+			apierror.Respond(c, http.StatusBadRequest, apierror.CodeBadParams, nil)
+			return
+		}
+	}
 	rows, total, err := h.svc.Items(accountContext(c), id, asset.ExecutorHostItemQuery{Page: page, PageSize: size,
-		AssetID: uint(assetID), Statuses: c.QueryArray("status"), ReasonCode: c.Query("reason_code"), Category: c.Query("category")})
+		AssetID: uint(assetID), Statuses: c.QueryArray("status"), ReasonCode: c.Query("reason_code"), Category: c.Query("category"), FirstTrust: firstTrust})
 	if err != nil {
 		respondExecutorHostJobError(c, err)
 		return

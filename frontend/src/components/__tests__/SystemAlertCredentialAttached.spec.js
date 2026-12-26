@@ -16,6 +16,8 @@ class MutationObserverStub {
 }
 vi.stubGlobal('MutationObserver', MutationObserverStub)
 
+const push = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', async (original) => ({ ...await original(), useRouter: () => ({ push }) }))
 const getDetailMock = vi.fn()
 vi.mock('@/api/systemAlerts', () => ({
   getSystemAlertDetail: (...args) => getDetailMock(...args),
@@ -209,5 +211,112 @@ describe('系統告警明細：以 API token 掛載既有憑證', () => {
     await mountDrawer()
     expect(q('[data-test="sa-attach"]')).toBeNull()
     expect(q('[data-test="sa-attach-warning"]')).toBeNull()
+  })
+})
+
+describe('首次記錄告警的連結', () => {
+  afterEach(() => resetCapabilities())
+  it('無稽核權限時技術細節只有編號', async () => {
+    setCapabilitiesForTests([])
+    getDetailMock.mockResolvedValue(single({}, {
+      alert_type: 'api_token_host_key_first_trust', audit_log_id: 91, group: 'address_transport', severity: 'high',
+      params: { scenario: 'token_call', token_id: '4', token_name: 'tf-prod', asset_name: 'web-07', path: 'executor_login_check' },
+    }))
+    await mountDrawer()
+    expect(text('[data-test="sa-audit-log"]')).toBe('#91')
+    expect(q('[data-test="sa-audit-log-link"]')).toBeNull()
+  })
+  it.each([
+    ['executor_host_job', '2026-12-23T05:00:00Z', true],
+    ['executor_host_job', undefined, false],
+    ['executor_host_job', '2026-02-30T01:02:03Z', false],
+    ['asset', '2026-12-23T05:00:00Z', false],
+  ])('%s 送出時間 %s', async (target_kind, job_submitted_at, visible) => {
+    setCapabilitiesForTests(['audit:view'])
+    const params = target_kind === 'asset'
+      ? { scenario: 'token_call', path: 'executor_login_check', asset_name: 'web-07' }
+      : { scenario: 'token_job', job_id: '42', action: 'verify', item_count: '3', asset_count: '2', after_submit: 'false' }
+    if (job_submitted_at && target_kind !== 'asset') params.job_submitted_at = job_submitted_at
+    getDetailMock.mockResolvedValue(single({}, { target_kind, alert_type: 'api_token_host_key_first_trust',
+      group: 'address_transport', severity: 'high', params: { ...params, token_name: 'tf-prod', token_id: '4' } }))
+    await mountDrawer()
+    expect(text('[data-test="sa-trust"]')).toContain('tf-prod')
+    const link = q('[data-test="sa-trust"] button')
+    expect(!!link).toBe(visible)
+    if (visible) {
+      const now = new Date('2026-12-25T00:10:00Z')
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(now)
+        link.click()
+        expect(push).toHaveBeenCalledWith({
+          path: '/audit-logs',
+          query: { tab: 'logs', action: 'host_key_first_trust', start_time: job_submitted_at, end_time: now.toISOString() },
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  })
+})
+
+describe('ETA token 專用帳號告警', () => {
+  afterEach(() => resetCapabilities())
+  it.each(['inline', 'convert', 'shared_credential', 'host_job', 'import'])('秘密來源 %s', async (scenario) => {
+    setCapabilitiesForTests(['asset:manage', 'asset:executor-manage'])
+    const job = scenario === 'host_job',
+      batch = scenario === 'import'
+    const params = { token_name: 'ci-deploy', scenario, source: batch || job ? 'shared_credential' : scenario }
+    if (!batch) params.secret_type = 'private_key'
+    if (!job) params.change = batch ? 'import' : 'set'
+    if (job || batch) params.asset_count = '3'
+    if (job) Object.assign(params, { action: 'provision', job_id: '1301' })
+    if (batch) params.credential_count = '2'
+    if (!job && !batch) params.asset_name = 'web-01'
+    if (scenario === 'convert') params.account_name = 'admin'
+    if (params.source === 'shared_credential' && !batch) params.credential_name = 'ops-key'
+    getDetailMock.mockResolvedValue(
+      single(
+        {},
+        {
+          alert_type: 'api_token_executor_own_secret',
+          params,
+          severity: 'high',
+          target_kind: job ? 'executor_host_job' : batch ? 'user' : 'asset',
+          target_id: job ? '1301' : '42',
+        }
+      )
+    )
+    await mountDrawer()
+    expect(text('[data-test=sa-first-layer]')).toContain('ci-deploy')
+    expect(text('[data-test=sa-secret]')).toContain(batch ? '2' : job ? '1301' : 'web-01')
+    expect(text('[data-test=sa-secret]')).not.toMatch(/undefined|\{\w+\}/)
+    expect(text('[data-test=sa-secret-warning]')).toContain(batch ? '匯入' : '私鑰')
+    if (job) expect(q('[data-test=sa-secret] a').dataset.to).toContain('/executor-host-jobs/1301')
+  })
+  it.each(['executor_set', 'executor_rebind', 'host_job'])('既有憑證 %s', async (entry) => {
+    setCapabilitiesForTests(['asset:manage', 'asset:executor-manage'])
+    getDetailMock.mockResolvedValue(
+      entry === 'host_job'
+        ? single(
+            {},
+            {
+              target_kind: 'executor_host_job',
+              target_id: '1301',
+              params: {
+                entry,
+                token_name: 'ci-deploy',
+                job_id: '1301',
+                action: 'provision',
+                asset_count: '100',
+                credential_count: '1',
+              },
+            }
+          )
+        : single({ entry })
+    )
+    await mountDrawer()
+    expect(text('[data-test=sa-attach-entry]')).toContain('堡壘機專用帳號')
+    expect(text('[data-test=sa-attach-warning]')).toContain(entry === 'host_job' ? '工作引用' : '以專用帳號登入')
   })
 })

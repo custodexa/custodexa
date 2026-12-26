@@ -101,11 +101,6 @@ backend/testdata/locales/
 backend/cmd/server/testdata/docs/
 backend/cmd/server/testdata/docs-rw/
 
-# 路由守衛自我檢查的暫存目錄（`os.MkdirTemp(base, "guardselfcheck-")`，帶隨機後綴）。
-# 放在 cmd/server/testdata 下是因為 go 工具鏈忽略 testdata，暫存的樣本 .go 不會被編譯，
-# 而 `packages.Load` 又需要它落在 module 內。
-backend/cmd/server/testdata/guardselfcheck-*/
-
 # 兩份 manifest（審計產生點／lifecycle）守衛的 openspec 唯讀掛載點。
 # 同為容器建立的空目錄副產物；掛在 /app（module 根）內是為了讓 go test 的結果快取
 # 追蹤 manifest 的變動（module 外的路徑不被追蹤，改 manifest 會拿到 (cached) 假綠）。

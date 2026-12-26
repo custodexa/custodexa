@@ -10,7 +10,7 @@ import (
 
 // 能力拒絕的單一寫出點。
 //
-// 凡「主體不具該操作所需能力」的拒絕，回應一律是 403 與只含 code、error 兩鍵的本文
+// 除匯入專用帳號欄需指明欄位外，「主體不具該操作所需能力」的拒絕，回應一律是 403 與只含 code、error 兩鍵的本文
 // （code＝AUTH_PERMISSION_DENIED），不帶權限點、角色或內建身分名稱。拒絕依據（種類與所列鍵）
 // 只存進請求脈絡，由審計中介層取用；回應本身不因依據不同而有任何差異。
 
@@ -26,9 +26,18 @@ type CapabilityDenial struct {
 
 // WriteCapabilityDenial 能力拒絕的唯一寫出函式：存依據、回單一形狀、中止後續處理。
 func WriteCapabilityDenial(c *gin.Context, d CapabilityDenial) {
+	writeDenial(c, d, nil)
+}
+
+// WriteImportExecutorDenial 僅說明需移除的欄位，節點越界與缺管理能力的回應相同。
+func WriteImportExecutorDenial(c *gin.Context) {
+	writeDenial(c, AllOfCapabilityDenial(authz.PermAssetExecutorManage), map[string]any{"field": "executor_credential_id"})
+}
+
+func writeDenial(c *gin.Context, d CapabilityDenial, meta map[string]any) {
 	c.Set(capabilityDenialContextKey, CapabilityDenial{Basis: d.Basis, Required: append([]string(nil), d.Required...)})
 	markAuthzDenial(c, denialKindCapability)
-	writeCapabilityShape(c)
+	apierror.Write(c, http.StatusForbidden, apierror.ErrorResponse{Code: apierror.CodePermissionDenied, Meta: meta})
 	c.Abort()
 }
 

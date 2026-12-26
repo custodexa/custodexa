@@ -16,7 +16,7 @@ function configuredReason(action, executor) {
 
 /** 列尾選單的四個動作；reason 非空即停用。不知道狀態時四個都停用，不猜；不支援的主機不查詢，只寫不支援。 */
 export function hostMenuItems(asset, status, executor) {
-  return HOST_JOB_ACTIONS.map((action) => {
+  return HOST_JOB_ACTIONS.filter((action) => action !== 'attach').map((action) => {
     let key = ''
     if (!supportsHostJob(asset)) key = `${M}.unsupported`
     else if (status !== 'ready') key = status === 'loading' ? `${M}.loading` : `${M}.loadFailed`

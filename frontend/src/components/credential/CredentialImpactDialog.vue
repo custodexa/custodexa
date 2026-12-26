@@ -139,6 +139,7 @@ import { useI18n } from 'vue-i18n'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
+  secretType: { type: String, default: 'password' },
   // 'set_secret'｜'rotate'
   operation: { type: String, default: 'set_secret' },
   credentialName: { type: String, default: '' },
@@ -162,19 +163,20 @@ const acknowledged = ref(false)
 watch(() => [props.modelValue, props.epoch], () => { acknowledged.value = false })
 
 const total = computed(() => props.inScopeCount + props.outOfScopeCount)
+const isKey = computed(() => props.secretType === 'ssh_key')
 const isRotate = computed(() => props.operation === 'rotate')
 const nounText = computed(() => props.noun || t('credentials.secretFix.noun.password'))
 const operationLabel = computed(() => (isRotate.value
-  ? t('credentials.impact.opRotate')
+  ? t(isKey.value ? 'credentials.impact.opRotateKey' : 'credentials.impact.opRotate')
   : t('credentials.impact.opFix', { noun: nounText.value })))
 const leadText = computed(() => (isRotate.value
-  ? t('credentials.impact.leadRotate', { total: total.value })
+  ? t(isKey.value ? 'credentials.impact.leadRotateKey' : 'credentials.impact.leadRotate', { total: total.value })
   : t('credentials.impact.leadFix', { total: total.value, noun: nounText.value })))
 const ackText = computed(() => (isRotate.value
-  ? t('credentials.impact.ackRotate', { count: props.outOfScopeCount })
+  ? t(isKey.value ? 'credentials.impact.ackRotateKey' : 'credentials.impact.ackRotate', { count: props.outOfScopeCount }, props.outOfScopeCount)
   : t('credentials.impact.ackFix', { count: props.outOfScopeCount, noun: nounText.value })))
 const submitLabel = computed(() => (isRotate.value
-  ? t('credentials.impact.submitRotate', { total: total.value })
+  ? t(isKey.value ? 'credentials.impact.submitRotateKey' : 'credentials.impact.submitRotate', { total: total.value })
   : t('credentials.impact.submitFix', { total: total.value })))
 
 // 所屬節點由伺服器隨掛載列帶回（node_paths）；沒有就不畫這一欄，前端不自行推導

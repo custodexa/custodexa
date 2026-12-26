@@ -15,18 +15,15 @@
 . "${BASH_SOURCE[0]%/*}/rollback_steps.sh"
 
 cx_rb_pending() {
-  local key prefix step
-  for key in "${CX_STATE_KEYS[@]}"; do
-    [[ $key == *.result ]] || continue
-    [ "${CX_STATE[$key]}" = in_progress ] || continue
-    prefix=${key%.result} step=${CX_STATE[${key%.result}.step]:-?}
-    if [ "$CX_RB_FRESH" = 0 ] && [ "$prefix" = last_rollback ]; then continue; fi
-    if [ "$prefix" = last_upgrade ] && [[ $step =~ ^[0-9]+$ ]] && [ "$step" -ge 9 ]; then continue; fi
+  local prefix step rc=0
+  cx_rb_pending_check "$CX_RB_FRESH" || rc=$?
+  for prefix in ${CX_RB_PENDING[@]+"${CX_RB_PENDING[@]}"}; do
+    step=${CX_STATE[$prefix.step]:-?}
     cx_line WARN "$(cx_msg run_interrupted "$(cx_run_command_of "$prefix")" "$step")"
     if [ "$prefix" = load ]; then cx_up_par "$(cx_msg run_load_rerun)"; continue; fi
     cx_recovery_hint "$(cx_run_command_of "$prefix")"
-    return 1
   done
+  return "$rc"
 }
 
 cx_rb_open() {

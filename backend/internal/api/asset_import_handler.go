@@ -43,10 +43,16 @@ func respondImportError(c *gin.Context, err error) {
 	var rowsErr *asset.ImportRowsInvalidError
 	var stateErr *asset.ImportStateChangedError
 	var writeCapErr *authz.AssetWriteCapabilityError
+	var scopeErr *authz.ErrScopeDenied
 	switch {
+	case errors.Is(err, asset.ErrImportExecutorDenied), errors.As(err, &writeCapErr) && writeCapErr.Perm == authz.PermAssetExecutorManage:
+		middleware.WriteImportExecutorDenial(c)
 	case errors.Is(err, asset.ErrFieldCapabilityDenied),
 		// 掛既有憑證的列缺掛載能力：與欄位能力不足同一出口，不外露缺哪一項
 		errors.Is(err, asset.ErrCredentialBindForbidden):
+		respondAssetCapabilityDenial(c, err)
+	case errors.As(err, &scopeErr):
+		// 寫入時才發現目標已不在範圍內，不回傳目標資訊。
 		respondAssetCapabilityDenial(c, err)
 	case errors.As(err, &writeCapErr):
 		// 請求進入後資產建立能力已全數撤回（交易內重解）：能力拒絕，不落入內部錯誤
@@ -59,9 +65,11 @@ func respondImportError(c *gin.Context, err error) {
 			Code: apierror.CodeAssetImportRowsInvalid,
 			Meta: map[string]any{"summary": rowsErr.Preview.Summary, "rows": rowsErr.Preview.Rows}})
 	case errors.As(err, &stateErr):
-		apierror.Write(c, http.StatusConflict, apierror.ErrorResponse{
-			Code: apierror.CodeAssetImportStateChanged,
-			Meta: map[string]any{"rows": stateErr.Rows}})
+		meta := map[string]any{"rows": stateErr.Rows}
+		if stateErr.ExecutorTotals != nil {
+			meta = map[string]any{"executor_totals": stateErr.ExecutorTotals}
+		}
+		apierror.Write(c, http.StatusConflict, apierror.ErrorResponse{Code: apierror.CodeAssetImportStateChanged, Meta: meta})
 	default:
 		apierror.RespondInternal(c, http.StatusInternalServerError, apierror.CodeInternalAssetCreate, err)
 	}

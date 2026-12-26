@@ -377,6 +377,7 @@
           </p>
         </div>
         <p>{{ $t('apiTokens.form.summaryScope') }}</p>
+        <p>{{ $t('apiTokens.form.summaryPlatformConnect') }}</p>
         <p data-test="summary-cidr">
           {{ cidrs.length ? $t('apiTokens.form.summaryCidr', { cidrs: cidrs.join(listSeparator) }) : $t('apiTokens.form.summaryNoCidr') }}
         </p>

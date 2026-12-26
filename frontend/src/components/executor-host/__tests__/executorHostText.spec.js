@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { LOCALES, makeItem, makeFailedItem, setLocale, makeCounts, makeJob } from './fixture'
 import { t } from '@/i18n'
+import { executorPlural } from '@/i18n/__tests__/executorPlural'
 import { reasonView, flagViews, stepTrack, stepLabel, loginCheckText, actionLabel } from '@/utils/executorHostText'
 import {
   HOST_FLAGS, HOST_ITEM_STATUSES, HOST_JOB_ACTIONS, HOST_KEY_SOURCES, RETRY_CATEGORIES,
@@ -67,8 +68,13 @@ describe('三語', () => {
   })
 
   it('沒有會被 vue-i18n 解讀的裸字元', () => {
-    for (const m of Object.values(LOCALES)) {
-      expect(flatten(m).filter(([, v]) => /[@|]/.test(v))).toEqual([])
+    for (const [locale, messages] of Object.entries(LOCALES)) {
+      const invalid = flatten(messages).filter(([key, value]) => {
+        if (locale === 'en-US' && Object.hasOwn(executorPlural, key))
+          return value.includes('@') || !/^[^|]+ \| [^|]+$/.test(value)
+        return /[@|]/.test(value)
+      })
+      expect(invalid).toEqual([])
     }
   })
 })

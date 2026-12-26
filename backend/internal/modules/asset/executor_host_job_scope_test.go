@@ -3,6 +3,7 @@ package asset_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/custodexa/backend/internal/modules/asset"
 	"github.com/custodexa/backend/internal/modules/audit"
 	"github.com/custodexa/backend/internal/modules/authz"
+	"github.com/custodexa/backend/internal/modules/identity"
 )
 
 // 主機動作的工作接上真的範圍與憑證判定：持節點範圍的人只能送範圍內的資產；背景執行時以發起者當下的
@@ -83,7 +85,7 @@ type scopedJobs struct {
 func newScopedJobs(t *testing.T) *scopedJobs {
 	e := newSwEnv(t)
 	require.NoError(t, e.db.AutoMigrate(&model.ExecutorHostProvision{}, &model.ExecutorHostJob{}, &model.ExecutorHostJobItem{},
-		&model.CredentialJobAuthorization{}, &model.ExecutorLoginCheck{}))
+		&model.CredentialJobAuthorization{}, &model.ExecutorLoginCheck{}, &model.APIToken{}, &model.APITokenRole{}, &model.HostAccountScan{}))
 	eval := authz.NewScopeEvaluator(authz.ProductCatalogue(), asset.NewScopeTopologyReader(), authz.CredentialScopeResolver())
 	s := &scopedJobs{swEnv: e, eval: eval, scope: authz.NewAssetWriteScope(eval), host: &asset.ExternalHostRunner{}}
 	gate := realCredentials{authz.NewResolver(e.db), eval, e.db}
@@ -92,7 +94,7 @@ func newScopedJobs(t *testing.T) *scopedJobs {
 	s.exec = asset.NewAssetExecutorService(accounts, s.scope).WithCredentialVisibility(authz.NewCredentialScopeReader(eval, e.db))
 	s.jobs = asset.NewExecutorHostJobsForExternalTest(e.db, asset.ExecutorHostJobDeps{Executors: s.exec,
 		Scope: authz.NewExecutorHostJobScope(eval, e.db, authz.NewAssetAuthorizationService(e.db)), Policies: noSourceList{},
-		Ownership: authz.NewCredentialOwnershipScope(eval)}, s.host)
+		Ownership: authz.NewCredentialOwnershipScope(eval), Tokens: identity.NewAPITokenRechecker(authz.RestoreGeneration)}, s.host)
 	return s
 }
 
@@ -139,16 +141,19 @@ func TestExecutorHostJobRealScope(t *testing.T) {
 
 	// 建立憑證的範圍只到別的節點：對這台少一項能力，與範圍外同樣處理
 	split := e.user("eh-split")
-	e.grantNodes(split, e.role(authz.PermAssetExecutorManage), "sw-a")
+	e.grantNodes(split, e.role(authz.PermAssetView, authz.PermAssetExecutorManage), "sw-a")
 	e.grantNodes(split, e.role(authz.PermCredentialCreate), "sw-b")
 	pre, err = jobs.Precheck(e.ctx(split), req(a1))
 	require.NoError(t, err)
 	assert.Equal(t, 1, pre.UnavailableCount)
-	// 沒有資產檢視的人看不到登入帳號，只知道有沒有
+	// 沒有資產檢視、但有連線授權的人看得到這台，看不到登入帳號，只知道有沒有
 	blind := e.user("eh-blind")
 	e.grantNodes(blind, e.role(authz.PermAssetExecutorManage, authz.PermCredentialCreate), "sw-a")
+	grant := &model.AssetAuthorization{UserID: &blind, AssetID: &a1, Permission: model.PermissionConnect, GrantedBy: e.super}
+	require.NoError(t, e.db.Create(grant).Error)
 	pre, err = jobs.Precheck(e.ctx(blind), req(a1))
 	require.NoError(t, err)
+	require.Len(t, pre.Items, 1)
 	assert.Nil(t, pre.Items[0].LoginAccount)
 	assert.True(t, pre.Items[0].LoginAccountAvailable)
 	_, err = jobs.Precheck(e.ctx(e.manager), req(a1))
@@ -213,6 +218,221 @@ func TestExecutorHostJobRealScope(t *testing.T) {
 	sum, items = read(global)
 	assert.Equal(t, []int{4, 0, 4}, []int{sum.ItemCount, outOfScope(sum), len(items)})
 	assert.True(t, sum.CanRetry, "全域持有者可以動別人的工作")
+}
+
+// 有專用帳號管理、檢視不到該資產的人：預檢、送出與重試都把那幾台算進無法使用的台數，與範圍外、不存在的同一個
+// 結果，不建立工作、不連線。範圍是全部資產的也一樣。
+func TestExecutorHostJobNeedsVisibleAssets(t *testing.T) {
+	e := newScopedJobs(t)
+	seen, unseen, far := e.target("vis-1", "sw-a"), e.target("vis-2", "sw-a"), e.target("vis-3", "sw-b")
+	const missing = 9900002
+	verify := func(ids ...uint) *asset.ExecutorHostJobRequest {
+		return &asset.ExecutorHostJobRequest{Action: model.ExecutorHostActionVerify, AssetIDs: ids}
+	}
+	scoped, global := e.user("vis-scoped"), e.user("vis-global")
+	e.grantNodes(scoped, e.role(authz.PermAssetExecutorManage), "sw-a")
+	e.grantGlobal(global, e.role(authz.PermAssetExecutorManage))
+	for _, u := range []uint{scoped, global} {
+		require.NoError(t, e.db.Create(&model.AssetAuthorization{UserID: &u, AssetID: &seen, Permission: model.PermissionConnect, GrantedBy: e.super}).Error)
+	}
+	count := func(m any) (n int64) {
+		require.NoError(t, e.db.Model(m).Count(&n).Error)
+		return n
+	}
+	refused := func(name string, err error, want int) {
+		t.Helper()
+		var unavailable *asset.BatchItemsUnavailableError
+		require.ErrorAs(t, err, &unavailable, name)
+		assert.Equal(t, want, unavailable.Count, name)
+	}
+	for name, u := range map[string]uint{"節點範圍": scoped, "全部資產": global} {
+		pre, err := e.jobs.Precheck(e.ctx(u), verify(seen, unseen, missing))
+		require.NoError(t, err, name)
+		assert.Equal(t, 2, pre.UnavailableCount, name)
+		require.Len(t, pre.Items, 1, name)
+		assert.Equal(t, seen, pre.Items[0].Asset.ID, name)
+		var bodies []string
+		for _, id := range []uint{unseen, missing} {
+			pre, err := e.jobs.Precheck(e.ctx(u), verify(id))
+			require.NoError(t, err, name)
+			raw, err := json.Marshal(pre)
+			require.NoError(t, err)
+			bodies = append(bodies, string(raw))
+		}
+		assert.Equal(t, bodies[1], bodies[0], name+"：看不到的與不存在的要同一個回應")
+		_, err = e.jobs.SubmitJob(e.ctx(u), verify(seen, unseen))
+		refused(name, err, 1)
+	}
+	pre, err := e.jobs.Precheck(e.ctx(scoped), verify(far, unseen))
+	require.NoError(t, err)
+	assert.Equal(t, 2, pre.UnavailableCount, "範圍外與看不到的合計，不分開")
+	assert.Zero(t, count(&model.ExecutorHostJob{}))
+
+	// 重試：送出之後才看不到的那一台，整個拒絕並回台數
+	out, err := e.jobs.SubmitJob(e.ctx(scoped), provisionFor(seen))
+	require.Error(t, err, "建立還要憑證能力")
+	require.Nil(t, out)
+	e.grantNodes(scoped, e.role(authz.PermCredentialCreate), "sw-a")
+	out, err = e.jobs.SubmitJob(e.ctx(scoped), provisionFor(seen))
+	require.NoError(t, err)
+	_, err = e.jobs.Cancel(e.ctx(scoped), out.ID)
+	require.NoError(t, err)
+	retry := &asset.ExecutorHostRetryRequest{Groups: &[]asset.ExecutorHostRetryKey{
+		{Category: asset.ExecutorHostRetryNotStarted, ReasonCode: model.ExecutorHostCancelledByUser}}}
+	require.NoError(t, e.db.Where("user_id = ?", scoped).Delete(&model.AssetAuthorization{}).Error)
+	_, err = e.jobs.Retry(e.ctx(scoped), out.ID, retry)
+	refused("重試", err, 1)
+	assert.EqualValues(t, 1, count(&model.ExecutorHostJob{}))
+	assert.Empty(t, e.host.Dialed)
+
+	// 有資產檢視就恢復
+	e.grantNodes(scoped, e.role(authz.PermAssetView), "sw-a")
+	_, err = e.jobs.Retry(e.ctx(scoped), out.ID, retry)
+	assert.NoError(t, err)
+}
+
+// 一次送 10 台，其中 2 台看不到：預檢只算 8 台，送出與重試整批拒絕；回應與那 2 台不存在時逐欄相同，沒有工作、沒有撥號。
+func TestExecutorHostJobPartlyUnseenBatch(t *testing.T) {
+	type answers struct{ precheck, submit, retry string }
+	unavailable := func(t *testing.T, err error) string {
+		var u *asset.BatchItemsUnavailableError
+		require.ErrorAs(t, err, &u)
+		raw, jerr := json.Marshal(u)
+		require.NoError(t, jerr)
+		return fmt.Sprintf("%d %s %s", u.Count, err, raw)
+	}
+	run := func(t *testing.T, lose func(e *scopedJobs, user uint, ids []uint)) answers {
+		e := newScopedJobs(t)
+		user := e.user("batch-operator")
+		e.grantNodes(user, e.role(authz.PermAssetExecutorManage, authz.PermCredentialCreate), "sw-a")
+		var ids []uint
+		for i := range 10 {
+			ids = append(ids, e.target(fmt.Sprintf("batch-%02d", i), "sw-a"))
+			require.NoError(t, e.db.Create(&model.AssetAuthorization{UserID: &user, AssetID: &ids[i], Permission: model.PermissionConnect, GrantedBy: e.super}).Error)
+		}
+		out, err := e.jobs.SubmitJob(e.ctx(user), provisionFor(ids...))
+		require.NoError(t, err)
+		_, err = e.jobs.Cancel(e.ctx(user), out.ID)
+		require.NoError(t, err)
+
+		lose(e, user, ids[8:])
+		var got answers
+		pre, err := e.jobs.Precheck(e.ctx(user), provisionFor(ids...))
+		require.NoError(t, err)
+		assert.Equal(t, []int{8, 2, 8}, []int{pre.RunCount, pre.UnavailableCount, len(pre.Items)})
+		raw, err := json.Marshal(pre)
+		require.NoError(t, err)
+		got.precheck = string(raw)
+		_, err = e.jobs.SubmitJob(e.ctx(user), provisionFor(ids...))
+		got.submit = unavailable(t, err)
+		_, err = e.jobs.Retry(e.ctx(user), out.ID, &asset.ExecutorHostRetryRequest{Groups: &[]asset.ExecutorHostRetryKey{
+			{Category: asset.ExecutorHostRetryNotStarted, ReasonCode: model.ExecutorHostCancelledByUser}}})
+		got.retry = unavailable(t, err)
+		var jobs int64
+		require.NoError(t, e.db.Model(&model.ExecutorHostJob{}).Count(&jobs).Error)
+		assert.EqualValues(t, 1, jobs, "只有一開始那一個")
+		assert.Empty(t, e.host.Dialed)
+		return got
+	}
+	unseen := run(t, func(e *scopedJobs, user uint, ids []uint) {
+		require.NoError(t, e.db.Where("user_id = ? AND asset_id IN ?", user, ids).Delete(&model.AssetAuthorization{}).Error)
+	})
+	missing := run(t, func(e *scopedJobs, _ uint, ids []uint) {
+		require.NoError(t, e.db.Delete(&model.Asset{}, ids).Error)
+	})
+	assert.Equal(t, missing, unseen, "看不到的與不存在的要同一個回應")
+}
+
+func provisionFor(ids ...uint) *asset.ExecutorHostJobRequest {
+	return &asset.ExecutorHostJobRequest{Action: model.ExecutorHostActionProvision, AssetIDs: ids, AccountName: "cx-exec",
+		KeySource: model.ExecutorHostKeySourceGenerate, SourceMode: model.ExecutorHostSourceNone}
+}
+
+// 背景重建的身分要看帳號狀態：停用或已刪除時與沒有這項能力相同，帳號狀態讀不到時回錯誤，不當成停用。
+func TestExecutorScopeBackgroundInitiatorStatus(t *testing.T) {
+	e := newScopedJobs(t)
+	id := e.target("bg-1", "sw-a")
+	jobScope := authz.NewExecutorHostJobScope(e.eval, e.db, authz.NewAssetAuthorizationService(e.db))
+	manager := func(name string) uint {
+		u := e.user(name)
+		e.grantNodes(u, e.role(authz.PermAssetExecutorManage), "sw-a")
+		return u
+	}
+	active, disabled, deleted := manager("bg-active"), manager("bg-disabled"), manager("bg-deleted")
+	require.NoError(t, e.db.Model(&model.User{}).Where("id = ?", disabled).Update("active", false).Error)
+	require.NoError(t, e.db.Delete(&model.User{}, deleted).Error)
+
+	judge := func(db *gorm.DB, user uint) (manage error, set map[uint]bool, setErr error) {
+		ctx := model.WithBackgroundInitiator(context.Background(), user, "bg")
+		set, setErr = jobScope.ManageableAssets(ctx, db, []string{asset.CapExecutorManage}, []uint{id})
+		return e.scope.AuthorizeExecutorManage(ctx, db, id), set, setErr
+	}
+	manage, set, err := judge(e.db, active)
+	assert.NoError(t, manage)
+	require.NoError(t, err)
+	assert.Equal(t, map[uint]bool{id: true}, set)
+
+	for name, u := range map[string]uint{"停用": disabled, "已刪除": deleted} {
+		manage, set, err := judge(e.db, u)
+		var denied *authz.AssetWriteCapabilityError
+		if assert.ErrorAs(t, manage, &denied, name) {
+			assert.Equal(t, authz.PermAssetExecutorManage, denied.Perm, name)
+		}
+		assert.NoError(t, err, name)
+		assert.Empty(t, set, name)
+	}
+
+	broken := e.db.Session(&gorm.Session{NewDB: true})
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	manage, _, err = judge(broken.WithContext(cancelled), active)
+	var denied *authz.AssetWriteCapabilityError
+	require.Error(t, manage)
+	assert.False(t, errors.As(manage, &denied), "讀不到帳號狀態不是能力拒絕")
+	assert.Error(t, err)
+}
+
+// 移除時主機上已經刪掉、發起者的帳號在清除平台登錄之前停用：清除被拒，項目如實記為清除失敗，登錄仍在。
+func TestExecutorHostJobRemoveInitiatorDisabledBeforeClear(t *testing.T) {
+	for name, disable := range map[string]bool{"停用": true, "未停用": false} {
+		t.Run(name, func(t *testing.T) {
+			e := newScopedJobs(t)
+			id, operator := e.target("rm-1", "sw-a"), e.operator("rm-operator", authz.PermCredentialCreate)
+			req := resumeReq("cx-exec", id)
+			_, err := e.jobs.SubmitJob(e.ctx(operator), req)
+			require.NoError(t, err)
+			e.step()
+			registered := func() (n int64) {
+				require.NoError(t, e.db.Model(&model.AssetAccount{}).Where("asset_id = ? AND purpose = ?", id, model.AccountPurposeExecutor).Count(&n).Error)
+				return n
+			}
+			require.EqualValues(t, 1, registered())
+
+			remove := &asset.ExecutorHostJobRequest{Action: model.ExecutorHostActionRemove, AssetIDs: []uint{id}}
+			pre, err := e.jobs.Precheck(e.ctx(operator), remove)
+			require.NoError(t, err)
+			remove.ConfirmedRemove = &asset.ExecutorHostRemoveInput{Created: &pre.Remove.Created, Adopted: &pre.Remove.Adopted,
+				Confirmations: []string{pre.Remove.Confirmation}}
+			out, err := e.jobs.SubmitJob(e.ctx(operator), remove)
+			require.NoError(t, err)
+			e.host.AfterHost = func() {
+				if disable {
+					require.NoError(t, e.db.Model(&model.User{}).Where("id = ?", operator).Update("active", false).Error)
+				}
+			}
+			e.step()
+			var item model.ExecutorHostJobItem
+			require.NoError(t, e.db.Where("job_id = ?", out.ID).First(&item).Error)
+			assert.Equal(t, []uint{id, id}, e.host.Dialed)
+			if disable {
+				assert.Equal(t, []string{model.ExecutorHostItemFailed, model.ExecutorHostClearFailed}, []string{item.Status, item.ReasonCode})
+				assert.EqualValues(t, 1, registered())
+				return
+			}
+			assert.Equal(t, model.ExecutorHostItemSucceeded, item.Status, item.ReasonCode)
+			assert.Zero(t, registered())
+		})
+	}
 }
 
 // sharedKey 歸屬在一個節點的共用金鑰憑證。

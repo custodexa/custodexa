@@ -116,6 +116,11 @@ type AuditLogService struct {
 	// 正常路徑的成本是每列兩次原子加減。
 	inFlight atomic.Int64
 
+	// 關機先寫出佇列才收回金鑰，最後才停 worker。兩次寫出失敗都計入最終報告。
+	draining         atomic.Bool
+	abortMu          sync.Mutex
+	abandoned, filed int
+
 	// writeBatch 批次落地的 sink；nil 時走 writeToDatabase。
 	// 唯一的注入者是測試（模擬 sink 停滯），生產組裝不設定。
 	writeBatch func([]*model.AuditLog) error
@@ -346,6 +351,7 @@ func (s *AuditLogService) FlushQueued(ctx context.Context) error {
 	if !s.cfg.AsyncAuditEnabled {
 		return nil
 	}
+	s.draining.Store(true)
 	if queued := s.takeQueued(); len(queued) > 0 {
 		s.inFlight.Add(int64(len(queued)))
 		s.flushBatch(callerFlushID, queued)
@@ -384,7 +390,7 @@ func (s *AuditLogService) drainOnShutdown(id int, batch []*model.AuditLog) {
 		select {
 		case <-s.drainAbort:
 			filed := s.abandonRows(batch)
-			s.inFlight.Add(-int64(len(batch)))
+			s.finishBatch(len(batch), len(batch), filed)
 			log.Printf("Worker %d: 排空期限已到，停止取列（本輪已排空 %d 列；手上 %d 列未寫庫，其中 %d 列已降級寫檔）",
 				id, drained, len(batch), filed)
 			return
@@ -439,6 +445,18 @@ func (s *AuditLogService) takeQueued() []*model.AuditLog {
 	}
 }
 
+// finishBatch 關機期間，逐列重試仍未入庫的列和中止時未送出的列都不能漏算。
+// 向關機報告移交計數時，同一列不重複列入 worker 持有中。
+func (s *AuditLogService) finishBatch(total, failed, filed int) {
+	if failed > 0 && s.draining.Load() {
+		s.abortMu.Lock()
+		defer s.abortMu.Unlock()
+		s.abandoned += failed
+		s.filed += filed
+	}
+	s.inFlight.Add(-int64(total))
+}
+
 // flushBatch 寫出一批審計列，回傳清空後的 slice（供 worker 續用同一段底層陣列）。
 //
 // **抽成方法而非留在 worker 的閉包裡**：批次失敗的隔離語義是安全契約
@@ -450,9 +468,9 @@ func (s *AuditLogService) flushBatch(id int, batch []*model.AuditLog) []*model.A
 	}
 
 	// 無論成敗，這一批的處置到本函式結束即有定論（入庫、逐列隔離、降級寫檔或計入遺失）
-	defer s.inFlight.Add(-int64(len(batch)))
-
+	total, filed := len(batch), 0
 	dropped := batch
+	defer func() { s.finishBatch(total, len(dropped), filed) }()
 	err := s.persist(batch)
 	if err == nil {
 		dropped = nil
@@ -495,7 +513,7 @@ func (s *AuditLogService) flushBatch(id int, batch []*model.AuditLog) []*model.A
 		// 降級至檔案（僅在啟用時；與 channel 滿載/同步 DB 失敗分支一致）
 		if s.cfg.AuditFallbackToFile {
 			for _, l := range dropped {
-				s.writeToFile(l)
+				filed += s.writeRowsToFile([]*model.AuditLog{l})
 			}
 		}
 	} else {
@@ -825,6 +843,7 @@ func (s *AuditLogService) Shutdown(ctx context.Context) error {
 	log.Printf("稽核日誌服務正在關閉，排空佇列（目前深度 %d）...", len(s.logChan))
 
 	// 停止 ticker
+	s.draining.Store(true)
 	s.flushTicker.Stop()
 
 	// 發送關閉信號給所有 workers：各自排空佇列後結束
@@ -839,31 +858,37 @@ func (s *AuditLogService) Shutdown(ctx context.Context) error {
 
 	select {
 	case <-done:
-		log.Println("稽核日誌服務已優雅關閉，佇列已排空")
-		return nil
 	case <-ctx.Done():
 		close(s.drainAbort)
 		select {
 		case <-done:
 		case <-time.After(drainAbortGrace):
+			return s.reportDrainTimeout()
 		}
+	}
+	// worker 都已結束，但中止時可能已把手上的列轉寫檔案或記為遺失。
+	if len(s.logChan) != 0 || s.abandoned != 0 || s.inFlight.Load() != 0 {
 		return s.reportDrainTimeout()
 	}
+	log.Println("稽核日誌服務已優雅關閉，佇列已排空")
+	return nil
 }
 
 // reportDrainTimeout 期限到時把佇列殘留做最後處置，並產出可查證的計數。
 //
 // 佇列殘留由本函式取走處置，不計入 inFlight（那是 worker 手上的數）；
-// 兩者相加即「未確認落地」的總數。
+// 另外加上已由 worker 降級處置的列，即「未確認落地」的總數。
 func (s *AuditLogService) reportDrainTimeout() error {
 	residual := s.takeQueued()
 	filed := s.abandonRows(residual)
+	s.abortMu.Lock()
 	inFlight := int(s.inFlight.Load())
 	err := &ShutdownDrainError{
-		Unflushed:     len(residual) + inFlight,
-		FallbackFiled: filed,
+		Unflushed:     len(residual) + inFlight + s.abandoned,
+		FallbackFiled: filed + s.filed,
 		InFlight:      inFlight,
 	}
+	s.abortMu.Unlock()
 	log.Printf("警告: %v", err)
 	return err
 }

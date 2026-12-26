@@ -273,7 +273,11 @@ func TestSessionFilesHappyPath(t *testing.T) {
 	require.Equal(t, sfContent, file.body)
 	require.Contains(t, file.header.Get("Content-Disposition"), "attachment;")
 
+	// 瀏覽器收齊內容時，伺服器還沒記完最後一塊的使用與結果。結果紀錄是送出端的最後一步，
+	// 等到它寫入，之後的計數才只反映查進度。
+	require.Eventually(t, func() bool { return e.store.count() == 2 }, 10*time.Second, time.Millisecond, "開始與結果各一筆")
 	touched := e.touches.Load()
+	require.EqualValues(t, 4, touched, "列目錄、要求下載、兌換票證、送出一塊各一次")
 	got = e.do("GET", "1001/downloads", 5, "", "")
 	require.JSONEq(t, `{"via":"vnc-sftp","shared_drive":"","file_account":"files","downloads":[{"transfer":1,"path":"reports/a.txt",
 		"name":"a.txt","state":"ended","size":12,"sent":12,"released":true,"completed":true,"grew":false,"reason":""}]}`, got.body)

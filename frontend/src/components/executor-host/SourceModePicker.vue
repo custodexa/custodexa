@@ -55,6 +55,7 @@ import HostNotice from '@/components/executor-host/HostNotice.vue'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
+  hideKeep: Boolean,
   batch: { type: Boolean, default: false },
   // 單台的部署紀錄：{ status, source_state, source_count, source_outdated }
   deployment: { type: Object, default: null },
@@ -69,6 +70,7 @@ const emit = defineEmits(['update:modelValue'])
 const { t } = useI18n()
 
 const keepCard = computed(() => {
+  if (props.hideKeep) return null
   if (props.batch) return { key: 'keep', title: t('executorHost.source.keepBatch'), desc: t('executorHost.source.keepBatchDesc') }
   const d = props.deployment
   if (d?.source_state === 'restricted') {
@@ -76,7 +78,7 @@ const keepCard = computed(() => {
       key: 'keep',
       title: t('executorHost.source.keep'),
       desc: joinSentences([
-        t('executorHost.source.keepRestricted', { n: d.source_count }),
+        t('executorHost.source.keepRestricted', { n: d.source_count }, d.source_count),
         d.source_outdated ? t('executorHost.source.keepOutdated') : '',
       ]),
     }
@@ -88,7 +90,7 @@ const cards = computed(() => [
   keepCard.value,
   {
     key: 'apply',
-    title: props.sourceListCount ? t('executorHost.source.apply', { n: props.sourceListCount }) : t('executorHost.source.applyEmpty'),
+    title: props.sourceListCount ? t('executorHost.source.apply', { n: props.sourceListCount }, props.sourceListCount) : t('executorHost.source.applyEmpty'),
     desc: t('executorHost.source.applyDesc'),
     disabled: !props.sourceListCount,
     reason: props.sourceListCount === null ? t(`executorHost.restrict.${props.sourceUnavailable ? 'unknown' : 'checking'}`) : '',

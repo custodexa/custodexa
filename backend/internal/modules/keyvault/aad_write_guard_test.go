@@ -170,9 +170,7 @@ func scanEncryptCalls(t *testing.T, root string, names map[string]bool) []encryp
 				return err
 			}
 			if d.IsDir() {
-				// testdata 必須跳過：`cmd/server` 測試會在其 testdata 內建刪臨時
-				// 目錄，與本 WalkDir 並行即 ENOENT（同 aad_strict_guard_test.go
-				// 的 B1 根因，此處為同族潛伏面，一併封住）。
+				// testdata 內不含產品碼，跳過不減守衛涵蓋。
 				if d.Name() == "testdata" {
 					return filepath.SkipDir
 				}

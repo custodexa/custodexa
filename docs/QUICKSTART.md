@@ -6,6 +6,8 @@
 
 ## Prerequisites
 
+Installing the platform on CentOS 7 is not supported. The management script requires Bash 4.4 or later. Check the version with `bash --version`. The platform can still manage hosts running CentOS 7.
+
 - Docker 20.10+
 - Docker Compose 2.0+
 - Git (only for running from source)

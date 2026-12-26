@@ -15,6 +15,7 @@ const FIELD_LABEL_KEYS = {
   protocol: 'common.protocol',
   host: 'assets.host',
   port: 'assets.port',
+  executor_credential_id: 'assets.bulk.executor.label',
   credential_id: 'assets.credentialSection.title',
   tags: 'common.tags',
   nodes: 'common.node',
@@ -34,6 +35,10 @@ const IMPORT_PROBLEM_KEYS = {
 
 /** 錯誤清單、儲存格提示與下載 CSV 共用的「問題」文字 */
 export function bulkProblemText(e) {
+  if (e?.field === 'executor_credential_id') {
+    if (e.code === 'RULE_CREDENTIAL_PURPOSE_MISMATCH') return t('assets.bulk.executor.purpose')
+    if (e.code === 'CONFLICT_ACCOUNT_USERNAME') return t('assets.bulk.executor.collision', e.params)
+  }
   const key = IMPORT_PROBLEM_KEYS[e?.code]
   return key ? t(key) : resolveApiError({ code: e?.code, params: e?.params })
 }
@@ -43,9 +48,10 @@ export const bulkFieldLabel = (field) =>
 
 function displayValue(row, field, resolvedPaths) {
   switch (field) {
+    case 'executor_credential_id':
     case 'credential_id':
-      if (row.raw.credential_id) return row.raw.credential_id
-      return row.credential_id == null ? '' : `#${row.credential_id}`
+      if (row.raw[field]) return row.raw[field]
+      return row[field] == null ? '' : `#${row[field]}`
     case 'nodes':
       return (row.node_paths.length ? row.node_paths : resolvedPaths || []).join(';')
     default:

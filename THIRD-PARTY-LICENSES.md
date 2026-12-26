@@ -10,7 +10,7 @@
 
 ## 致謝
 
-本產品建立在下列 297 個開源元件之上。
+本產品建立在下列 352 個開源元件之上。
 
 瀏覽器能操作 RDP 與 VNC，來自 Apache Guacamole；
 SSH 連線與密碼雜湊來自 `golang.org/x/crypto`，
@@ -32,13 +32,13 @@ SSH 連線與密碼雜湊來自 `golang.org/x/crypto`，
 以及**繞過套件管理員、隨版控直接出貨的前端資產**（`vendored-js`）。
 
 不含：僅在建置或測試時使用而未進入產物的依賴（dev／test／graph 範圍）；
-容器映像內以獨立行程執行的元件另見第 3 節。
-後端映像內的 `sqlcmd` 是由 `github.com/microsoft/go-sqlcmd` v1.10.0 另外建置的獨立執行檔，
-它本身與它的 Go 相依不在本表內。
+映像內其他獨立行程的元件見第 3 節。
 
-共 **297** 個相異元件：Go 模組 173、npm 套件 123、vendored-js 1
-（297 ＝ 掃描輸出 299 列去重後；`emoji-regex@8.0.0` 與
-`string-width@4.2.3` 在鎖檔中各出現於兩條安裝路徑，屬同一元件）。
+本表也列入後端映像另行建置的 `sqlcmd`（`github.com/microsoft/go-sqlcmd` v1.10.0）
+與其 Go 相依。兩個執行檔使用同一模組的不同版本時分列，同版本則合併計入兩者編入的套件。
+
+共 **352** 個相異元件，包含 Go 模組 228、npm 套件 123、vendored-js 1。
+npm 鎖檔的 125 列中，`emoji-regex@8.0.0` 與 `string-width@4.2.3` 各出現於兩條安裝路徑。
 
 授權欄依元件隨附的授權檔正文判定；npm 套件沒有附授權檔時，採用它宣告的授權。
 Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授權檔。
@@ -46,12 +46,11 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 
 授權分佈：
 
-- 只有一種授權的 272 個：MIT 158、Apache-2.0 71、BSD-3-Clause 27、ISC 10、BSD-2-Clause 3、MPL-2.0 3。
-- 多種授權並存的 25 個：Apache-2.0 AND BSD-3-Clause 17、Apache-2.0 AND MIT 4，
-  另有四種組合各 1 個（Apache-2.0 AND BSD-3-Clause AND MIT、BSD-2-Clause AND BSD-3-Clause AND ISC、
-  BSD-3-Clause AND MIT、ISC AND MIT）。
+- 只有一種授權的 325 個，包含 MIT 175、Apache-2.0 96、BSD-3-Clause 36、ISC 10、BSD-2-Clause 5、MPL-2.0 3。
+- 多種授權並存的 27 個，包含 Apache-2.0 AND BSD-3-Clause 17、Apache-2.0 AND MIT 5、BSD-3-Clause AND MIT 2，
+  另有三種組合各 1 個（Apache-2.0 AND BSD-3-Clause AND MIT、BSD-2-Clause AND BSD-3-Clause AND ISC、ISC AND MIT）。
 
-兩類合計，適用 Apache-2.0 的元件共 93 個。
+兩類合計，適用 Apache-2.0 的元件共 119 個。
 
 <!-- BEGIN GENERATED: shipped-components -->
 | 生態 | 元件 | 版本 | 授權 |
@@ -67,11 +66,18 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 | go | cloud.google.com/go/monitoring | v1.30.0 | Apache-2.0 |
 | go | cloud.google.com/go/storage | v1.66.0 | Apache-2.0 |
 | go | filippo.io/edwards25519 | v1.2.0 | BSD-3-Clause |
+| go | github.com/Azure/azure-sdk-for-go/sdk/azcore | v1.21.0 | MIT |
+| go | github.com/Azure/azure-sdk-for-go/sdk/azidentity | v1.13.1 | MIT |
+| go | github.com/Azure/azure-sdk-for-go/sdk/internal | v1.11.2 | MIT |
+| go | github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azkeys | v1.4.0 | MIT |
+| go | github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/internal | v1.2.0 | MIT |
 | go | github.com/Azure/go-ntlmssp | v0.1.1 | MIT |
+| go | github.com/AzureAD/microsoft-authentication-library-for-go | v1.6.0 | MIT |
 | go | github.com/ChrisTrenkamp/goxpath | v0.0.0-20210404020558-97928f7e12b6 | MIT |
 | go | github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp | v1.33.0 | Apache-2.0 |
 | go | github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric | v0.57.0 | Apache-2.0 |
 | go | github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping | v0.57.0 | Apache-2.0 |
+| go | github.com/alecthomas/chroma/v2 | v2.23.1 | MIT |
 | go | github.com/aws/aws-sdk-go-v2 | v1.45.1 | Apache-2.0 AND BSD-3-Clause |
 | go | github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream | v1.7.20 | Apache-2.0 |
 | go | github.com/aws/aws-sdk-go-v2/config | v1.33.1 | Apache-2.0 |
@@ -98,13 +104,23 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 | go | github.com/boombuler/barcode | v1.0.1 | MIT |
 | go | github.com/cespare/xxhash/v2 | v2.3.0 | MIT |
 | go | github.com/cncf/xds/go | v0.0.0-20260202195803-dba9d589def2 | Apache-2.0 |
+| go | github.com/containerd/errdefs | v1.0.0 | Apache-2.0 |
+| go | github.com/containerd/errdefs/pkg | v0.3.0 | Apache-2.0 |
 | go | github.com/coreos/go-oidc/v3 | v3.14.1 | Apache-2.0 |
 | go | github.com/creack/pty | v1.1.21 | MIT |
 | go | github.com/davecgh/go-spew | v1.1.2-0.20180830191138-d8f796af33cc | ISC |
+| go | github.com/distribution/reference | v0.6.0 | Apache-2.0 |
+| go | github.com/dlclark/regexp2 | v1.11.5 | MIT |
+| go | github.com/docker/distribution | v2.8.3+incompatible | Apache-2.0 |
+| go | github.com/docker/docker | v28.5.2+incompatible | Apache-2.0 |
+| go | github.com/docker/go-connections | v0.6.0 | Apache-2.0 |
+| go | github.com/docker/go-metrics | v0.0.1 | Apache-2.0 |
+| go | github.com/docker/go-units | v0.5.0 | Apache-2.0 |
 | go | github.com/emicklei/go-restful/v3 | v3.11.0 | MIT |
 | go | github.com/envoyproxy/go-control-plane/envoy | v1.37.0 | Apache-2.0 |
 | go | github.com/envoyproxy/protoc-gen-validate | v1.3.3 | Apache-2.0 |
 | go | github.com/felixge/httpsnoop | v1.0.4 | MIT |
+| go | github.com/fsnotify/fsnotify | v1.9.0 | BSD-3-Clause |
 | go | github.com/fxamacker/cbor/v2 | v2.9.4 | MIT |
 | go | github.com/gabriel-vasile/mimetype | v1.4.3 | MIT |
 | go | github.com/gin-contrib/cors | v1.7.1 | MIT |
@@ -113,6 +129,7 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 | go | github.com/go-asn1-ber/asn1-ber | v1.5.8-0.20250403174932-29230038a667 | MIT |
 | go | github.com/go-jose/go-jose/v4 | v4.1.6 | Apache-2.0 AND BSD-3-Clause |
 | go | github.com/go-ldap/ldap/v3 | v3.4.13 | MIT |
+| go | github.com/go-logr/logr | v1.4.2 | Apache-2.0 |
 | go | github.com/go-logr/logr | v1.4.4 | Apache-2.0 |
 | go | github.com/go-logr/stdr | v1.2.2 | Apache-2.0 |
 | go | github.com/go-openapi/jsonpointer | v0.19.6 | Apache-2.0 |
@@ -123,6 +140,7 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 | go | github.com/go-playground/universal-translator | v0.18.1 | MIT |
 | go | github.com/go-playground/validator/v10 | v10.23.0 | MIT |
 | go | github.com/go-sql-driver/mysql | v1.10.0 | MPL-2.0 |
+| go | github.com/go-viper/mapstructure/v2 | v2.4.0 | MIT |
 | go | github.com/go-viper/mapstructure/v2 | v2.5.0 | MIT |
 | go | github.com/go-webauthn/webauthn | v0.18.2 | BSD-3-Clause |
 | go | github.com/go-webauthn/x | v0.3.1 | BSD-2-Clause AND BSD-3-Clause AND ISC |
@@ -141,6 +159,7 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 | go | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
 | go | github.com/googleapis/enterprise-certificate-proxy | v0.3.20 | Apache-2.0 |
 | go | github.com/googleapis/gax-go/v2 | v2.24.0 | BSD-3-Clause |
+| go | github.com/gorilla/mux | v1.8.1 | BSD-3-Clause |
 | go | github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause |
 | go | github.com/hashicorp/go-cleanhttp | v0.5.2 | MPL-2.0 |
 | go | github.com/hashicorp/go-uuid | v1.0.3 | MPL-2.0 |
@@ -159,53 +178,87 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 | go | github.com/josharian/intern | v1.0.0 | MIT |
 | go | github.com/json-iterator/go | v1.1.12 | MIT |
 | go | github.com/kr/fs | v0.1.0 | BSD-3-Clause |
+| go | github.com/kylelemons/godebug | v1.1.0 | Apache-2.0 |
 | go | github.com/leodido/go-urn | v1.4.0 | MIT |
 | go | github.com/mailru/easyjson | v0.7.7 | MIT |
 | go | github.com/masterzen/simplexml | v0.0.0-20190410153822-31eea3082786 | Apache-2.0 |
 | go | github.com/masterzen/winrm | v0.0.0-20260407182533-5570be7f80cf | Apache-2.0 |
 | go | github.com/mattn/go-isatty | v0.0.20 | MIT |
+| go | github.com/mattn/go-runewidth | v0.0.3 | MIT |
 | go | github.com/mattn/go-runewidth | v0.0.9 | MIT |
 | go | github.com/mattn/go-sqlite3 | v1.14.22 | MIT |
+| go | github.com/matttproud/golang_protobuf_extensions | v1.0.1 | Apache-2.0 |
 | go | github.com/microsoft/go-mssqldb | v1.9.7 | BSD-3-Clause AND MIT |
+| go | github.com/microsoft/go-mssqldb | v1.9.8 | BSD-3-Clause AND MIT |
+| go | github.com/microsoft/go-sqlcmd | v1.10.0 | MIT |
+| go | github.com/moby/docker-image-spec | v1.3.1 | Apache-2.0 |
 | go | github.com/modelcontextprotocol/go-sdk | v1.8.0 | Apache-2.0 AND MIT |
 | go | github.com/modern-go/concurrent | v0.0.0-20180306012644-bacd9c7ef1dd | Apache-2.0 |
 | go | github.com/modern-go/reflect2 | v1.0.2 | Apache-2.0 |
 | go | github.com/munnerz/goautoneg | v0.0.0-20191010083416-a7dc8b61c822 | BSD-3-Clause |
+| go | github.com/opencontainers/go-digest | v1.0.0 | Apache-2.0 |
+| go | github.com/opencontainers/image-spec | v1.1.1 | Apache-2.0 |
 | go | github.com/pelletier/go-toml/v2 | v2.2.4 | MIT |
+| go | github.com/peterh/liner | v1.2.2 | MIT |
 | go | github.com/philhofer/fwd | v1.2.0 | MIT |
+| go | github.com/pkg/browser | v0.0.0-20240102092130-5ac0b6a4141c | BSD-2-Clause |
+| go | github.com/pkg/errors | v0.9.1 | BSD-2-Clause |
 | go | github.com/pkg/sftp | v1.13.10 | BSD-2-Clause |
 | go | github.com/pquerna/otp | v1.5.0 | Apache-2.0 |
+| go | github.com/prometheus/client_golang | v1.11.1 | Apache-2.0 |
 | go | github.com/prometheus/client_golang | v1.23.2 | Apache-2.0 AND BSD-3-Clause |
+| go | github.com/prometheus/client_model | v0.2.0 | Apache-2.0 |
 | go | github.com/prometheus/client_model | v0.6.2 | Apache-2.0 |
+| go | github.com/prometheus/common | v0.26.0 | Apache-2.0 |
 | go | github.com/prometheus/common | v0.66.1 | Apache-2.0 |
 | go | github.com/prometheus/procfs | v0.16.1 | Apache-2.0 |
+| go | github.com/prometheus/procfs | v0.6.0 | Apache-2.0 |
 | go | github.com/robfig/cron/v3 | v3.0.1 | MIT |
+| go | github.com/sagikazarmark/locafero | v0.11.0 | MIT |
 | go | github.com/segmentio/asm | v1.1.3 | MIT |
 | go | github.com/segmentio/encoding | v0.5.4 | MIT |
 | go | github.com/shopspring/decimal | v1.4.0 | MIT |
+| go | github.com/sourcegraph/conc | v0.3.1-0.20240121214520-5f936abd7ae8 | MIT |
+| go | github.com/spf13/afero | v1.15.0 | Apache-2.0 |
+| go | github.com/spf13/cast | v1.10.0 | MIT |
+| go | github.com/spf13/cobra | v1.10.2 | Apache-2.0 |
+| go | github.com/spf13/pflag | v1.0.10 | BSD-3-Clause |
+| go | github.com/spf13/viper | v1.21.0 | MIT |
 | go | github.com/spiffe/go-spiffe/v2 | v2.7.0 | Apache-2.0 |
+| go | github.com/subosito/gotenv | v1.6.0 | MIT |
 | go | github.com/tidwall/transform | v0.0.0-20201103190739-32f242e2dbde | ISC |
 | go | github.com/tinylib/msgp | v1.6.4 | MIT |
 | go | github.com/ugorji/go/codec | v1.3.0 | MIT |
 | go | github.com/x448/float16 | v0.8.4 | MIT |
 | go | github.com/yosida95/uritemplate/v3 | v3.0.2 | BSD-3-Clause |
+| go | go.opentelemetry.io/auto/sdk | v1.1.0 | Apache-2.0 |
 | go | go.opentelemetry.io/auto/sdk | v1.2.1 | Apache-2.0 |
 | go | go.opentelemetry.io/contrib/detectors/gcp | v1.44.0 | Apache-2.0 AND BSD-3-Clause |
 | go | go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc | v0.68.0 | Apache-2.0 AND BSD-3-Clause |
+| go | go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp | v0.60.0 | Apache-2.0 |
 | go | go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp | v0.67.0 | Apache-2.0 AND BSD-3-Clause |
+| go | go.opentelemetry.io/otel | v1.35.0 | Apache-2.0 |
 | go | go.opentelemetry.io/otel | v1.47.0 | Apache-2.0 AND BSD-3-Clause |
 | go | go.opentelemetry.io/otel/log | v1.47.0 | Apache-2.0 AND BSD-3-Clause |
+| go | go.opentelemetry.io/otel/metric | v1.35.0 | Apache-2.0 |
 | go | go.opentelemetry.io/otel/metric | v1.47.0 | Apache-2.0 AND BSD-3-Clause |
 | go | go.opentelemetry.io/otel/sdk | v1.47.0 | Apache-2.0 AND BSD-3-Clause |
 | go | go.opentelemetry.io/otel/sdk/metric | v1.47.0 | Apache-2.0 AND BSD-3-Clause |
+| go | go.opentelemetry.io/otel/trace | v1.35.0 | Apache-2.0 |
 | go | go.opentelemetry.io/otel/trace | v1.47.0 | Apache-2.0 AND BSD-3-Clause |
 | go | go.yaml.in/yaml/v2 | v2.4.2 | Apache-2.0 AND MIT |
+| go | go.yaml.in/yaml/v3 | v3.0.4 | Apache-2.0 AND MIT |
+| go | golang.org/x/crypto | v0.48.0 | BSD-3-Clause |
 | go | golang.org/x/crypto | v0.58.0 | BSD-3-Clause |
+| go | golang.org/x/net | v0.51.0 | BSD-3-Clause |
 | go | golang.org/x/net | v0.60.0 | BSD-3-Clause |
 | go | golang.org/x/oauth2 | v0.36.0 | BSD-3-Clause |
 | go | golang.org/x/sync | v0.24.0 | BSD-3-Clause |
+| go | golang.org/x/sys | v0.41.0 | BSD-3-Clause |
 | go | golang.org/x/sys | v0.49.0 | BSD-3-Clause |
+| go | golang.org/x/term | v0.40.0 | BSD-3-Clause |
 | go | golang.org/x/term | v0.47.0 | BSD-3-Clause |
+| go | golang.org/x/text | v0.34.0 | BSD-3-Clause |
 | go | golang.org/x/text | v0.43.0 | BSD-3-Clause |
 | go | golang.org/x/time | v0.15.0 | BSD-3-Clause |
 | go | google.golang.org/api | v0.295.0 | BSD-3-Clause |
@@ -214,6 +267,7 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 | go | google.golang.org/genproto/googleapis/rpc | v0.0.0-20260819154853-08b0e4226688 | Apache-2.0 |
 | go | google.golang.org/grpc | v1.83.2 | Apache-2.0 |
 | go | google.golang.org/protobuf | v1.36.12 | BSD-3-Clause |
+| go | google.golang.org/protobuf | v1.36.6 | BSD-3-Clause |
 | go | gopkg.in/inf.v0 | v0.9.1 | BSD-3-Clause |
 | go | gopkg.in/yaml.v2 | v2.4.0 | Apache-2.0 AND MIT |
 | go | gopkg.in/yaml.v3 | v3.0.1 | Apache-2.0 AND MIT |
@@ -363,7 +417,7 @@ Go 模組除了根目錄的授權檔，也計入編入的子目錄自帶的授�
 
 | 檔案 | 適用於 | 取得來源 | sha256 |
 |---|---|---|---|
-| `licenses/Apache-2.0.txt` | 第 1 節適用 Apache-2.0 的 93 個元件、第 3 節映像內的 Apache-2.0 元件 | `https://www.apache.org/licenses/LICENSE-2.0.txt` | `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30` |
+| `licenses/Apache-2.0.txt` | 第 1 節適用 Apache-2.0 的 119 個元件、第 3 節映像內的 Apache-2.0 元件 | `https://www.apache.org/licenses/LICENSE-2.0.txt` | `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30` |
 | `licenses/GPL-2.0.txt` | 第 3 節映像內的 GPL-2.0-only／GPL-2.0-or-later 元件 | `https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt` | `edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6` |
 | `licenses/GPL-3.0.txt` | 第 3 節映像內的 GPL-3.0-or-later 元件 | `https://www.gnu.org/licenses/gpl-3.0.txt` | `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986` |
 | `licenses/LGPL-2.1.txt` | 第 3 節映像內的 LGPL-2.0-or-later／LGPL-2.1-or-later 元件 | Debian 12 `/usr/share/common-licenses/LGPL-2.1`（FSF 原文） | `dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551` |
@@ -607,6 +661,13 @@ guacd 服務直接使用 Apache Guacamole 官方映像 `guacamole/guacd:1.6.0`�
     # Go 相依（於 backend/ 執行）
     go install github.com/google/go-licenses@latest
     go-licenses report ./... 2>/dev/null
+
+    # sqlcmd（版本見 docker/backend/Dockerfile，兩種架構取聯集）
+    go mod download github.com/microsoft/go-sqlcmd@v1.10.0
+    (cd "$(go env GOMODCACHE)/github.com/microsoft/go-sqlcmd@v1.10.0" &&
+      for arch in amd64 arm64; do
+        GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go-licenses report ./cmd/modern
+      done)
 
     # 前端相依（於 frontend/ 執行）
     npx --yes license-checker --production --summary

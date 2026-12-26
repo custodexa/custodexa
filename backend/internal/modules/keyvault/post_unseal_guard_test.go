@@ -53,10 +53,7 @@ func scanCallsWithin(t *testing.T, root string, roots []string, names map[string
 				return err
 			}
 			if d.IsDir() {
-				// testdata 必須跳過：`cmd/server` 的測試會在
-				// `cmd/server/testdata/` 內建立與刪除臨時目錄，與本守衛的
-				// WalkDir 並行時會 ENOENT 而讓全量測試變成非確定性。
-				// 該目錄內不含產品碼，跳過不減守衛涵蓋。沿 env_drift_test.go 前例。
+				// testdata 內不含產品碼，跳過不減守衛涵蓋。沿 env_drift_test.go 前例。
 				if d.Name() == "testdata" {
 					return filepath.SkipDir
 				}

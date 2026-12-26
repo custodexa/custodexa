@@ -31,6 +31,8 @@ type ExecutorHostScopePort interface {
 	// ManageableAssets ids 中存在，而且主體對它同時持有全部 capabilities 的資產。主體取自 ctx 的請求主體或
 	// 背景發起者，在 db 內重解。
 	ManageableAssets(ctx context.Context, db *gorm.DB, capabilities []string, ids []uint) (map[uint]bool, error)
+	// VisibleAssets ids 中請求主體看得到的資產，與單資產路由的逐資產可視守門同一口徑。只在交易外呼叫。
+	VisibleAssets(ctx context.Context, ids []uint) (map[uint]bool, error)
 	// AccountVisibleAssets ids 中主體可以檢視其帳號的資產。只在交易外呼叫。
 	AccountVisibleAssets(ctx context.Context, ids []uint) (map[uint]bool, error)
 	// ManagementReach 請求主體的專用帳號管理涵蓋哪些資產，在 db 內重解。沒有這項能力時涵蓋零筆。
@@ -46,6 +48,8 @@ type ExecutorHostJobDeps struct {
 	Scope     ExecutorHostScopePort
 	Policies  InventoryPolicyReader
 	Ownership CredentialOwnershipScopePort
+	// Tokens 重驗送出工作的 API token。沒有注入時，由 API token 送出的工作一律不執行
+	Tokens APITokenRecheckPort
 }
 
 // ExecutorHostJobService 工作的預檢、送出與執行。
@@ -55,12 +59,16 @@ type ExecutorHostJobService struct {
 	scope     ExecutorHostScopePort
 	policies  InventoryPolicyReader
 	ownership CredentialOwnershipScopePort
+	tokens    APITokenRecheckPort
 	workers   *hostJobWorkers
 }
 
 // NewExecutorHostJobService 建立服務。工作者要另外啟動（Start）。
 func NewExecutorHostJobService(db *gorm.DB, d ExecutorHostJobDeps) *ExecutorHostJobService {
-	s := &ExecutorHostJobService{db: db, executors: d.Executors, scope: d.Scope, policies: d.Policies, ownership: d.Ownership}
+	s := &ExecutorHostJobService{db: db, executors: d.Executors, scope: d.Scope, policies: d.Policies, ownership: d.Ownership, tokens: d.Tokens}
+	if d.Items != nil {
+		d.Items.tokens = d.Tokens
+	}
 	s.workers = newHostJobWorkers(d.Items)
 	return s
 }
@@ -130,7 +138,7 @@ type ExecutorHostPrecheck struct {
 	RunCount          int                        `json:"run_count"`
 	SkipCount         int                        `json:"skip_count"`
 	UnavailableCount  int                        `json:"unavailable_count"`
-	FirstContactCount int                        `json:"first_contact_count"`
+	FirstContactCount *int                       `json:"first_contact_count"`
 	SharedKeyTotal    *int                       `json:"shared_key_total"`
 	SourceListCount   int                        `json:"source_list_count"`
 	Source            *ExecutorHostSourceSummary `json:"source"`
@@ -178,7 +186,7 @@ func (p *hostJobPlan) skipCounts() []ExecutorHostSkipCount {
 }
 
 // authorize 能力與範圍：先判主體有沒有這些能力，再算出可以動的資產。每一台都要同時有專用帳號管理與鑰匙取得方式
-// 所需的憑證能力；缺其中一項範圍的，與範圍外同一個結果。
+// 所需的憑證能力，而且主體看得到它；缺其中一項範圍的、看不到的，都與範圍外同一個結果，不指出是哪一種。
 // credentialCaps 為假時只判專用帳號管理，用在判斷是不是全部接續。
 func (s *ExecutorHostJobService) authorize(ctx context.Context, db *gorm.DB, spec *hostJobSpec, credentialCaps bool) (map[uint]bool, CredentialManagementDecision, error) {
 	if s.scope == nil {
@@ -200,6 +208,11 @@ func (s *ExecutorHostJobService) authorize(ctx context.Context, db *gorm.DB, spe
 		}
 	}
 	allowed, err := s.scope.ManageableAssets(ctx, db, caps, spec.assetIDs)
+	for id := range allowed {
+		if !spec.visible[id] {
+			delete(allowed, id)
+		}
+	}
 	return allowed, d, err
 }
 
@@ -235,7 +248,7 @@ func (s *ExecutorHostJobService) plan(ctx context.Context, db *gorm.DB, spec *ho
 			}
 		}
 	}
-	allowed, d, err := s.authorize(ctx, db, spec, true)
+	allowed, d, err := s.authorize(ctx, db, spec, !spec.attachResumeOnly())
 	if err != nil {
 		return nil, err
 	}
@@ -256,6 +269,9 @@ func (s *ExecutorHostJobService) Precheck(ctx context.Context, req *ExecutorHost
 	if err != nil {
 		return nil, err
 	}
+	if spec.visible, err = s.visibleAssets(ctx, spec.assetIDs); err != nil {
+		return nil, err
+	}
 	planned, err := s.plan(ctx, s.db, spec)
 	if err != nil {
 		return nil, err
@@ -272,16 +288,32 @@ func (s *ExecutorHostJobService) Precheck(ctx context.Context, req *ExecutorHost
 			}
 		}
 	}
-	visible, err := s.scope.AccountVisibleAssets(ctx, spec.assetIDs)
+	accounts, err := s.scope.AccountVisibleAssets(ctx, spec.assetIDs)
 	if err != nil {
 		return nil, err
 	}
-	return plan.precheck(spec, visible), nil
+	return plan.precheck(spec, accounts), nil
+}
+
+// visibleAssets 主體看得到哪些資產。判定要讀授權服務自己的連線，所以在送出的交易之前算好帶進去，
+// 與單資產路由在處理請求之前先過可視守門相同；專用帳號管理與憑證的範圍仍在交易內判定。
+func (s *ExecutorHostJobService) visibleAssets(ctx context.Context, ids []uint) (map[uint]bool, error) {
+	if s.scope == nil {
+		return nil, ErrExecutorScopePortMissing
+	}
+	if id, _ := model.UserFromContext(ctx); id == 0 || len(ids) == 0 {
+		return nil, nil // 沒有主體時由後面的能力判定拒絕
+	}
+	return s.scope.VisibleAssets(ctx, ids)
 }
 
 func (p *hostJobPlan) precheck(spec *hostJobSpec, accountVisible map[uint]bool) *ExecutorHostPrecheck {
 	out := &ExecutorHostPrecheck{SelectedCount: len(spec.assetIDs), UnavailableCount: p.unavailable, SharedKeyTotal: p.sharedTotal,
 		SourceListCount: len(p.policySources), SkipReasons: p.skipCounts(), Items: make([]ExecutorHostPrecheckItem, 0, len(p.items))}
+	if spec.action != model.ExecutorHostActionAttach || spec.runInventory {
+		n := p.firstConnections()
+		out.FirstContactCount = &n
+	}
 	if spec.sourceMode == model.ExecutorHostSourceKeep {
 		out.Source = &ExecutorHostSourceSummary{}
 	}
@@ -292,7 +324,7 @@ func (p *hostJobPlan) precheck(spec *hostJobSpec, accountVisible map[uint]bool) 
 	for idx := range p.items {
 		i := &p.items[idx]
 		row := ExecutorHostPrecheckItem{Asset: ExecutorHostAssetRef{ID: i.asset.ID, Name: i.asset.Name, Host: i.asset.Host},
-			Result: ExecutorHostPrecheckSkip, ReasonCode: i.skip, FirstContact: i.firstContact, SourceState: i.sourceState,
+			Result: ExecutorHostPrecheckSkip, ReasonCode: i.skip, FirstContact: i.firstContact && (i.connects || !i.runs()), SourceState: i.sourceState,
 			SourceCount: i.sourceCount, SourceOutdated: i.sourceOutdated, SourceApplied: i.sourceApplied,
 			LoginAccountAvailable: i.login != nil}
 		if i.exec != nil {
@@ -306,9 +338,6 @@ func (p *hostJobPlan) precheck(spec *hostJobSpec, accountVisible map[uint]bool) 
 			out.RunCount++
 			row.Result = ExecutorHostPrecheckRun
 			row.PendingHostDecision = spec.action == model.ExecutorHostActionRedeploy && i.prov == nil && !spec.adopt
-			if i.firstContact {
-				out.FirstContactCount++
-			}
 		} else {
 			out.SkipCount++
 		}
@@ -341,6 +370,10 @@ func (s *ExecutorHostJobService) SubmitJob(ctx context.Context, req *ExecutorHos
 const hostSubmitAttempts = 3
 
 func (s *ExecutorHostJobService) submit(ctx context.Context, spec *hostJobSpec) (*ExecutorHostSubmission, error) {
+	var err error
+	if spec.visible, err = s.visibleAssets(ctx, spec.assetIDs); err != nil {
+		return nil, err
+	}
 	return s.submitWith(ctx, func(*gorm.DB) (*hostJobSpec, error) { return spec, nil })
 }
 
@@ -425,9 +458,18 @@ func (s *ExecutorHostJobService) submitTx(ctx context.Context, tx *gorm.DB, spec
 		return nil, errHostSharedKeyNeeded
 	}
 	userID, username := model.UserFromContext(ctx)
-	job := &model.ExecutorHostJob{Action: spec.action, KeySource: spec.keySource, AccountName: spec.accountName, Adopt: spec.adopt,
+	token, _ := model.APITokenRefFrom(ctx)
+	tokenID, tokenName := token.Columns()
+	job := &model.ExecutorHostJob{Action: spec.action, APITokenID: tokenID, APITokenName: tokenName, KeySource: spec.keySource, AccountName: spec.accountName, Adopt: spec.adopt,
 		SourceMode: spec.sourceMode, SourceUnknownMode: spec.unknownMode, RunInventory: &spec.runInventory, ConfirmedTotal: confirmed,
 		ItemCount: len(plan.items), InitiatedBy: userID, InitiatedByName: username, Status: model.ExecutorHostJobRunning}
+	firstConnections := plan.firstConnections()
+	if spec.action == model.ExecutorHostActionAttach {
+		job.RunLoginCheck = &spec.runInventory
+	}
+	if spec.action != model.ExecutorHostActionAttach || spec.runInventory {
+		job.FirstConnectionTotal = &firstConnections
+	}
 	if spec.appliesSourceList() {
 		job.SourceRestriction = strings.Join(plan.policySources, ",")
 	}
@@ -480,7 +522,17 @@ func (s *ExecutorHostJobService) submitTx(ctx context.Context, tx *gorm.DB, spec
 		"shared_credential_id": job.SharedCredentialID, "status": job.Status, "ended_at": job.EndedAt}).Error; err != nil {
 		return nil, fmt.Errorf("更新主機動作的工作失敗: %w", err)
 	}
-	return out, s.writeSubmitAudit(ctx, tx, job, out.Counts, plan)
+	// 這次為整批新產生的那一把不是引用既有憑證
+	alert, mounts := credentialAttachRequest{}, plan.newMounts()
+	if !newKey && spec.usesSharedKey() && mounts > 0 {
+		if alert, err = newCredentialAttachRequest(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.writeSubmitAudit(ctx, tx, job, out.Counts, plan, alert.auditCorrelation()); err != nil {
+		return nil, err
+	}
+	return out, alert.raiseHostJob(s.executors.accounts.alerts, tx, job, mounts)
 }
 
 // confirm 共用鑰匙的總台數確認，回要記在工作上的數字。重試時重算的數字沒有超過原本確認的，就沿用原本那個；沒有新掛的
@@ -522,6 +574,10 @@ func (p *hostJobPlan) rows(spec *hostJobSpec, jobID uint) ([]model.ExecutorHostJ
 			row.Status, row.ReasonCode, row.EndedAt = model.ExecutorHostItemSkipped, i.skip, &now
 			continue
 		}
+		if i.connects {
+			first := i.firstConnection()
+			row.FirstConnection = &first
+		}
 		if i.steps != nil {
 			raw, err := json.Marshal(i.steps)
 			if err != nil {
@@ -547,8 +603,8 @@ func (p *hostJobPlan) rows(spec *hostJobSpec, jobID uint) ([]model.ExecutorHostJ
 			if i.removesHost() {
 				row.ProvisionOrigin = i.prov.Origin
 			}
-		case retry.resumed(spec.action), spec.action != model.ExecutorHostActionProvision && retry.itemID != 0:
-			// 重試做的仍是原項目那一個；已經換掉的在執行時停下，不改做現在這一個
+		case retry.resumed(spec.action), retry.itemID != 0 && (spec.action == model.ExecutorHostActionVerify || spec.action == model.ExecutorHostActionRedeploy):
+			// 接續時鎖定原帳號；新掛載只保留重試來源，不能帶回舊帳號編號。
 			row.ExecutorAccountID, row.ProvisionRef = nil, retry.executorRef
 			if id := retry.executorAccountID; id != 0 {
 				row.ExecutorAccountID = &id
@@ -630,15 +686,19 @@ type hostJobAuditDetails struct {
 	SourceMode         string `json:"source_mode,omitempty"`
 	SourceUnknownMode  string `json:"source_unknown_mode,omitempty"`
 	SourceCount        int    `json:"source_count,omitempty"`
+	RunLoginCheck      *bool  `json:"run_login_check,omitempty"`
 	RunInventory       bool   `json:"run_inventory,omitempty"`
 	RetryOfJobID       *uint  `json:"retry_of_job_id,omitempty"`
+	// CorrelationID 送出時產生的系統告警也帶同一個，由告警查得回這一筆；由人送出，或這次沒有新掛既有的共用憑證時為空
+	CorrelationID string `json:"correlation_id,omitempty"`
 }
 
-func (s *ExecutorHostJobService) writeSubmitAudit(ctx context.Context, tx *gorm.DB, job *model.ExecutorHostJob, n ExecutorHostItemCounts, plan *hostJobPlan) error {
+func (s *ExecutorHostJobService) writeSubmitAudit(ctx context.Context, tx *gorm.DB, job *model.ExecutorHostJob, n ExecutorHostItemCounts, plan *hostJobPlan, correlationID string) error {
 	d := hostJobAuditDetails{Resource: string(model.ResourceExecutorHostJob), Operation: "executor_host_job_submit", JobID: job.ID,
 		Action: job.Action, ItemCount: job.ItemCount, Queued: n.Queued, Skipped: n.Skipped, KeySource: job.KeySource,
 		AccountName: job.AccountName, SharedCredentialID: job.SharedCredentialID, ConfirmedTotal: job.ConfirmedTotal, Adopt: job.Adopt,
-		SourceMode: job.SourceMode, SourceUnknownMode: job.SourceUnknownMode, RunInventory: job.WantsInventory(), RetryOfJobID: job.RetryOfJobID}
+		SourceMode: job.SourceMode, SourceUnknownMode: job.SourceUnknownMode, RunLoginCheck: job.RunLoginCheck, RunInventory: job.WantsInventory(), RetryOfJobID: job.RetryOfJobID,
+		CorrelationID: correlationID}
 	if job.SourceRestriction != "" {
 		d.SourceCount = len(plan.policySources)
 	}

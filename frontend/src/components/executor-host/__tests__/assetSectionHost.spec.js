@@ -1,3 +1,4 @@
+import { isWindowsFamily } from '@/constants/assetExecutor'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
@@ -155,6 +156,16 @@ describe('結束之後', () => {
     expect(find(w, 'login-slot').exists()).toBe(true)
     expect(find(w, 'executor-replace').attributes('disabled')).toBeUndefined()
     expect(find(w, 'executor-locked').exists()).toBe(false)
+  })
+
+  it('SSH 搭配 WinRM 停用主機動作，保留已部署與進行中的紀錄', async () => {
+    const props = { windowsFamily: isWindowsFamily({ protocol: 'ssh', rotation_channel: 'windows_winrm' }) }
+    const empty = await mountSection({ configured: false }, props)
+    expect(find(empty, 'host-entry-create').attributes('disabled')).toBeDefined()
+    for (const status of ['none', 'deployed', 'pending']) {
+      const w = await mountSection(configured({ deployment: deployment({ status }) }), props)
+      expect(find(w, 'deployment-row').exists()).toBe(status !== 'none')
+    }
   })
 
   it('平台不能部署的主機沒有部署紀錄：不顯示部署狀態列；有紀錄的照樣顯示', async () => {

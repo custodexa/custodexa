@@ -45,14 +45,14 @@ func (e *tokenEnv) seedRawToken(t *testing.T, owner uint, roles ...uint) string 
 
 func (e *tokenEnv) assertRejected(t *testing.T, plain, wantReason string) {
 	t.Helper()
-	id, reason := e.auth.ValidateAPIToken(plain, tokenTestIP)
+	id, reason, _ := e.auth.ValidateAPIToken(plain, tokenTestIP)
 	assert.Nil(t, id, "應拒絕")
 	assert.Equal(t, wantReason, reason)
 }
 
 func (e *tokenEnv) assertAccepted(t *testing.T, plain string, owner uint) *APITokenIdentity {
 	t.Helper()
-	id, reason := e.auth.ValidateAPIToken(plain, tokenTestIP)
+	id, reason, _ := e.auth.ValidateAPIToken(plain, tokenTestIP)
 	require.NotNil(t, id, "應通過，實際原因 %q", reason)
 	assert.Empty(t, reason)
 	assert.Equal(t, owner, id.UserID)
@@ -149,7 +149,7 @@ func TestAPITokenValidateSourceMismatch(t *testing.T) {
 	plain, _ := e.issue(t, owner, "n", e.roles["identity_admin"])
 	require.NoError(t, e.db.Model(&model.User{}).Where("id = ?", owner).Update("allowed_cidrs", "10.0.0.0/8").Error)
 	e.assertRejected(t, plain, sourceip.ReasonSourceNotAllowed)
-	id, reason := e.auth.ValidateAPIToken(plain, "10.1.2.3")
+	id, reason, _ := e.auth.ValidateAPIToken(plain, "10.1.2.3")
 	require.NotNil(t, id, reason)
 }
 
@@ -164,13 +164,13 @@ func TestAPITokenValidateRecordsLastUse(t *testing.T) {
 	require.NotNil(t, row.LastUsedAt)
 	assert.Equal(t, tokenTestIP, row.LastUsedIP)
 	// 來源改變即更新，即使仍在間隔內
-	_, reason := e.auth.ValidateAPIToken(plain, "192.0.2.99")
+	_, reason, _ := e.auth.ValidateAPIToken(plain, "192.0.2.99")
 	require.Empty(t, reason)
 	require.NoError(t, e.db.First(&row, id).Error)
 	assert.Equal(t, "192.0.2.99", row.LastUsedIP)
 	// 失敗的請求不寫
 	require.NoError(t, e.db.Model(&model.User{}).Where("id = ?", owner).Update("active", false).Error)
-	_, reason = e.auth.ValidateAPIToken(plain, "192.0.2.77")
+	_, reason, _ = e.auth.ValidateAPIToken(plain, "192.0.2.77")
 	require.NotEmpty(t, reason)
 	require.NoError(t, e.db.First(&row, id).Error)
 	assert.Equal(t, "192.0.2.99", row.LastUsedIP)

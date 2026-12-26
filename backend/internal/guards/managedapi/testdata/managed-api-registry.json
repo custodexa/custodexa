@@ -1973,6 +1973,18 @@
     "GET /api/v1/dashboard/retention-adjustments": {
       "category": "non_resource"
     },
+    "GET /api/v1/executor-host-jobs": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
+    },
+    "GET /api/v1/executor-host-jobs/:id": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
+    },
+    "GET /api/v1/executor-host-jobs/:id/items": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
+    },
     "GET /api/v1/identity-sources": {
       "category": "read_only_family",
       "family": "identity_sources"
@@ -2164,6 +2176,10 @@
       "category": "unmanaged_family",
       "family": "account_inventory"
     },
+    "POST /api/v1/assets/:id/account-inventory/scans": {
+      "category": "unmanaged_family",
+      "family": "account_inventory"
+    },
     "POST /api/v1/assets/:id/accounts": {
       "category": "managed_resource",
       "family": "asset_account create"
@@ -2171,6 +2187,10 @@
     "POST /api/v1/assets/:id/accounts/:accountId/set-default": {
       "category": "managed_resource",
       "family": "asset_account update"
+    },
+    "POST /api/v1/assets/:id/executor/login-check": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
     },
     "POST /api/v1/assets/batch/delete": {
       "category": "unmanaged_family",
@@ -2243,6 +2263,22 @@
     "POST /api/v1/credentials/ownership": {
       "category": "unmanaged_family",
       "family": "credential_mounts"
+    },
+    "POST /api/v1/executor-host-jobs": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
+    },
+    "POST /api/v1/executor-host-jobs/:id/cancel": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
+    },
+    "POST /api/v1/executor-host-jobs/:id/retry": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
+    },
+    "POST /api/v1/executor-host-jobs/precheck": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
     },
     "POST /api/v1/identity-sources/:type/:sourceId/mappings": {
       "category": "managed_resource",
@@ -2355,6 +2391,10 @@
     "PUT /api/v1/assets/:id/accounts/:accountId/credential": {
       "category": "unmanaged_family",
       "family": "credential_mounts"
+    },
+    "PUT /api/v1/assets/:id/executor": {
+      "category": "unmanaged_family",
+      "family": "asset_executor"
     },
     "PUT /api/v1/authorizations/:id/accounts": {
       "category": "managed_resource",

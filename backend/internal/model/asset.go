@@ -63,6 +63,13 @@ type Asset struct {
 	// 創建者（用於審計與權限控制）
 	CreatedBy uint `gorm:"not null;index" json:"created_by"`
 
+	// AddressTokenID／AddressTokenName／AddressTokenAt 連線位址最近一次由哪一把 API token 設定
+	// （識別、當時的名稱與時間）；不是由 token 設定的為空。由登入工作階段改主機時清空，
+	// 只改通訊埠、協定或改密通道時保留：主機仍是 token 填的那一台
+	AddressTokenID   *uint      `json:"-"`
+	AddressTokenName *string    `gorm:"size:100" json:"-"`
+	AddressTokenAt   *time.Time `json:"-"`
+
 	// 認證資訊（加密儲存）
 	Username      string `gorm:"size:100" json:"username"`
 	PasswordEnc   string `gorm:"type:text" json:"-"` // AES-256-GCM 加密

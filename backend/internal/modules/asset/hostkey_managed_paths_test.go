@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+	"gorm.io/gorm"
 )
 
 // managedPathsFixture 以行程內 SSH 靶機跑真撥號：連線測試（互動）與改密、重試、輪替（背景）
@@ -64,6 +65,12 @@ func (f *managedPathsFixture) mismatchAudits(t *testing.T) []map[string]any {
 		out = append(out, d)
 	}
 	return out
+}
+
+func (f *managedPathsFixture) keyRows(t *testing.T) (n int64) {
+	t.Helper()
+	require.NoError(t, f.db.Model(&model.AssetHostKey{}).Where("asset_id = ?", f.assetID).Count(&n).Error)
+	return n
 }
 
 func (f *managedPathsFixture) recordFingerprint(t *testing.T) string {
@@ -173,6 +180,39 @@ func TestHostKeyMismatchManagedPaths(t *testing.T) {
 		var n int64
 		f.db.Model(&model.AuditLog{}).Where("action = ?", string(model.ActionHostKeyCredSent)).Count(&n)
 		assert.EqualValues(t, 0, n, "拒絕路徑不得補記憑證已送出")
+	})
+
+	t.Run("credential_change 第一次連到位址由 token 設定的資產", func(t *testing.T) {
+		f := setupManagedPathsFixture(t)
+		require.NoError(t, f.db.AutoMigrate(&model.ExecutorHostJob{}, &model.ExecutorHostJobItem{}))
+		f.hostKeys.SetAPITokenOwnerLookup(func(_ *gorm.DB, id uint) (string, error) { return fmt.Sprintf("owner-%d", id), nil })
+		require.NoError(t, f.db.Where("asset_id = ?", f.assetID).Delete(&model.AssetHostKey{}).Error)
+		require.NoError(t, f.db.Model(&model.Asset{}).Where("id = ?", f.assetID).Updates(map[string]any{
+			"address_token_id": 22, "address_token_name": "setter-22", "address_token_at": firstTrustSetAt}).Error)
+		f.hostKeys.SetAuditTxSink(failingTxSink{err: fmt.Errorf("audit down")})
+		before := f.server.authAttempts.Load()
+		records := f.runner.RunPlan(f.plan(t, nil))
+		require.Len(t, records, 1)
+		assert.Equal(t, model.ChangeSecretFailed, records[0].Status)
+		assert.Equal(t, before, f.server.authAttempts.Load(), "稽核寫不進去：沒有認證嘗試")
+		assert.Zero(t, f.keyRows(t), "也沒有信任紀錄")
+		assert.Empty(t, f.alerts.events)
+
+		f.hostKeys.SetAuditTxSink(audit.NewTxSink())
+		records = f.runner.RunPlan(f.plan(t, nil))
+		require.Len(t, records, 1)
+		assert.Equal(t, model.ChangeSecretSuccess, records[0].Status, records[0].Error)
+		require.Len(t, f.alerts.events, 1)
+		ev := f.alerts.events[0]
+		assert.Equal(t, port.SystemAlertAPITokenHostKeyFirstTrust, ev.Type)
+		assert.Equal(t, "tester", ev.Actor.Username, "操作者照這次連線的歸屬")
+		assert.Equal(t, audit.HostKeyFirstTrustAddressSetter, ev.Params["scenario"])
+		assert.Equal(t, "credential_change", ev.Params["path"])
+		rows := trustAudits(t, f.db, model.ActionHostKeyFirstTrust)
+		require.Len(t, rows, 1)
+		assert.Nil(t, rows[0].APITokenID, "排程執行的稽核不帶 token 標示")
+		assert.EqualValues(t, 22, rows[0].d.AddressTokenID)
+		assert.Equal(t, "owner-22", rows[0].d.AddressTokenOwner)
 	})
 
 	t.Run("credential_change 重試", func(t *testing.T) {
@@ -293,4 +333,57 @@ func TestHostKeyMismatchManagedPaths(t *testing.T) {
 		assert.Equal(t, model.ChangeSecretReasonHostKeyCheckFailed, records[0].Error)
 		assert.Equal(t, before, f.server.passwordAuthCalls.Load(), "查核失敗同樣在送出憑證前中止")
 	})
+}
+
+// clearSetterMidDial 位址由 token 設定，撥號載入之後、寫入信任紀錄之前被人清空。
+func (f *managedPathsFixture) clearSetterMidDial(t *testing.T) {
+	t.Helper()
+	require.NoError(t, f.db.AutoMigrate(&model.ExecutorHostJob{}, &model.ExecutorHostJobItem{}))
+	f.hostKeys.SetAPITokenOwnerLookup(func(_ *gorm.DB, id uint) (string, error) { return fmt.Sprintf("owner-%d", id), nil })
+	require.NoError(t, f.db.Where("asset_id = ?", f.assetID).Delete(&model.AssetHostKey{}).Error)
+	require.NoError(t, f.db.Model(&model.Asset{}).Where("id = ?", f.assetID).Updates(map[string]any{
+		"address_token_id": 22, "address_token_name": "setter-22", "address_token_at": firstTrustSetAt}).Error)
+	f.hostKeys.evalWriteBarrier = clearAddressSetter(t, f.db, f.assetID)
+}
+
+func clearAddressSetter(t *testing.T, db *gorm.DB, assetID uint) func() {
+	return func() {
+		assert.NoError(t, db.Model(&model.Asset{}).Where("id = ?", assetID).Updates(map[string]any{
+			"address_token_id": nil, "address_token_name": nil, "address_token_at": nil}).Error)
+	}
+}
+
+// TestHostKeyFirstTrustManagedPathsCarrySetter 連線測試、改密與輪替撥號時都帶著載入當下的位址設定者。
+func TestHostKeyFirstTrustManagedPathsCarrySetter(t *testing.T) {
+	ctx := contextWithInitiator(context.Background(), 5, "operator")
+	for path, connect := range map[HostKeyPath]func(t *testing.T, f *managedPathsFixture){
+		HostKeyPathConnectionTest: func(t *testing.T, f *managedPathsFixture) {
+			res, err := f.assets.TestConnection(ctx, f.assetID, 5)
+			require.NoError(t, err)
+			require.True(t, res.Success, res.Message)
+		},
+		HostKeyPathCredentialChange: func(t *testing.T, f *managedPathsFixture) {
+			records := f.runner.RunPlan(f.plan(t, nil))
+			require.Len(t, records, 1)
+			require.Equal(t, model.ChangeSecretSuccess, records[0].Status, records[0].Error)
+		},
+		HostKeyPathCredentialRotation: func(t *testing.T, f *managedPathsFixture) {
+			var acct model.AssetAccount
+			require.NoError(t, f.db.First(&acct, f.accountID).Error)
+			rotations := NewCredentialRotationService(f.db, f.assets, f.candidates, f.hostKeys,
+				aesColumnCodec(t, make([]byte, 32)), audit.NewTxSink(), newAllowAllAuthorizer()).WithSystemAlertSink(newFakeAlertSink())
+			rot, err := rotations.Start(ctx, acct.CredentialID, StartRotationRequest{})
+			require.NoError(t, err)
+			require.NoError(t, rotations.Run(ctx, rot.ID))
+		},
+	} {
+		t.Run(string(path), func(t *testing.T) {
+			f := setupManagedPathsFixture(t)
+			f.clearSetterMidDial(t)
+			connect(t, f)
+			require.Len(t, f.alerts.events, 1)
+			assert.Equal(t, string(path), f.alerts.events[0].Params["path"])
+			assert.Equal(t, "22", f.alerts.events[0].Params["address_token_id"])
+		})
+	}
 }

@@ -32,9 +32,9 @@ const checked = async () => {
   ;(box.querySelector('input') || box).click()
   await flushPromises()
 }
-async function open(selectedIds) {
+async function open(selectedIds, importContext=null) {
   const w = mount(HostBatchWizard, {
-    props: { modelValue: true, selectedIds, 'onUpdate:modelValue': (v) => w.setProps({ modelValue: v }) },
+    props: { modelValue: true, selectedIds, importContext, 'onUpdate:modelValue': (v) => w.setProps({ modelValue: v }) },
     global: { plugins: [ElementPlus, i18n], stubs: { CredentialOwnershipSelect: ownershipStub({ current: GLOBAL_OWNER }) } },
     attachTo: document.body,
   })
@@ -58,6 +58,31 @@ beforeEach(() => {
 afterEach(resetCapabilities)
 
 describe('送去檢查與送出的清單', () => {
+  it('SSH 搭配 WinRM 的編號照送，依伺服器預檢顯示略過', async () => {
+    const win = { id: 17, protocol: 'ssh', rotation_channel: 'windows_winrm' }
+    const reason = 'EXECUTOR_HOST_SKIP_PLATFORM_UNSUPPORTED'
+    vi.mocked(precheckHostJob).mockImplementation(answer({
+      run_count: 1, skip_count: 1, skip_reasons: [{ reason_code: reason, count: 1 }],
+      items: [{ asset: assetRef(1), result: 'run' }, { asset: assetRef(win.id), result: 'skip', reason_code: reason }],
+    }))
+    await open([1, win.id])
+    await press('wizard-to-check')
+    expect(lastPrecheck().asset_ids).toEqual([1, win.id])
+    expect(document.body.textContent).toContain('不是以 SSH 管理的 Linux 主機')
+  })
+
+  it('英文送出按鈕依選取總數，兩台只跑一台仍為 hosts', async () => {
+    setLocale('en-US')
+    const reason = 'EXECUTOR_HOST_SKIP_PLATFORM_UNSUPPORTED'
+    vi.mocked(precheckHostJob).mockImplementation(answer({
+      run_count: 1, skip_count: 1, skip_reasons: [{ reason_code: reason, count: 1 }],
+      items: [{ asset: assetRef(1), result: 'run' }, { asset: assetRef(2), result: 'skip', reason_code: reason }],
+    }))
+    await open([1, 2])
+    await toConfirm()
+    expect(byTest('wizard-submit').textContent).toContain('Submit 2 hosts, 1 will run')
+  })
+
   it.each([100, 101, 500])('%i 台：兩邊是同一份、台數正確', async (n) => {
     await open(ids(n))
     await toConfirm()
@@ -295,4 +320,18 @@ describe('多台移除', () => {
     expect(byTest('wizard-check-error')).not.toBeNull()
     expect(byTest('wizard-to-confirm').disabled).toBe(true)
   })
+})
+
+it('匯入結果選重新部署時不預選來源，只能選套用或不限定，送出仍回傳工作', async () => {
+  const w = await open([101, 102], { action: 'redeploy', id: '#41', account: 'svc', n: 2, first: true })
+  expect(document.body.textContent).toContain('這次匯入的資產')
+  expect(byTest('choice-keep')).toBeNull()
+  expect(byTest('wizard-to-check').disabled).toBe(true)
+  await press('choice-none')
+  await toConfirm()
+  expect(document.body.textContent).toContain('重新部署（會寫入主機）')
+  expect(byTest('sum-account').textContent).toContain('svc')
+  await press('wizard-submit')
+  expect(sent()).toMatchObject({ action: 'redeploy', asset_ids: [101, 102] })
+  expect(w.emitted('submitted')[0][0].id).toBe(1301)
 })

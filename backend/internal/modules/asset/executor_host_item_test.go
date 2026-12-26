@@ -42,6 +42,7 @@ func (e *itemEnv) RunForJob(_ context.Context, _ uint, actor InventoryActor, job
 	e.checks++
 	assert.Equal(e.t, jobID, actor.HostJobID)
 	e.actors = append(e.actors, actor)
+	require.NoError(e.t, markHostItemDialing(e.db, actor.HostItemID))
 	return e.check()
 }
 
@@ -82,6 +83,9 @@ func newItemEnv(t *testing.T) *itemEnv {
 	e.svc.lockWait = 60 * time.Millisecond
 	e.svc.runHost = func(_ context.Context, q hostRequest, dc HostKeyDialContext) hostRunResult {
 		e.requests, e.dials = append(e.requests, q), append(e.dials, dc)
+		if q.dialing() != nil {
+			return hostFailure(model.ExecutorHostUnexpected)
+		}
 		r := e.host(q)
 		if r.Connected && q.connected != nil {
 			q.connected()
@@ -365,9 +369,9 @@ func TestExecutorHostItemProvisionSuccess(t *testing.T) {
 	// 主機金鑰核對的使用者是發起者，關聯識別與稽核相同
 	require.Len(t, e.dials, 1)
 	assert.Equal(t, HostKeyDialContext{AssetID: e.asset.ID, AccountID: e.login.ID, UserID: 42, Username: "initiator",
-		ConnectionRef: "executor-host:" + item.CorrelationID}, e.dials[0])
+		ConnectionRef: "executor-host:" + item.CorrelationID, HostItemID: item.ID}, e.dials[0])
 	for _, a := range e.actors {
-		assert.Equal(t, InventoryActor{UserID: 42, Username: "initiator", HostJobID: item.JobID,
+		assert.Equal(t, InventoryActor{UserID: 42, Username: "initiator", HostJobID: item.JobID, HostItemID: item.ID,
 			HostExecutorID: exec.ID, HostExecutorUsername: "cx-exec"}, a)
 	}
 
@@ -497,7 +501,10 @@ func TestExecutorHostItemStartAuditRequired(t *testing.T) {
 			assert.Empty(t, e.requests, "開始稽核寫不進去就不撥號")
 			assert.Equal(t, before, e.state(t), "登錄一併回滾")
 			assert.Empty(t, item.CorrelationID)
-			assert.Empty(t, e.hostAudits(model.AccountOpExecutorHostDone))
+			assert.Nil(t, item.DialStartedAt)
+			done := e.hostAudits(model.AccountOpExecutorHostDone)
+			require.Len(t, done, 1, "沒有開始稽核也沒有連線的，結束時記一筆沒有連線")
+			assert.True(t, done[0].details.HostAction.NotConnected)
 		})
 	}
 }

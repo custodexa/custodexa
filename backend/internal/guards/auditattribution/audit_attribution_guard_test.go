@@ -113,15 +113,17 @@ var registry = map[string]registration{
 	"internal/modules/asset/credential_rotation_interrupted.go#CredentialRotationService.writeInterruptedAudit":          {classBackground, "啟動、排程、背景工作或系統動作，無請求"},
 	"internal/modules/asset/executor_host_job_service.go#ExecutorHostJobService.writeSubmitAudit":                        {classTxContext, ""},
 	"internal/modules/asset/executor_host_job_retry.go#ExecutorHostJobService.writeCancelAudit":                          {classTxContext, ""},
+	"internal/modules/asset/executor_host_job_audit.go#ExecutorHostJobService.writeStopAudit":                            {classTxContext, ""},
 	"internal/modules/asset/executor_login_check.go#ExecutorLoginCheckService.writeEndAudit":                             {classCarried, ""},
 	"internal/modules/asset/executor_login_check.go#ExecutorLoginCheckService.writeStartAudit":                           {classCarried, ""},
 	"internal/modules/asset/host_inventory_read.go#HostAccountInventoryService.writeFindingAudit":                        {classCarried, ""},
 	"internal/modules/asset/host_inventory_service.go#HostAccountInventoryService.writeScanAudit":                        {classCarried, ""},
 	"internal/modules/asset/hostkey_identity_stop.go#writeHostIdentityStopAudit":                                         {classTxContext, ""},
 	"internal/modules/asset/hostkey_identity_takeover_create.go#HostIdentityTakeoverService.writeConfirmAudit":           {classTxContext, ""},
+	"internal/modules/asset/hostkey_first_trust.go#HostKeyService.writeTrustAudit":                                       {classCarried, ""},
 	"internal/modules/asset/hostkey_service.go#HostKeyService.Adopt":                                                     {classNotReachable, "所在路由不開放 API token"},
-	"internal/modules/asset/hostkey_service.go#HostKeyService.RecordCredentialSent":                                      {classGap, "主機金鑰撥接留痕；撥接脈絡未帶 token 標示。現行會撥接的路由皆不開放 API token、其餘為背景工作，日後開放這類路由即成缺口"},
-	"internal/modules/asset/hostkey_service.go#HostKeyService.traceMismatch":                                             {classGap, "同上（撥接脈絡尚未帶 token 標示）"},
+	"internal/modules/asset/hostkey_service.go#HostKeyService.RecordCredentialSent":                                      {classCarried, ""},
+	"internal/modules/asset/hostkey_service.go#HostKeyService.traceMismatch":                                             {classCarried, ""},
 	"internal/modules/audit/agent_probe_breaker.go#ProbeBreaker.RecordDenied":                                            {classNotReachable, "agent 通道，不開放 API token"},
 	"internal/modules/audit/agent_task_reports.go#AgentTaskReports.submit":                                               {classNotReachable, "agent 通道，不開放 API token"},
 	"internal/modules/audit/agent_tool_call_arguments.go#ToolCallArgumentsService.ReadArguments":                         {classNotReachable, "agent 通道，不開放 API token"},
@@ -292,7 +294,7 @@ func TestAuditAttributionGapsListed(t *testing.T) {
 	for _, g := range gaps {
 		t.Logf("已知缺口：%s", g)
 	}
-	if len(gaps) > 2 {
-		t.Errorf("已知缺口 %d 筆，多於登錄時的 2 筆：新產生點應接上實際機制", len(gaps))
+	if len(gaps) > 0 {
+		t.Errorf("已知缺口 %d 筆，應為 0：新產生點應接上實際機制", len(gaps))
 	}
 }

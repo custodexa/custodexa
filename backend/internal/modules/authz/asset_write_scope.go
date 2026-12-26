@@ -42,6 +42,9 @@ type AssetWriteCapabilityError struct {
 // Error 固定字串，不含權限點或名稱。
 func (e *AssetWriteCapabilityError) Error() string { return "authz: asset write without capability" }
 
+// AssetCapabilityDenied 缺少的權限點鍵。資產模組以窄介面辨認這種拒絕，不匯入本套件。
+func (e *AssetWriteCapabilityError) AssetCapabilityDenied() string { return string(e.Perm) }
+
 // AssetWriteScope 資產寫入的範圍判定。零值不可用；以 NewAssetWriteScope 建立。
 type AssetWriteScope struct {
 	e *ScopeEvaluator
@@ -128,7 +131,25 @@ func (w *AssetWriteScope) AccessPolicyCoversNodes(ctx context.Context, tx *gorm.
 	if err != nil {
 		return nil, err
 	}
-	s, err := w.opScope(tx, p, PermAccessPolicyManage)
+	return w.coversNodes(tx, p, nodeSets, PermAccessPolicyManage)
+}
+
+// ExecutorCoversNodes 以同一主體分別判斷目的資產的專用帳號管理與憑證掛載範圍。
+func (w *AssetWriteScope) ExecutorCoversNodes(ctx context.Context, tx *gorm.DB, nodeSets [][]uint) (manage, bind []bool, err error) {
+	p, err := w.principal(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	manage, err = w.coversNodes(tx, p, nodeSets, PermAssetExecutorManage)
+	if err != nil {
+		return nil, nil, err
+	}
+	bind, err = w.coversNodes(tx, p, nodeSets, PermCredentialBind)
+	return manage, bind, err
+}
+
+func (w *AssetWriteScope) coversNodes(tx *gorm.DB, p *Principal, nodeSets [][]uint, perm Permission) ([]bool, error) {
+	s, err := w.opScope(tx, p, perm)
 	if err != nil {
 		return nil, err
 	}

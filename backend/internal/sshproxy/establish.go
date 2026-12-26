@@ -196,6 +196,7 @@ func (h *Handler) establishTerminal(req establishRequest) (*EstablishedTerminal,
 		hostKeyCB, hostKeyResult := h.HostKeys.CallbackFor(asset.HostKeyDialContext{
 			AssetID: assetID, Path: hostKeyPathForGrant(grant), UserID: userID, Username: h.usernameOf(userID),
 			AccountID: creds.AccountID, ClientIP: req.ClientIP, ConnectionRef: sessionPublicID,
+			AddressSetter: asset.HostKeyAddressSetterOf(assetRow),
 		})
 		sshConn, err := Dial(ConnConfig{
 			Context: reqCtx, Host: assetRow.Host, Port: assetRow.Port, Username: creds.Username,

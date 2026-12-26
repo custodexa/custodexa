@@ -10,6 +10,8 @@ describe('assetExecutor constants', () => {
     expect(isWindowsFamily({ protocol: 'ssh', rotation_channel: 'windows_ssh' })).toBe(true)
     expect(isWindowsFamily({ protocol: 'ssh' })).toBe(false)
     expect(isWindowsFamily({ protocol: 'ssh', rotation_channel: 'ssh' })).toBe(false)
+    expect(isWindowsFamily({ protocol: 'ssh', rotation_channel: 'windows_winrm' })).toBe(true)
+    expect(isWindowsFamily({ protocol: 'ssh', rotation_channel: 'none' })).toBe(false)
     expect(isWindowsFamily(null)).toBe(false)
   })
 

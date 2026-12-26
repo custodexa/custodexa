@@ -79,7 +79,7 @@ const sourceText = computed(() => {
 const sharedTagText = computed(() => {
   if (credential.value.credential_out_of_scope === true) return t('assetExecutor.sharedTagOutOfScope')
   if (credential.value.shared_credential) {
-    return t('assetExecutor.sharedTag', { count: credential.value.binding_count || 0 })
+    return t('assetExecutor.sharedTag', { count: credential.value.binding_count || 0 }, credential.value.binding_count || 0)
   }
   return ''
 })

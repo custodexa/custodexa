@@ -15,6 +15,15 @@
     @update:model-value="(v) => emit('update:modelValue', v)"
     @closed="emit('closed')"
   >
+    <p
+      v-if="jobContext"
+      data-test="from-job"
+    >
+      {{ t('executorHost.attach.fromJob', jobContext, jobContext.n) }}
+    </p>
+    <p v-else-if="importContext">
+      {{ t('assets.bulk.executor.return') }}
+    </p>
     <ol
       class="stepper"
       data-test="wizard-stepper"
@@ -45,7 +54,9 @@
         <div class="field-label">
           {{ t('executorHost.wizard.actionLabel') }}
         </div>
+        <strong v-if="importContext || jobContext">{{ actionLabel(form.action) }}</strong>
         <ChoiceCards
+          v-else
           v-model="form.action"
           :cards="actionCards"
           :columns="2"
@@ -53,7 +64,7 @@
         />
       </div>
       <div
-        v-if="form.action !== 'verify'"
+        v-if="!['verify','attach'].includes(form.action)"
         class="field"
       >
         <div class="field-label">
@@ -68,8 +79,14 @@
           {{ t('executorHost.login.batchHint') }}
         </p>
       </div>
+      <AttachOptions
+        v-if="form.action === 'attach'"
+        v-model:credential="form.attachment"
+        v-model:check="form.runLoginCheck"
+        :error="rejected?.body || rejected?.title"
+      />
       <HostProvisionOptions
-        v-if="form.action === 'provision'"
+        v-else-if="form.action === 'provision'"
         :form="form"
         batch
         :source-list-count="sourceListCount"
@@ -79,13 +96,35 @@
         @patch="(p) => Object.assign(form, p)"
       />
       <template v-else-if="form.action === 'redeploy'">
+        <p v-if="importContext">
+          {{ t('assets.bulk.executor.existing', importContext) }}
+        </p>
+        <p v-else-if="jobContext?.credentialId">
+          {{ t('assets.bulk.executor.existing', { id: '#' + jobContext.credentialId }) }}
+        </p>
         <SourceModePicker
           v-model="form.sourceMode"
+          :hide-keep="!!importContext?.first || !!jobContext"
           batch
           :source-list-count="sourceListCount"
           :source-unavailable="sourceFailed"
         />
-        <p class="muted">
+        <p
+          v-if="jobContext"
+          class="muted"
+        >
+          {{ t('executorHost.attach.selectSource') }}
+        </p>
+        <p
+          v-else-if="importContext?.first"
+          class="muted"
+        >
+          {{ t('assets.bulk.executor.noRecord', importContext, importContext.n) }}
+        </p>
+        <p
+          v-else
+          class="muted"
+        >
           {{ t('executorHost.source.batchNote') }}
         </p>
       </template>
@@ -130,14 +169,23 @@
         class="muted"
         role="status"
       >
-        {{ t('executorHost.wizard.checking', { n: assetIds.length }) }}
+        {{ t('executorHost.wizard.checking', { n: assetIds.length }, assetIds.length) }}
       </p>
+      <HostNotice
+        v-if="shown && !checkError && importContext?.first && form.action === 'redeploy'"
+        :title="t('assets.bulk.executor.unknown')"
+      >
+        {{ t('assets.bulk.executor.unknownNote', importContext, importContext.n) }}
+      </HostNotice>
       <WizardCheckStep
         v-if="shown && !checkError"
         v-loading="checking"
         :result="shown"
         :action="form.action"
         :unknown-mode="form.sourceUnknownMode"
+        :attachment="form.attachment"
+        :password="form.action === 'attach' ? form.attachment?.secret_type === 'password' : form.action === 'verify' && (importContext?.password || jobContext?.password)"
+        :job-context="jobContext"
         :loading="checking"
         @update:unknown-mode="onUnknownMode"
       />
@@ -148,6 +196,8 @@
       v-model:ack="ack"
       v-model:typed="typed"
       v-loading="checking"
+      :import-context="importContext"
+      :job-context="jobContext"
       :form="form"
       :result="shown"
       :total="total"
@@ -214,6 +264,8 @@
 </template>
 
 <script setup>
+import AttachOptions from './AttachOptions.vue'
+import { can } from '@/composables/useCapabilities'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { previewWrite as vPreviewWrite } from '@/directives/previewWrite'
@@ -235,6 +287,8 @@ import WizardConfirmStep from '@/components/executor-host/WizardConfirmStep.vue'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   // 勾選的資產識別；開啟時定住，之後列表變動不影響這一次
+  jobContext: { type: Object, default: null },
+  importContext: { type: Object, default: null },
   selectedIds: { type: Array, required: true },
 })
 const emit = defineEmits(['update:modelValue', 'submitted', 'refresh-assets', 'closed'])
@@ -242,7 +296,14 @@ const emit = defineEmits(['update:modelValue', 'submitted', 'refresh-assets', 'c
 const { t } = useI18n()
 const step = ref(1)
 const assetIds = ref([])
-const defaults = () => ({ ...defaultProvisionForm(), action: 'provision', sourceMode: 'keep', sourceUnknownMode: 'skip' })
+const defaults = () => ({
+  ...defaultProvisionForm(),
+  attachment: null,
+  runLoginCheck: true,
+  action: 'provision',
+  sourceMode: 'keep',
+  sourceUnknownMode: 'skip',
+})
 const form = reactive(defaults())
 const ack = ref(false)
 const typed = ref('')
@@ -256,11 +317,35 @@ const { count: sourceListCount, failed: sourceFailed, probe, accept, reset: rese
 const { submitting, error, changed, submit, clear } = useHostJobSubmit()
 
 const request = () => {
+  if (form.action === 'attach')
+    return {
+      action: 'attach',
+      sharedCredentialId: form.attachment.id,
+      runLoginCheck: form.runLoginCheck,
+      assetIds: assetIds.value,
+    }
   if (form.action === 'provision') return { ...provisionRequest(form), assetIds: assetIds.value }
   const { action, sourceMode, sourceUnknownMode, runInventory } = form
   return { action, sourceMode, sourceUnknownMode, runInventory, assetIds: assetIds.value }
 }
 
+watch(
+  () => form.action,
+  (action) => {
+    if (action !== 'attach') form.attachment = null
+  }
+)
+watch(
+  () => form.attachment,
+  (value) => {
+    if (form.action === 'attach' && !value && step.value !== 1) {
+      step.value = 1
+      resetPrecheck()
+      clear()
+      ack.value = false
+    }
+  }
+)
 watch(precheck, (r) => {
   accept(r)
   if (!r) return
@@ -271,10 +356,15 @@ watch(precheck, (r) => {
 watch(sourceListCount, (n) => {
   if (n !== 0) return
   form.restrict = false
-  if (form.sourceMode === 'apply') form.sourceMode = 'keep'
+  if (form.sourceMode === 'apply') form.sourceMode = props.importContext?.first || props.jobContext ? '' : 'keep'
 })
 // 換動作時前一個動作的欄位錯誤也不再適用
-watch(() => [form.action, form.accountName, form.keySource, form.sharedCredentialId], () => { rejected.value = null })
+watch(
+  () => [form.action, form.accountName, form.attachment, form.keySource, form.sharedCredentialId],
+  () => {
+    rejected.value = null
+  }
+)
 
 // 換步會移除剛按下的按鈕：焦點移到新步驟的標題，不掉回頁面最上層
 let stepTitle = null
@@ -283,9 +373,14 @@ watch(step, async () => {
   stepTitle?.focus?.()
 })
 
-const title = computed(() => (step.value === 3 && form.action === 'remove' && shown.value
-  ? t('executorHost.remove.batchTitle', { n: shown.value.run_count })
-  : t('executorHost.wizard.title', { n: assetIds.value.length })))
+const title = computed(() => {
+  if (form.action === 'attach' || props.jobContext) return t('executorHost.attach.title', { n: assetIds.value.length }, assetIds.value.length)
+  if (props.importContext) return t('assets.bulk.executor.wizard', { n: assetIds.value.length }, assetIds.value.length)
+  if (step.value === 3 && form.action === 'remove' && shown.value) {
+    return t('executorHost.remove.batchTitle', { n: shown.value.run_count }, shown.value.run_count)
+  }
+  return t('executorHost.wizard.title', { n: assetIds.value.length }, assetIds.value.length)
+})
 const actionCards = computed(() => HOST_JOB_ACTIONS.map((key) => ({
   key, title: actionLabel(key), desc: t(`executorHost.wizard.actionDesc.${key}`),
 })))
@@ -296,8 +391,19 @@ const sizeProblem = computed(() => {
   return n > MAX_JOB_ASSETS ? t('executorHost.wizard.tooMany', { max: MAX_JOB_ASSETS, n }) : ''
 })
 const blocker = computed(() => (form.action === 'provision' ? provisionBlocker(form) : { blocked: false, reason: '' }))
-const canCheck = computed(() => !sizeProblem.value && !blocker.value.blocked && !rejected.value)
+const canCheck = computed(
+  () =>
+    (form.action !== 'attach' || (!!form.attachment && can('credential:bind'))) &&
+    !sizeProblem.value &&
+    (form.action !== 'redeploy' || !!form.sourceMode) &&
+    !blocker.value.blocked &&
+    !rejected.value
+)
 const note = computed(() => {
+  if (step.value === 1 && props.jobContext && form.action === 'redeploy' && !form.sourceMode)
+    return t('executorHost.attach.sourceRequired')
+  if (step.value === 1 && form.action === 'attach')
+    return t(form.runLoginCheck ? 'executorHost.attach.note' : 'executorHost.attach.no')
   if (step.value === 1) return blocker.value.reason || t('executorHost.wizard.nextNote')
   return ''
 })
@@ -313,6 +419,7 @@ const total = computed(() => (needsTotal.value ? changed.value?.total ?? prechec
 watch(total, () => { ack.value = false })
 
 const canSubmit = computed(() => {
+  if (form.action === 'attach' && (!form.attachment || !can('credential:bind'))) return false
   if (submitting.value || !canConfirm.value || unavailable.value) return false
   if (form.action === 'remove') return typed.value.trim() === String(precheck.value.run_count)
   return !needsTotal.value || (total.value !== null && ack.value)
@@ -320,15 +427,21 @@ const canSubmit = computed(() => {
 const submitText = computed(() => {
   const r = shown.value
   if (!r) return ''
+  if (form.action === 'attach')
+    return t(r.skip_count ? 'executorHost.attach.submit' : 'executorHost.attach.submitAll', {
+      n: assetIds.value.length,
+      m: r.run_count,
+    })
+  // vue-i18n 優先以數字 n 選分支。執行台數只用於插值，單複數依選取總數。
   return form.action === 'remove'
-    ? t('executorHost.remove.batchSubmit', { n: r.run_count })
-    : t('executorHost.wizard.submit', { total: assetIds.value.length, n: r.run_count })
+    ? t('executorHost.remove.batchSubmit', { n: r.run_count }, r.run_count)
+    : t('executorHost.wizard.submit', { total: assetIds.value.length, n: String(r.run_count) }, assetIds.value.length)
 })
 const submitError = computed(() => {
   const e = error.value
   if (!e) return null
   if (e.code === 'NOTFOUND_BATCH_ITEMS_UNAVAILABLE' && e.count) {
-    return { title: t('executorHost.wizard.unavailableTitle', { n: e.count }), body: t('executorHost.wizard.unavailableOnSubmit', { n: e.count }) }
+    return { title: t('executorHost.wizard.unavailableTitle', { n: e.count }, e.count), body: t('executorHost.wizard.unavailableOnSubmit', { n: e.count }, e.count) }
   }
   if (e.skipped) return { title: t('executorHost.wizard.submitFailed'), body: `${e.title} ${e.body}` }
   const body = e.code === REMOVE_CHANGED && precheck.value?.remove ? removeChangedText(precheck.value.remove) : e.body
@@ -341,6 +454,13 @@ watch(() => props.modelValue, (open) => {
   if (!open) return
   assetIds.value = uniqueIds(props.selectedIds)
   Object.assign(form, defaults())
+  if (props.jobContext) {
+    form.action = props.jobContext.action
+    if (form.action === 'redeploy') form.sourceMode = ''
+  } else if (props.importContext) {
+    form.action = props.importContext.action
+    if (form.action === 'redeploy' && props.importContext.first) form.sourceMode = ''
+  }
   step.value = 1
   ack.value = false
   typed.value = ''

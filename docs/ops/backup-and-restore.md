@@ -892,7 +892,9 @@ All four of these have to hold:
 - The new version has not changed the database. One of three grounds is enough: the new version never started; the database holds the same migrations as the record taken before the upgrade; or the manifest of the new release lists the previous version as one it can go straight back to. A database that cannot be read counts as changed. With an external database, `rollback` first chooses a database client from the tool images the deployment recorded, as the other commands do, and reads the migrations with it. When no client can be chosen (for instance its image is not on this host, or the connection uses TLS files the client cannot be given), the database counts as unreadable and `rollback` refuses.
 - Every image of the previous version is still on this host, with the image ID recorded before the upgrade. The script checks this host only; the table below says how to load a missing image.
 
-When the first two hold, the upgrade screens print the command, for example `Back to 1.16.1   sudo /opt/custodexa/custodexa.sh rollback`. Whether the other two hold is decided by `rollback` itself.
+After a successful upgrade, the final screen shows `rollback` only if all four checks pass and no unfinished operation blocks it. An unfinished `load` only triggers a warning. If the database major version stayed the same, the script must be able to read both the current migrations and the pre-upgrade snapshot, even if the manifest lists the previous version as compatible. After a major version change, it checks that the retained data directory belongs to the previous database major version. If the script cannot confirm within 15 seconds that you can go back, it shows a `restore` command or instructions for a manual restore.
+
+If the upgrade failed or was interrupted, the screen shows `rollback` when the first two conditions hold. The command itself checks the other two.
 
 #### Going back with `rollback`
 

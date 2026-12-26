@@ -48,6 +48,10 @@ func (r *hostItemRun) hostAction() (ended bool, err error) {
 				return true, err
 			}
 			log.Printf("[ExecutorHostItem] item=%d register failed: %v", r.item.ID, err)
+			if r.job.APITokenID != nil && authorizationDenied(err) {
+				// 開始之後、登錄之前權限被撤回：什麼都還沒做，與開始之前就不涵蓋的相同
+				return true, r.end(model.ExecutorHostItemCancelled, "", model.ExecutorHostTokenScopeLost)
+			}
 			return true, r.fail(model.ExecutorHostStepRegister, model.ExecutorHostRegisterFailed)
 		}
 	case provision:
@@ -196,13 +200,20 @@ func hostRegisterRequest(job *model.ExecutorHostJob) (*SetExecutorRequest, error
 }
 
 // register 在平台登錄專用帳號。專用帳號、佈署紀錄與開始稽核在同一個交易：任何一樣寫不進去就都沒有。
+//
+// 登錄本來就要檢查權限。由 API token 送出的工作，這裡以 token 當下授權的角色判定；它是否仍有效只在開始之前看，
+// 這裡不再看。登錄之後的步驟以發起者本人判定（r.initiator）。
 func (r *hostItemRun) register() error {
 	req, err := hostRegisterRequest(&r.job)
 	if err != nil {
 		return err
 	}
+	actor, _, err := recheckAPIToken(r.initiator, r.s.tokens, r.s.db, r.job.APITokenID)
+	if err != nil {
+		return err
+	}
 	var next hostItemStart
-	_, err = r.s.executors.set(r.initiator, r.asset.ID, req, &executorJobRef{jobID: r.job.ID, confirmedTotal: r.job.ConfirmedTotal,
+	_, err = r.s.executors.set(actor, r.asset.ID, req, &executorJobRef{jobID: r.job.ID, confirmedTotal: r.job.ConfirmedTotal,
 		inTx: func(tx *gorm.DB, account *model.AssetAccount) (err error) {
 			next, err = r.begin(tx, account)
 			return err
@@ -362,6 +373,7 @@ func (r *hostItemRun) prepare() (q hostRequest, reason string) {
 		return q, model.ExecutorHostUnexpected
 	}
 	q.connected = func() { _ = r.enter(model.ExecutorHostStepHost) }
+	q.dialing = r.dialing
 	if r.job.Action == model.ExecutorHostActionRemove {
 		// 操作者確認的是送出時的那一份紀錄與它的來源，換過就停下
 		if prov.Origin != r.item.ProvisionOrigin || provisionRef(r.asset.ID, exec, prov) != r.item.ProvisionRef {
@@ -419,7 +431,7 @@ func (r *hostItemRun) removeCurrentKey(p *executorhost.RemoveParams, first hostR
 	} else {
 		again := *p
 		again.DeployedPublicKey = key
-		second = r.dial(hostRequest{remove: &again})
+		second = r.dial(hostRequest{remove: &again, dialing: r.dialing})
 	}
 	second.Phase, second.ScriptSent, second.Connected = first.Phase, true, true
 	second.Origin, second.Secret = first.Origin, first.Secret
@@ -470,6 +482,15 @@ func (r *hostItemRun) deployParams(key string) *executorhost.DeployParams {
 	return p
 }
 
+// dialing 撥號之前記下這一台已開始連線；記不下來就不撥號。
+func (r *hostItemRun) dialing() error {
+	err := markHostItemDialing(r.s.db, r.item.ID)
+	if err != nil {
+		log.Printf("[ExecutorHostItem] item=%d dial not recorded: %v", r.item.ID, err)
+	}
+	return err
+}
+
 // dial 撥號並執行。途中的非預期錯誤不能證明主機沒有被寫入，一律當成送出後結果未知。
 func (r *hostItemRun) dial(q hostRequest) (res hostRunResult) {
 	r.touched = true
@@ -481,7 +502,8 @@ func (r *hostItemRun) dial(q hostRequest) (res hostRunResult) {
 		}
 	}()
 	return r.s.runHost(r.ctx, q, HostKeyDialContext{AssetID: r.asset.ID, AccountID: *r.item.SourceAccountID,
-		UserID: r.actor.UserID, Username: r.actor.Username, ConnectionRef: "executor-host:" + r.open.CorrelationID})
+		UserID: r.actor.UserID, Username: r.actor.Username, ConnectionRef: "executor-host:" + r.open.CorrelationID,
+		APIToken: r.actor.APIToken, AddressSetter: HostKeyAddressSetterOf(&r.asset), HostItemID: r.item.ID})
 }
 
 // noteHost 把執行器的一個結果拆成連線與主機兩步，回傳停在哪一步。

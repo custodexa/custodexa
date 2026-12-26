@@ -55,6 +55,10 @@
           >
             {{ t('assets.bulk.doneCaHint', { count: done.caCount }) }}
           </div>
+          <BulkExecutorDone
+            v-if="done.results"
+            :results="done.results"
+          />
         </div>
       </template>
 
@@ -113,18 +117,33 @@
             :state="summaryState"
             :summary="check.summary"
           />
+          <BulkExecutorSummary
+            v-if="canImport && withExecutors"
+            :preview="check.preview"
+            :summary="check.summary"
+            :confirming="confirming"
+            :busy="importing"
+            :before="previousTotals"
+            @cancel="confirming=false"
+            @closed="importButton?.$el?.focus()"
+            @submit="commitImport"
+          />
           <BulkAssetTable
             ref="tableRef"
             :rows="visibleRows"
             :errors="check ? check.errors : {}"
             :lines="lines"
             :credentials="credentials"
+            :ssh-load-failed="sshLoadFailed"
+            :executors="resolvedExecutors"
             :node-options="nodeOptions"
             :tag-names="tagNames"
+            @retry-ssh="ensureCredentials('ssh')"
             @protocol-change="onProtocolChange"
             @duplicate="duplicate"
             @remove="remove"
           />
+          <small class="scroll-hint">{{ t(showErrorList?'assets.bulk.executor.jump':'assets.bulk.executor.scroll') }}</small>
           <div class="add-rows">
             <el-button
               link
@@ -181,6 +200,7 @@
             </el-button>
             <el-button
               v-if="canImport"
+              ref="importButton"
               type="primary"
               data-test="bulk-import"
               @click="runImport"
@@ -211,10 +231,12 @@
  * 檢查結果綁定送檢當下的內容快照：任一格改過即視為過期，匯入鈕退回「檢查」——
  * 寫入本文取自預檢回應的 values（含 node_ids 與 node_paths），內容一變就不再是同一批。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Info, Plus } from 'lucide-vue-next'
+import BulkExecutorSummary from './BulkExecutorSummary.vue'
+import BulkExecutorDone from './BulkExecutorDone.vue'
 import BulkAssetTable from './BulkAssetTable.vue'
 import BulkCsvPanel from './BulkCsvPanel.vue'
 import BulkFieldHelp from './BulkFieldHelp.vue'
@@ -265,6 +287,11 @@ const done = ref(null)
 const tableRef = ref(null)
 const credentials = reactive({})
 const credentialLoads = {}
+const sshLoadFailed = ref(false)
+const unavailable = new Set()
+const confirming = ref(false)
+const previousTotals = ref({})
+const importButton = ref(null)
 
 function reset() {
   rows.value = Array.from({ length: INITIAL_ROWS }, () => newRow())
@@ -275,6 +302,15 @@ function reset() {
   check.value = null
   filter.value = 'all'
   done.value = null
+  confirming.value = false
+  previousTotals.value = {}
+  unavailable.clear()
+  reloadSSH()
+}
+
+function reloadSSH() {
+  delete credentialLoads.ssh
+  delete credentials.ssh
   ensureCredentials('ssh')
 }
 
@@ -282,15 +318,22 @@ function reset() {
 function ensureCredentials(protocol) {
   if (!protocol) return Promise.resolve(null)
   if (!credentialLoads[protocol]) {
-    credentialLoads[protocol] = listCredentials({ scope: 'shared', protocol })
+    if (protocol === 'ssh') sshLoadFailed.value = false
+    const load = listCredentials({ scope: 'shared', protocol })
       .then((res) => {
-        credentials[protocol] = res?.data || []
+        if (credentialLoads[protocol] !== load) return null
+        const list = res?.data || []
+        credentials[protocol] = protocol === 'ssh' ? list.filter((c) => !unavailable.has(c.id)) : list
         return credentials[protocol]
       })
       .catch(() => {
-        delete credentialLoads[protocol]
+        if (credentialLoads[protocol] === load) {
+          delete credentialLoads[protocol]
+          if (protocol === 'ssh') sshLoadFailed.value = true
+        }
         return null
       })
+    credentialLoads[protocol] = load
   }
   return credentialLoads[protocol]
 }
@@ -298,7 +341,11 @@ function ensureCredentials(protocol) {
 async function onProtocolChange(row, protocol) {
   applyProtocolChange(row, protocol)
   const list = await ensureCredentials(protocol)
-  if (list) clearIncompatibleCredential(row, list.map((c) => c.id))
+  if (list)
+    clearIncompatibleCredential(
+      row,
+      list.map((c) => c.id)
+    )
 }
 
 // —— 列操作 ——
@@ -351,6 +398,15 @@ const summaryState = computed(() => {
 
 const showDetails = computed(() => ['errors', 'stateChanged'].includes(summaryState.value))
 const canImport = computed(() => summaryState.value === 'passed')
+const withExecutors = computed(() => entries.value.some((r) => r.executor_credential_id != null))
+const resolvedExecutors = computed(() => {
+  if (!canImport.value || !withExecutors.value) return {}
+  return Object.fromEntries(check.value.preview.rows.map((r) => [check.value.keys[r.index], r.resolved?.executor]))
+})
+watch([check, stale, mode], () => {
+  confirming.value = false
+  previousTotals.value = {}
+})
 const step = computed(() => (done.value ? 2 : check.value ? 1 : 0))
 
 const visibleRows = computed(() => {
@@ -371,7 +427,26 @@ function mergeErrors(serverErrors, localErrors) {
   return out
 }
 
+// 伺服器已撤回可見性時，不沿用清單或上一次 CSV 解析出的名稱。
+function forgetUnavailable(keys, reports) {
+  const ids = new Set()
+  const byKey = new Map(rows.value.map((r) => [r.key, r]))
+  for (const rep of reports) {
+    if (rep.errors?.some((e) => e.field === 'executor_credential_id' && e.code === 'NOTFOUND_CREDENTIAL')) {
+      const id = rep.values?.executor_credential_id ?? byKey.get(keys[rep.index])?.executor_credential_id
+      if (id != null) ids.add(id)
+    }
+  }
+  if (!ids.size) return
+  for (const id of ids) unavailable.add(id)
+  for (const row of rows.value) {
+    if (ids.has(row.executor_credential_id)) row.executor_ref = null
+  }
+  if (credentials.ssh) credentials.ssh = credentials.ssh.filter((c) => !ids.has(c.id))
+}
+
 function applyResult(keys, reports, localByKey, extra) {
+  forgetUnavailable(keys, reports)
   const errors = {}
   for (const rep of reports) {
     const key = keys[rep.index]
@@ -393,6 +468,13 @@ function applyResult(keys, reports, localByKey, extra) {
   }
 }
 
+function importErrorText(err, csv = source.value === 'csv') {
+  const { status, data } = err?.response || {}
+  return status === 403 && data?.code === 'AUTH_PERMISSION_DENIED' && data.field === 'executor_credential_id'
+    ? t(csv ? 'assets.bulk.executor.denied' : 'assets.bulk.executor.formDenied')
+    : resolveApiError(data, status)
+}
+
 async function runCheck() {
   const { items, snapshot } = buildBatch()
   if (!items.length) {
@@ -408,7 +490,7 @@ async function runCheck() {
     check.value = applyResult(keys, preview.rows || [], localByKey, { snapshot, preview, stateChanged: false })
     filter.value = check.value.ok ? 'all' : 'invalid'
   } catch (err) {
-    ElMessage.error(resolveApiError(err?.response?.data, err?.response?.status))
+    ElMessage.error(importErrorText(err))
   } finally {
     checking.value = false
   }
@@ -416,6 +498,11 @@ async function runCheck() {
 
 // —— 匯入 ——
 async function runImport() {
+  if (!canImport.value) return
+  if (withExecutors.value) {
+    confirming.value = true
+    return
+  }
   const summary = check.value.summary
   try {
     await ElMessageBox.confirm(
@@ -426,11 +513,26 @@ async function runImport() {
   } catch {
     return
   }
+  await commitImport()
+}
+
+async function commitImport() {
+  if (importing.value || !canImport.value) return
   const payload = importPayloadFromPreview(source.value, check.value.preview)
   importing.value = true
   try {
     const res = await importAssets(payload)
     done.value = {
+      results:
+        payload.confirmed_executor_totals && res.executors?.length === payload.rows.length
+          ? payload.rows.map((r, i) => ({
+              name: r.name,
+              host: r.host,
+              protocol: r.protocol,
+              id: res.asset_ids[i],
+              executor: res.executors[i],
+            }))
+          : null,
       created: res.created,
       pending: res.credential_pending,
       caCount: countVerifyWithoutCa(payload.rows),
@@ -447,20 +549,51 @@ async function runImport() {
 function onImportError(err) {
   const data = err?.response?.data
   const code = data?.code
+  if (confirming.value && err?.response?.status === 403) {
+    for (const row of rows.value) row.executor_ref = null
+    reloadSSH()
+    check.value = null
+    confirming.value = false
+    ElMessage.error(importErrorText(err))
+    return
+  }
+  if (confirming.value) {
+    const totals = data?.executor_totals
+    const old = check.value.preview.executor_totals
+    if (
+      code === 'CONFLICT_ASSET_IMPORT_STATE_CHANGED' &&
+      totals &&
+      !data.rows?.some((r) => r.errors?.length) &&
+      Object.keys(old).length === Object.keys(totals).length &&
+      Object.keys(old).every((id) => Number.isInteger(totals[id]) && totals[id] > 0) &&
+      Object.keys(old).some((id) => old[id] !== totals[id])
+    ) {
+      previousTotals.value = old
+      check.value.preview.executor_totals = totals
+      return
+    }
+    confirming.value = false
+    if (!Array.isArray(data?.rows)) check.value = null
+  }
   if (
     (code === 'CONFLICT_ASSET_IMPORT_STATE_CHANGED' || code === 'VALIDATION_ASSET_IMPORT_ROWS_INVALID') &&
     Array.isArray(data.rows)
   ) {
     const prev = check.value
-    check.value = applyResult(prev.keys, data.rows, {}, {
-      snapshot: prev.snapshot,
-      preview: prev.preview,
-      stateChanged: true,
-    })
+    check.value = applyResult(
+      prev.keys,
+      data.rows,
+      {},
+      {
+        snapshot: prev.snapshot,
+        preview: { rows: data.rows },
+        stateChanged: true,
+      }
+    )
     filter.value = 'invalid'
     return
   }
-  ElMessage.error(resolveApiError(data, err?.response?.status))
+  ElMessage.error(importErrorText(err))
 }
 
 function viewPending() {
@@ -476,7 +609,7 @@ async function onFile(file) {
   try {
     preview = await previewAssetImport(file, { csv: true })
   } catch (err) {
-    fileError.value = resolveApiError(err?.response?.data, err?.response?.status)
+    fileError.value = importErrorText(err, true)
     return
   } finally {
     csvLoading.value = false
@@ -493,6 +626,10 @@ async function onFile(file) {
     }
   }
   rows.value = (preview.rows || []).map(rowFromReport)
+  forgetUnavailable(
+    rows.value.map((r) => r.key),
+    preview.rows || []
+  )
   source.value = 'csv'
   check.value = null
   filter.value = 'all'
@@ -537,6 +674,8 @@ defineExpose({ rows, mode, check, runCheck, runImport, onFile, reset })
   flex-direction: column;
   gap: var(--ot-space-md);
 }
+
+.scroll-hint { color: var(--ot-text-secondary); }
 
 .steps {
   max-width: 520px;

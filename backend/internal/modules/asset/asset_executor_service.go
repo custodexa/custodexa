@@ -284,9 +284,12 @@ func (s *AssetExecutorService) prepareSecret(ctx context.Context, req *SetExecut
 	return out, nil
 }
 
-// executorJobRef 由主機動作的工作設定或清除時附帶的資料；人員直接操作時為 nil。
+// executorJobRef 由主機工作或匯入附帶的資料，單台操作時為 nil。
 type executorJobRef struct {
-	jobID uint
+	// importCount 只計匯入批次有設定專用帳號的列，與每筆憑證的確認總台數分開。
+	importCount int
+	attach      bool
+	jobID       uint
 	// correlationID 主機動作開始與結束稽核的關聯識別；設定時還沒有，為空
 	correlationID string
 	// username 清除時工作認定的帳號名；同一筆掛載改過名就不清除
@@ -300,6 +303,9 @@ type executorJobRef struct {
 func (j *executorJobRef) stamp(a *model.AssetAccountAudit) {
 	if j != nil {
 		a.HostJobID, a.CorrelationID = j.jobID, j.correlationID
+		if j.attach {
+			a.ExecutorEntry = model.ExecutorHostActionAttach
+		}
 	}
 }
 
@@ -345,85 +351,101 @@ func (s *AssetExecutorService) set(ctx context.Context, assetID uint, req *SetEx
 		return nil, err
 	}
 
-	userID, operator := model.UserFromContext(ctx)
+	alert, err := newExecutorSetAlert(ctx, job)
+	if err != nil {
+		return nil, err
+	}
 	var result *model.AssetAccount
 	txErr := database.DB.WithContext(model.AuditAttributionContext(ctx)).Transaction(func(tx *gorm.DB) error {
-		if err := s.authorizeTx(ctx, tx, assetID); err != nil {
-			return err
-		}
-		if s.setTxHook != nil {
-			s.setTxHook()
-		}
-		if err := lockAssetForAccountMutation(tx, assetID); err != nil {
-			return err
-		}
-		var asset model.Asset
-		if err := tx.Where("id = ?", assetID).First(&asset).Error; err != nil {
-			return fmt.Errorf("查詢資產失敗: %w", err)
-		}
-		if asset.Protocol != model.ProtocolSSH && asset.Protocol != model.ProtocolRDP {
-			return ErrExecutorProtocolUnsupported
-		}
-		previous, err := findExecutor(tx, assetID)
-		if err != nil {
-			return err
-		}
-		var previousID uint
-		if previous != nil {
-			previousID = previous.ID
-		}
-		if *req.ExpectedAccountID != previousID {
-			return ErrExecutorStateChanged
-		}
-		windows := model.ProtocolFamilyForAsset(&asset) == model.ProtocolFamilyWindows
-
-		w := executorWrite{asset: &asset, previous: previous, req: req, secret: secret, windows: windows}
-		if job != nil {
-			w.confirmedTotal = job.confirmedTotal
-		}
-		var hostCount int
-		switch req.Source {
-		case ExecutorSourceGenerate, ExecutorSourceInline:
-			result, err = s.setDedicated(ctx, tx, &w)
-		case ExecutorSourceShared:
-			result, hostCount, err = s.setShared(ctx, tx, &w)
-		case ExecutorSourceConvert:
-			result, err = s.setConvert(ctx, tx, &w)
-		}
-		if err != nil {
-			return err
-		}
-
-		if err := tx.Model(&model.AssetAccount{}).Where("id = ?", result.ID).
-			Update("executor_source", req.Source).Error; err != nil {
-			return fmt.Errorf("記錄執行身分來源失敗: %w", err)
-		}
-		result.ExecutorSource = req.Source
-
-		audit := model.AssetAccountAudit{
-			AssetID:        assetID,
-			AccountID:      result.ID,
-			Username:       result.Username,
-			Operation:      model.AccountOpExecutorSet,
-			ExecutorSource: req.Source,
-			HostCount:      hostCount,
-		}
-		if previous != nil {
-			audit.Operation = model.AccountOpExecutorReplace
-			audit.PreviousAccountID = previous.ID
-			audit.PreviousCredentialID = previous.CredentialID
-		}
-		audit.CredentialID, audit.CredentialScope = credentialAuditRef(tx, result.CredentialID)
-		job.stamp(&audit)
-		if err := writeAssetAccountAudit(s.accounts.auditTx, tx, audit, userID, operator); err != nil {
-			return err
-		}
-		return job.run(tx, result)
+		result, err = s.setTx(ctx, tx, assetID, req, secret, job, alert)
+		return err
 	})
 	if txErr != nil {
 		return nil, txErr
 	}
 	return executorDTO(database.DB, result)
+}
+
+// setTx 使用呼叫端的交易，讓新資產、掛載、稽核與工作進度一起提交或回滾。
+// 呼叫端先完成請求正規化與秘密準備，這裡在鎖內重驗範圍與掛載狀態。
+func (s *AssetExecutorService) setTx(ctx context.Context, tx *gorm.DB, assetID uint, req *SetExecutorRequest, secret preparedSecret, job *executorJobRef, alert credentialAttachRequest) (*model.AssetAccount, error) {
+	userID, operator := model.UserFromContext(ctx)
+	var result *model.AssetAccount
+	if err := s.authorizeTx(ctx, tx, assetID); err != nil {
+		return nil, err
+	}
+	if s.setTxHook != nil {
+		s.setTxHook()
+	}
+	if err := lockAssetForAccountMutation(tx, assetID); err != nil {
+		return nil, err
+	}
+	var asset model.Asset
+	if err := tx.Where("id = ?", assetID).First(&asset).Error; err != nil {
+		return nil, fmt.Errorf("查詢資產失敗: %w", err)
+	}
+	if asset.Protocol != model.ProtocolSSH && asset.Protocol != model.ProtocolRDP {
+		return nil, ErrExecutorProtocolUnsupported
+	}
+	previous, err := findExecutor(tx, assetID)
+	if err != nil {
+		return nil, err
+	}
+	var previousID uint
+	if previous != nil {
+		previousID = previous.ID
+	}
+	if *req.ExpectedAccountID != previousID {
+		return nil, ErrExecutorStateChanged
+	}
+	windows := model.ProtocolFamilyForAsset(&asset) == model.ProtocolFamilyWindows
+
+	w := executorWrite{asset: &asset, previous: previous, req: req, secret: secret, windows: windows}
+	if job != nil {
+		w.confirmedTotal = job.confirmedTotal
+	}
+	var hostCount int
+	switch req.Source {
+	case ExecutorSourceGenerate, ExecutorSourceInline:
+		result, err = s.setDedicated(ctx, tx, &w)
+	case ExecutorSourceShared:
+		result, hostCount, err = s.setShared(ctx, tx, &w)
+	case ExecutorSourceConvert:
+		result, err = s.setConvert(ctx, tx, &w)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Model(&model.AssetAccount{}).Where("id = ?", result.ID).
+		Update("executor_source", req.Source).Error; err != nil {
+		return nil, fmt.Errorf("記錄執行身分來源失敗: %w", err)
+	}
+	result.ExecutorSource = req.Source
+
+	audit := model.AssetAccountAudit{
+		AssetID:        assetID,
+		AccountID:      result.ID,
+		Username:       result.Username,
+		Operation:      model.AccountOpExecutorSet,
+		ExecutorSource: req.Source,
+		HostCount:      hostCount,
+	}
+	if previous != nil {
+		audit.Operation = model.AccountOpExecutorReplace
+		audit.PreviousAccountID = previous.ID
+		audit.PreviousCredentialID = previous.CredentialID
+	}
+	audit.CredentialID, audit.CredentialScope = credentialAuditRef(tx, result.CredentialID)
+	audit.CorrelationID = alert.auditCorrelation()
+	job.stamp(&audit)
+	if err := writeAssetAccountAudit(s.accounts.auditTx, tx, audit, userID, operator, job); err != nil {
+		return nil, err
+	}
+	if err := alert.raiseExecutorSet(s.accounts.alerts, tx, userID, operator, &w, result); err != nil {
+		return nil, err
+	}
+	return result, job.run(tx, result)
 }
 
 // executorWrite 一次設定交易內的共用狀態（交易句柄另以參數傳遞，不存進結構）。
@@ -614,15 +636,9 @@ func (s *AssetExecutorService) setShared(ctx context.Context, tx *gorm.DB, w *ex
 		account, err := createSharedExecutor(tx, w, cred)
 		return account, *w.confirmedTotal, err
 	}
-	var live int64
-	if err := tx.Model(&model.AssetAccount{}).
-		Where("credential_id = ? AND purpose = ?", cred.ID, model.AccountPurposeExecutor).
-		Count(&live).Error; err != nil {
-		return nil, 0, fmt.Errorf("計算共用台數失敗: %w", err)
-	}
-	count := int(live) + 1
-	if w.previous != nil && w.previous.CredentialID == cred.ID {
-		count = int(live)
+	count, err := executorTotal(tx, cred.ID, 0, map[uint]bool{w.asset.ID: true}, 0)
+	if err != nil {
+		return nil, 0, err
 	}
 	if w.req.AcknowledgedHostCount == nil || *w.req.AcknowledgedHostCount != count {
 		return nil, 0, &ExecutorSharedHostCountError{Count: count}

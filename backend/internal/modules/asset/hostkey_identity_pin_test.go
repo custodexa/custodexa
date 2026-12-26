@@ -102,7 +102,7 @@ func TestCredentialRecoveryHostIdentityPin(t *testing.T) {
 				wc := &writeCounter{}
 				wc.install(t, db)
 
-				dec, rec, err := svc.classifyHostKey(1, host, port, tc.key)
+				dec, rec, err := classifyHostKey(svc.db, 1, host, port, tc.key)
 				if err != nil {
 					t.Fatalf("classify: %v", err)
 				}

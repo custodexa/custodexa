@@ -66,7 +66,7 @@ func barrierForms() []barrierForm {
 		}
 	}
 	rerecord := func(t *testing.T, e *barrierEnv) {
-		if _, err := e.hostKeys.Evaluate(e.assetID, e.host, e.port, e.key); err != nil {
+		if _, err := e.hostKeys.Evaluate(HostKeyDialContext{AssetID: e.assetID}, e.host, e.port, e.key); err != nil {
 			t.Errorf("重新記錄失敗: %v", err)
 		}
 	}

@@ -16,7 +16,7 @@
     </HostNotice>
     <HostNotice
       tone="warning"
-      :title="t(`executorHost.total.${scope}`, { n: total, m: count })"
+      :title="password ? t(retry ? 'executorHost.attach.retryPassword' : 'executorHost.attach.batchPassword', { n: total, m: count }, total) : t(`executorHost.total.${scope}`, { n: total, m: count }, total)"
       data-test="total-confirm"
     >
       <p>{{ body }}</p>
@@ -26,7 +26,7 @@
         data-test="total-check"
         @update:model-value="(v) => emit('update:modelValue', v === true)"
       >
-        {{ t('executorHost.total.check', { n: total }) }}
+        {{ password ? t('assetExecutor.sharedConfirm.checkPassword', { count: total }, total) : t('executorHost.total.check', { n: total }, total) }}
       </el-checkbox>
     </HostNotice>
   </div>
@@ -42,6 +42,7 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   total: { type: Number, required: true },
   // one＝單台、batch＝這批用既有的共用金鑰、created＝這批產生一把共用、retry＝重試
+  password: Boolean,
   scope: { type: String, required: true },
   count: { type: Number, default: 0 },
   changedFrom: { type: Number, default: null },
@@ -52,9 +53,15 @@ const emit = defineEmits(['update:modelValue'])
 const { t } = useI18n()
 const retry = computed(() => props.scope === 'retry')
 const body = computed(() => {
-  const lines = [t('executorHost.total.leak', { n: props.total })]
+  if (props.password) return joinSentences([
+    t('assetExecutor.sharedConfirm.leakPassword', { count: props.total }, props.total),
+    t('assetExecutor.sharedConfirm.rotateSend', { count: props.total }, props.total),
+    !retry.value && t('assetExecutor.sharedConfirm.adviceKey'),
+    retry.value && t('executorHost.attach.retrySelected', { m: props.count }, props.count),
+  ])
+  const lines = [t('executorHost.total.leak', { n: props.total }, props.total)]
   if (props.scope === 'created') lines.push(t('executorHost.total.createdAdvice'))
-  if (retry.value) lines.push(t('executorHost.total.retrySelected', { m: props.count }))
+  if (retry.value) lines.push(t('executorHost.total.retrySelected', { m: props.count }, props.count))
   return joinSentences(lines)
 })
 </script>

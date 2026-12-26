@@ -130,6 +130,9 @@ var assetPivotRegistry = map[string]assetPivotEntry{
 	"AP-285": {pivotDelegated, false, "中斷的主機動作補記結束 → writeAssetAccountAudit"},
 	"AP-286": {pivotNotAsset, false, "送出主機動作的工作：主體是工作，可涵蓋多台資產；各台的動作另有逐台的開始與結束"},
 	"AP-287": {pivotNotAsset, false, "取消主機動作的工作：主體是工作；排隊中的項目沒有動過主機，沒有逐台的列"},
+	"AP-288": {pivotDelegated, false, "沒有連線就結束的主機動作項目 → writeAssetAccountAudit"},
+	"AP-289": {pivotNotAsset, false, "連續驗證失敗而停下主機動作的工作：主體是工作；停下的項目沒有動過主機，明細記台數"},
+	"AP-290": {pivotFilled, false, "首次記下主機金鑰與沿用既有紀錄的留痕：AssetID 取撥號的資產"},
 	"AP-246": {pivotNotAsset, false, "角色修改或指派提交後偵測到 agent 持有受限角色的留痕，主體是角色或被指派的使用者與群組，不指定資產"},
 	"AP-247": {pivotFilled, false, "主機帳號盤點的發起與結束：AssetID 取盤點列的資產"},
 	"AP-248": {pivotFilled, false, "主機帳號盤點結果的忽略與重新開啟：AssetID 取結果列的資產"},
@@ -233,7 +236,8 @@ var assetPivotRegistry = map[string]assetPivotEntry{
 	"AP-83": {pivotNotAsset, false, "輪替證據報告的產出與排程管理：主體是工作單與排程列。" +
 		"報告的範圍可以是全系統或一整個節點子樹，沒有單一資產可歸屬——" +
 		"填任何一台機器的 id 都會在該資產的時間軸上長出一則它沒參與過的事件"},
-	"AP-71": {pivotNotAsset, false, "認證中介層拒絕的匿名列與其聚合列：主體是來源位址與被拒的請求，" +
+	"AP-71": {pivotNotAsset, false, "認證中介層拒絕的匿名列與其聚合列：主體是來源位址與被拒的請求；" +
+		"API token 有效、只有來源不符的那一種，主體是那把 token 與所屬帳號。" +
 		"與任何資產無關——拒絕發生在認證階段，此時連「他想連哪一台」都尚未成立"},
 	"AP-72": {pivotNotAsset, false, "OIDC 登入流程留痕（成功交換／MFA 待驗證／JIT 建帳號／各階段失敗）：" +
 		"主體是身分與 provider，與任何資產無關——登入尚未選擇資產，同 AP-07 的類別"},

@@ -4,17 +4,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/custodexa/backend/internal/apierror"
 	"github.com/custodexa/backend/internal/model"
+	"github.com/custodexa/backend/internal/modules/identity"
 )
 
-// 會讓平台立刻以保存的秘密對外連線的動作對 API token 不開放（端到端）：脫離共用、資產連線測試、整組改密、
-// 改密計劃立即執行、專用帳號的設定或更換與登入測試。每一項以存在且可成功的目標驗證——同一請求由
+// 會讓平台立刻以保存的秘密對外連線的動作原則上對 API token 不開放（端到端）：脫離共用、資產連線測試、整組改密、
+// 改密計劃立即執行。每一項以存在且可成功的目標驗證——同一請求由
 // 持有相同角色的人類送出時會走到授權之後的分支（不以雙方同回 400 或 404 當成結果相同），token 則回 403、
-// 不寫入、不對外連線。專用帳號的清除照舊對 token 開放並成功。
+// 不寫入、不對外連線。
+//
+// 逐條開放的是專用帳號的設定、測試登入與盤點：讀寫層級的 token 與同角色的人類同樣連得出去，全唯讀的 token 被拒且不連線。
 
 func (e *baselineEnv) dialOutRequest(method, path string, body any, settle time.Duration) baselineRequest {
 	var raw []byte
@@ -63,7 +67,6 @@ func TestAPITokenDialOutActionsStayClosed(t *testing.T) {
 			300*time.Millisecond), false},
 		{"改密計劃立即執行", e.dialOutRequest(http.MethodPost, fmt.Sprintf("/api/v1/change-secret-plans/%d/run", plan), nil,
 			300*time.Millisecond), false},
-		{"專用帳號的設定", e.dialOutRequest(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/executor", ssh), executorBody, 0), false},
 	}
 	for _, c := range cases {
 		t.Run("APIToken DialOut "+c.name, func(t *testing.T) {
@@ -87,39 +90,71 @@ func TestAPITokenDialOutActionsStayClosed(t *testing.T) {
 		})
 	}
 
-	// 專用帳號的登入測試與清除：先由人類設定一個專用帳號（存在且可測試的目標）
-	t.Run("APIToken DialOut 專用帳號的登入測試被拒、清除照舊成功", func(t *testing.T) {
-		defer e.apiTokenRuleRestore()
-		if code, body := e.apiTokenRuleCall(super.human, http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/executor", ssh), executorBody); !is2xx(code) {
-			t.Fatalf("人類設定專用帳號應成功，得到 %d %v", code, body)
-		}
-		var before model.AssetAccount
-		if err := e.db.Where("asset_id = ? AND purpose = ?", ssh, model.AccountPurposeExecutor).First(&before).Error; err != nil {
-			t.Fatalf("讀取專用帳號：%v", err)
-		}
-		loginCheck := fmt.Sprintf("/api/v1/assets/%d/executor/login-check", ssh)
-		e.recv.take()
-		code, body := e.apiTokenRuleCall(super.token, http.MethodPost, loginCheck, nil)
-		if code != http.StatusForbidden || apiTokenRuleCode(body) != forbidden {
-			t.Errorf("token 登入測試應回 403 %s，得到 %d %v", forbidden, code, body)
-		}
-		if hits := e.recv.take(); len(hits) > 0 {
-			t.Errorf("token 被拒卻對外連線：%v", hits)
-		}
-		var after model.AssetAccount
-		if err := e.db.Where("id = ?", before.ID).First(&after).Error; err != nil || after.CredentialID != before.CredentialID {
-			t.Errorf("token 被拒後專用帳號應不變：%v %+v", err, after)
-		}
-		code, body = e.apiTokenRuleCall(super.human, http.MethodPost, loginCheck, nil)
-		if code == http.StatusBadRequest || code == http.StatusForbidden || code == http.StatusNotFound {
-			t.Errorf("人類的登入測試應走到授權之後的分支，得到 %d %v", code, body)
-		}
-		if hits := e.recv.take(); len(hits) == 0 {
-			t.Errorf("人類的登入測試應對外連線（接收端未被打到），得到 %d %v", code, body)
-		}
-		code, body = e.apiTokenRuleCall(super.token, http.MethodDelete, fmt.Sprintf("/api/v1/assets/%d/executor", ssh), nil)
-		if !is2xx(code) || e.executorCount(ssh) != 0 {
-			t.Errorf("token 清除專用帳號應成功並移除，得到 %d %v（剩 %d）", code, body, e.executorCount(ssh))
-		}
-	})
+	const dialNone, dialSome, dialUnchecked = "無", "有", "不比對"
+	// 專用帳號與盤點：逐一由人類、讀寫層級的 token、全唯讀的 token 送出同一個請求
+	readOnly := e.apiTokenIssueLeveled(super.tokenSelf, "cmp-read-only", identity.APITokenRoleGrant{RoleID: super.grantedRole[0], Level: model.APITokenLevelRead})
+	e.apiTokenRetemplate()
+	loginCheck := fmt.Sprintf("/api/v1/assets/%d/executor/login-check", ssh)
+	executor := fmt.Sprintf("/api/v1/assets/%d/executor", ssh)
+	for _, c := range []struct {
+		name, method, path string
+		body               any
+		// withExecutor 目標先有一個專用帳號
+		withExecutor bool
+		dials        string
+	}{
+		{"專用帳號的設定", http.MethodPut, executor, executorBody, false, dialNone},
+		{"專用帳號的登入測試", http.MethodPost, loginCheck, nil, true, dialSome},
+		{"專用帳號的清除", http.MethodDelete, executor, nil, true, dialNone},
+		// 盤點在回應之後才執行，在這裡的 SQLite 夾具上會與請求自己的稽核寫入搶鎖而沒有連線；只比對受理，
+		// 連線與所用的帳號由 asset 套件在 PostgreSQL 上以假 SSH 伺服器驗證
+		{"盤點", http.MethodPost, fmt.Sprintf("/api/v1/assets/%d/account-inventory/scans", ssh), nil, true, dialUnchecked},
+	} {
+		t.Run("APIToken DialOut 開放："+c.name, func(t *testing.T) {
+			type outcome struct {
+				status, dials int
+				executors     int64
+				code          string
+			}
+			send := func(subj *baselineSubject) outcome {
+				defer e.apiTokenRuleRestore()
+				if c.withExecutor {
+					// 登入頻率以主機加帳號名計，每次用不同的帳號名，免得後面的主體是被限流擋下
+					target := map[string]any{"source": "inline", "username": "cmp-exec-" + strings.ToLower(subj.ID), "password": "Cmp-Exec-Known-1", "expected_account_id": 0}
+					if code, body := e.apiTokenRuleCall(super.human, http.MethodPut, executor, target); !is2xx(code) {
+						t.Fatalf("人類設定專用帳號應成功，得到 %d %v", code, body)
+					}
+				}
+				e.takeDials()
+				code, body := e.apiTokenRuleCall(subj, c.method, c.path, c.body)
+				return outcome{code, e.takeDials(), e.executorCount(ssh), apiTokenRuleCode(body)}
+			}
+			human, token := send(super.human), send(super.token)
+			dialed := func(o outcome) bool { return c.dials == dialUnchecked || (o.dials > 0) == (c.dials == dialSome) }
+			if !is2xx(human.status) || !dialed(human) {
+				t.Fatalf("人類送出應成功、對外連線為 %s，得到 %+v", c.dials, human)
+			}
+			if token.status != human.status || token.executors != human.executors || !dialed(token) {
+				t.Errorf("讀寫層級的 token 應與人類相同：token %+v；人類 %+v", token, human)
+			}
+			want := int64(0)
+			if c.withExecutor {
+				want = 1
+			}
+			if got := send(readOnly); got != (outcome{http.StatusForbidden, 0, want, string(apierror.CodeAuthAPITokenReadOnly)}) {
+				t.Errorf("全唯讀的 token 應被拒且不變更、不連線：%+v", got)
+			}
+		})
+	}
+}
+
+// takeDials 等盤點的背景工作做完（它在回應之後才連線），取出到目前為止的對外連線數。
+func (e *baselineEnv) takeDials() int {
+	e.t.Helper()
+	awaitGoroutines(e.t, baselineSettleTimeout, pendingNotifications, []string{"(*HostAccountInventoryService)."})
+	n := 0
+	for _, hits := range e.recv.take() {
+		n += hits
+	}
+	return n
 }

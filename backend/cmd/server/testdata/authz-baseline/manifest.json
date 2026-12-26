@@ -2,7 +2,7 @@
  "commit": "daca3314",
  "captured_at": "2026-10-15",
  "routes": 393,
- "routes_sha256": "d10133fb748d3dd5e2125fb9b90effdb9f55320ce454ee95f917b44baea319d7",
+ "routes_sha256": "75fbb0ffc07007e936b9fdfa06fe547ae387406095e88f25a5b4ea7792afaaa4",
  "entry_rules": 38,
  "groups": {
   "B": 82,
@@ -1103,6 +1103,7 @@
   "2026-12-23 R: Adds the file list, download request, download, progress and cancel routes of live remote desktop sessions. (recapture at commit unknown)",
   "2026-12-24 R: The dedicated account deployment page adds one front-end entry rule (38); the route set and every recorded answer are unchanged (recapture at commit unknown)",
   "2026-12-24 R: Adds the seven routes of dedicated account host action jobs: precheck, submit, list, summary, items, cancel and retry. The dedicated account detail gains one approved field; no other recorded answer changes. (recapture at commit unknown)",
-  "2026-12-24 R: Submitting, retrying or cancelling a dedicated account host action job now records the client address in its audit entry, and the precheck answer gains the dedicated account name of each asset; the six uncommitted records of these two new routes are captured again. No other recorded answer changes. (recapture at commit unknown)"
+  "2026-12-24 R: Submitting, retrying or cancelling a dedicated account host action job now records the client address in its audit entry, and the precheck answer gains the dedicated account name of each asset; the six uncommitted records of these two new routes are captured again. No other recorded answer changes. (recapture at commit unknown)",
+  "2026-12-25 R: asset visibility guard added to the login check and account inventory write routes; no decision change for the baseline subjects (recapture at commit unknown)"
  ]
 }

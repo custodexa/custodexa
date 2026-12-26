@@ -26,8 +26,9 @@ type HostInventoryServiceInterface interface {
 }
 
 // HostInventoryHandler 主機帳號盤點端點。能力由路由登錄閘把關（發起、忽略、重新開啟為盤點權限點，
-// 兩條讀取為資產檢視權限點）。三條寫入的範圍判定在登錄閘；兩條讀取的可視範圍與資產詳情、資產列表
-// 同一組判定：單資產讀取掛與資產詳情相同的逐資產可視守門（連線可視或管理可視），全域清單投影到
+// 兩條讀取為資產檢視權限點）。三條寫入的範圍判定在登錄閘，另與單資產讀取掛同一個可視守門：
+// 有盤點權限點、但檢視不到該資產者，發起、忽略與重新開啟都與讀取一樣回不存在。可視範圍與資產詳情、資產列表
+// 同一組判定：單資產的四條路由掛與資產詳情相同的逐資產可視守門（連線可視或管理可視），全域清單投影到
 // 資產列表的可見集合（檢視捷徑主體為全部，其他主體為連線可視與管理可視的聯集）。
 // 全域資產檢視（含零指派套用的一般使用者範本）不構成管理可視，所以不會因此看到範圍外資產的盤點。
 type HostInventoryHandler struct {
@@ -280,8 +281,8 @@ func (h *HostInventoryHandler) RegisterRoutes(r *gin.RouterGroup, authService *i
 	h.MountRoutes(g)
 }
 
-// MountRoutes 在已認證的路由群組上掛五條路由；每條都掛路由登錄閘。單資產讀取另掛與資產詳情
-// 相同的逐資產可視守門（連線可視或管理可視，皆否與不存在同形），寫入的範圍由登錄閘以盤點權限點判定。
+// MountRoutes 在已認證的路由群組上掛五條路由；每條都掛路由登錄閘。單資產的讀取與寫入另掛與資產詳情
+// 相同的逐資產可視守門（連線可視或管理可視，皆否與不存在同形）；寫入還要在登錄閘以盤點權限點判定範圍。
 func (h *HostInventoryHandler) MountRoutes(g gin.IRoutes) {
 	gate := middleware.EnforceRegistry(h.scopeGate)
 	var mgmt middleware.AssetManagementVisibility
@@ -289,9 +290,9 @@ func (h *HostInventoryHandler) MountRoutes(g gin.IRoutes) {
 		mgmt = h.scope
 	}
 	visible := middleware.RequireAssetVisibleOrManaged(h.auth, mgmt)
-	g.POST("/assets/:id/account-inventory/scans", gate, h.Initiate)
+	g.POST("/assets/:id/account-inventory/scans", gate, visible, h.Initiate)
 	g.GET("/assets/:id/account-inventory", gate, visible, h.Get)
-	g.POST("/assets/:id/account-inventory/findings/:findingId/ignore", gate, h.Ignore)
-	g.POST("/assets/:id/account-inventory/findings/:findingId/reopen", gate, h.Reopen)
+	g.POST("/assets/:id/account-inventory/findings/:findingId/ignore", gate, visible, h.Ignore)
+	g.POST("/assets/:id/account-inventory/findings/:findingId/reopen", gate, visible, h.Reopen)
 	g.GET("/account-inventory/findings", gate, h.ListGlobal)
 }

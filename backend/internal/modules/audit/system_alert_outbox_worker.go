@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/custodexa/backend/internal/model"
 	"github.com/custodexa/backend/internal/modules/keyvault"
 	"github.com/custodexa/backend/internal/notifycat"
+	"github.com/custodexa/backend/internal/shutdown"
 	"github.com/custodexa/backend/pkg/crypto"
 	"gorm.io/gorm"
 )
@@ -216,11 +218,18 @@ func (w *SystemAlertOutboxWorker) Start() {
 // Stop 停止並排空：不再開始新的投遞，等進行中的那一筆結束（受 HTTP 逾時約束）後返回。
 // 未處理的列保持原狀，重啟後依資料庫狀態續送。未曾 Start 時直接返回。
 func (w *SystemAlertOutboxWorker) Stop() {
+	w.StopContext(context.Background())
+}
+
+// StopContext 停止接新工作，僅在資源收尾仍有餘裕時等待。
+func (w *SystemAlertOutboxWorker) StopContext(ctx context.Context) {
 	w.stopOnce.Do(func() { close(w.stopCh) })
 	w.startOnce.Do(func() { close(w.doneCh) }) // 未啟動：直接標記已完成
+	wait, cancel := shutdown.WorkerWait(ctx, systemAlertStopWait)
+	defer cancel()
 	select {
 	case <-w.doneCh:
-	case <-time.After(systemAlertStopWait):
+	case <-wait.Done():
 		log.Printf("[NotificationOutbox] 關機排空逾時，未完成的列保留於資料庫待重啟續送")
 	}
 }

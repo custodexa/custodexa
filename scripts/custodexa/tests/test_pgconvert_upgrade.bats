@@ -107,6 +107,7 @@ slow_dump() {
 }
 
 @test "[pg18] 進度行超過預估範圍時改說還需要一些時間" {
+  cx_now() { echo 1700000000; }
   CX_PGC_DBSIZE=1 CX_PGC_MINUTES=1 CX_PGC_T0=$(($(cx_now) - 200))
   run cx_pgc_tick_line
   [[ $output == *"past the estimate"* ]] || { echo "$output"; return 1; }

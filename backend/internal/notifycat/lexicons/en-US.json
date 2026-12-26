@@ -12,6 +12,7 @@
     "recording_file_missing": "Recording file missing (write failed or recording never started)",
     "session_record_create_failed": "Session record creation failed; connection refused",
     "host_key_mismatch_record_failed": "Host key mismatch could not be recorded; the connection was stopped before any credentials were sent",
+    "host_key_first_trust_record_failed": "First-time host key record could not be logged; the connection was stopped before any credentials were sent",
     "audit_write_fallback_file": "Audit batch write failed; fell back to file",
     "audit_write_batch_dropped": "Audit batch write failed; file fallback disabled, batch dropped",
     "audit_write_sync_refused": "Synchronous audit write failed; the operation was refused",
@@ -366,7 +367,14 @@
     "account_create": "Referenced when creating the asset account",
     "bind": "Attached to asset",
     "rebind": "Credential replaced",
-    "import": "Asset import"
+    "import": "Asset import",
+    "executor_set": "Set as bastion service account",
+    "executor_rebind": "Replaced bastion service account",
+    "host_job": "Service account deployment job"
+  },
+  "executor_secret_type": {
+    "private_key": "private key",
+    "password": "password"
   },
   "api_token_level": {
     "read": "read-only",

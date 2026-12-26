@@ -37,7 +37,19 @@ package middleware
 //     帶 `count`／`first_at`／`last_at`。偵測訊號可以失去單筆解析度，但不該整段消失。
 //
 // **最壞情況的寫入量與請求量無關**：每分鐘 ≤ 60 列（全域桶穩態 1 列／秒）
-// ＋ ≤ 128 列（聚合表容量 × 每窗一列）＝ ≤ 188 列／分鐘。
+// ＋ ≤ 128 列（聚合表容量 × 每窗一列）＝ ≤ 188 列／分鐘，另加表滿後的共用列（每種原因一列）。
+//
+// # 來源被擋的 API token 另計
+//
+// token 與所屬帳號都有效、只差來源位址的拒絕，用自己的一份額度與聚合表（`blocked`），不與其他拒絕共用：
+// 沒有有效憑證的請求再多，也用不掉它的額度、占不滿它的表。這一份的聚合另有一層保底：
+//
+//	（token, 來源）各一列 → 來源太多時，每把 token 一列、來源併計 → token 也超過上限時共用一列
+//
+// 所以每一把來源被擋的 token，在每個時間窗至少有一列標示它與所屬帳號，不論同時有多少來源；
+// 同一把 token 換再多來源，也占不到別把 token 的那一列。上限是同時 `MaxBlockedTokens` 把：超過之後才被擋的
+// token 併入共用列，次數不遺失，但看不出是哪一把。寫入量上界為 60 ＋ 128 ＋ 1024 列／分鐘，
+// 要同時有這麼多把有效的 token 被擋才會達到。
 //
 // # 誠實的邊界
 //
@@ -55,10 +67,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/custodexa/backend/internal/model"
 	"github.com/custodexa/backend/internal/modules/audit"
 	"github.com/custodexa/backend/internal/sourceip"
+	"github.com/gin-gonic/gin"
 )
 
 // 匿名列的 details 事件名。**閉集合**：稽核端以 `details.event` 篩出這兩類列，
@@ -86,6 +98,8 @@ type anonRejectionParams struct {
 	AggregateWindow time.Duration
 	// MaxAggregates 聚合表容量
 	MaxAggregates int
+	// MaxBlockedTokens 來源被擋的聚合表在 MaxAggregates 之外，保留給「每把 token 一列」的容量
+	MaxBlockedTokens int
 }
 
 // defaultAnonRejectionParams 預設參數。
@@ -102,6 +116,8 @@ type anonRejectionParams struct {
 //   - 聚合表 128 鍵、窗 1 分鐘：要有 128 個活躍聚合鍵，等於同時有 128 個來源
 //     正在越界——那已是分散式攻擊，而 128 列／分鐘正是該情境要留下的證據。
 //     窗長沿用 `oidcAbuseGuard` 的一分鐘，不另立第二套時間語彙。
+//   - 來源被擋的 token 保留 1024 把：只有有效的 token 會用到，遠多於一個部署同時在用的數量；
+//     全部占滿也只是一千多筆固定大小的條目。
 //
 // **per-key 排在全域之前**是刻意的：洪水多半集中在少數端點，先由 per-key 擋下
 // 才不會把全域額度耗在同一扇門上，讓其他來源的首見事件仍能逐筆留痕。
@@ -114,6 +130,8 @@ func defaultAnonRejectionParams() anonRejectionParams {
 		MaxKeys:         4096,
 		AggregateWindow: time.Minute,
 		MaxAggregates:   128,
+
+		MaxBlockedTokens: 1024,
 	}
 }
 
@@ -153,23 +171,31 @@ func (b *anonBucket) allow(now time.Time, burst float64, refill time.Duration) b
 //
 // 含**方法與路徑**而不只是來源：拒絕的稽核價值在「他敲的是哪一扇門」，把不同端點
 // 的首見拒絕壓成同一個桶會讓橫向探測（逐一敲遍 171 條路由）在逐筆列上只剩前幾筆。
-// 鍵集合的無界成長由 MaxKeys ＋ overflow 桶承接（見 bucketForLocked）
+// 鍵集合的無界成長由 MaxKeys ＋ overflow 桶承接（見 bucketFor）
 type anonRateKey struct {
 	ip     string
 	reason string
 	method string
 	path   string
+	// tokenID 來源被擋的 API token；其他拒絕為 0
+	tokenID uint
 }
 
 // anonAggKey 聚合鍵。**刻意比節流鍵粗**：聚合要回答的是「哪個來源、因為什麼原因、
 // 在這段時間內被拒了幾次」，逐路徑聚合會讓一次橫向掃描散成上百列聚合，
-// 與「合併」的目的相反
+// 與「合併」的目的相反。
+//
+// 來源被擋的 API token 另以 token 區分：同一來源拿兩把 token 被擋時各成一列，才看得出該撤銷哪一把
 type anonAggKey struct {
-	reason string
-	ip     string
+	reason     string
+	ip         string
+	tokenID    uint
+	statusCode int
 }
 
 type anonAggEntry struct {
+	// blocked 來源被擋的 token；其他拒絕與多把 token 的共用列為零值
+	blocked   blockedAPIToken
 	count     int
 	first     time.Time
 	last      time.Time
@@ -181,8 +207,9 @@ type anonAggFlush struct {
 	entry anonAggEntry
 }
 
-// anonAggOverflowIP 聚合表滿載後的共用鍵。**不丟棄事件**：偵測訊號可以失去來源
-// 解析度，但不該整段消失
+// anonAggOverflowIP 聚合表滿載後取代來源位址的共用鍵。**不丟棄事件**：偵測訊號可以失去來源
+// 解析度，但不該整段消失。來源被擋的 token 先各自共用一列（仍帶那把 token）；連保留給 token 的容量也用完時
+// 才合併多把，那一列不帶任何一把
 const anonAggOverflowIP = "(overflow)"
 
 // anonRejectionAuditor 匿名拒絕留痕器。一個 AuditLogMiddleware 實例持有一個，
@@ -199,10 +226,21 @@ type anonRejectionAuditor struct {
 	// 本檔沒有任何測試需要替身 sink，介面只換來一個空手道陷阱
 	sink *audit.AuditLogService
 
+	// anon 沒有有效憑證的拒絕；blocked 來源被擋的 API token。各有自己的額度與表，見檔頭
+	anon    anonLane
+	blocked anonLane
+}
+
+// anonLane 一份互不相干的額度與聚合表。由 anonRejectionAuditor.mu 保護
+type anonLane struct {
 	keys     map[anonRateKey]*anonBucket
 	overflow anonBucket // 鍵表滿載後的共用桶（不 fail-open，也不無界成長）
 	global   anonBucket
 	agg      map[anonAggKey]*anonAggEntry
+}
+
+func newAnonLane() anonLane {
+	return anonLane{keys: make(map[anonRateKey]*anonBucket), agg: make(map[anonAggKey]*anonAggEntry)}
 }
 
 // newAnonRejectionAuditor 建立留痕器。零值參數取預設；sink 為 nil 時不落地
@@ -213,8 +251,8 @@ func newAnonRejectionAuditor(params anonRejectionParams, trustProxy bool, sink *
 		now:        time.Now,
 		trustProxy: trustProxy,
 		sink:       sink,
-		keys:       make(map[anonRateKey]*anonBucket),
-		agg:        make(map[anonAggKey]*anonAggEntry),
+		anon:       newAnonLane(),
+		blocked:    newAnonLane(),
 	}
 }
 
@@ -242,6 +280,9 @@ func anonRejectionDefaults(params anonRejectionParams) anonRejectionParams {
 	}
 	if params.MaxAggregates <= 0 {
 		params.MaxAggregates = d.MaxAggregates
+	}
+	if params.MaxBlockedTokens <= 0 {
+		params.MaxBlockedTokens = d.MaxBlockedTokens
 	}
 	return params
 }
@@ -273,24 +314,34 @@ func (a *anonRejectionAuditor) sourceIP(c *gin.Context) string {
 func (a *anonRejectionAuditor) record(c *gin.Context, reason, requestID string, elapsed time.Duration) {
 	ip := a.sourceIP(c)
 	now := a.now()
+	statusCode := c.Writer.Status()
+	var blocked blockedAPIToken
+	if v, ok := c.Get(blockedAPITokenContextKey); ok {
+		blocked, _ = v.(blockedAPIToken)
+	}
 
 	a.mu.Lock()
 	pending := a.sweepLocked(now)
-	allowed := a.allowLocked(anonRateKey{
+	lane := &a.anon
+	if blocked.tokenID != 0 {
+		lane = &a.blocked
+	}
+	allowed := lane.allow(a.params, anonRateKey{
 		ip: ip, reason: reason,
-		method: c.Request.Method, path: c.Request.URL.Path,
+		method: c.Request.Method, path: c.Request.URL.Path, tokenID: blocked.tokenID,
 	}, now)
 	if !allowed {
-		a.aggregateLocked(anonAggKey{reason: reason, ip: ip}, now)
+		lane.aggregate(a.params, anonAggKey{reason: reason, ip: ip, tokenID: blocked.tokenID, statusCode: statusCode}, blocked, now)
 	}
 	a.mu.Unlock()
 
 	if allowed {
 		a.writeRow(anonRow{
+			blocked:    blocked,
 			clientIP:   ip,
 			method:     c.Request.Method,
 			path:       c.Request.URL.Path,
-			statusCode: c.Writer.Status(),
+			statusCode: statusCode,
 			duration:   elapsed,
 			requestID:  requestID,
 			details: anonDetails(map[string]any{
@@ -312,60 +363,66 @@ func (a *anonRejectionAuditor) flushExpired() {
 	a.emit(pending)
 }
 
-// allowLocked 三道界線的判定：per-key → 全域。順序不可倒置（見檔頭）
-func (a *anonRejectionAuditor) allowLocked(key anonRateKey, now time.Time) bool {
-	b := a.bucketForLocked(key, now)
-	if !b.allow(now, a.params.PerKeyBurst, a.params.PerKeyRefill) {
+// allow 三道界線的判定：per-key → 全域。順序不可倒置（見檔頭）
+func (l *anonLane) allow(params anonRejectionParams, key anonRateKey, now time.Time) bool {
+	b := l.bucketFor(params, key, now)
+	if !b.allow(now, params.PerKeyBurst, params.PerKeyRefill) {
 		return false
 	}
-	return a.global.allow(now, a.params.GlobalBurst, a.params.GlobalRefill)
+	return l.global.allow(now, params.GlobalBurst, params.GlobalRefill)
 }
 
-// bucketForLocked 取得（必要時建立）鍵對應的桶。表滿時先清掉已回滿的閒置條目，
+// bucketFor 取得（必要時建立）鍵對應的桶。表滿時先清掉已回滿的閒置條目，
 // 仍滿則落到共用 overflow 桶——不 fail-open，也不無界成長
-func (a *anonRejectionAuditor) bucketForLocked(key anonRateKey, now time.Time) *anonBucket {
-	if b, ok := a.keys[key]; ok {
+func (l *anonLane) bucketFor(params anonRejectionParams, key anonRateKey, now time.Time) *anonBucket {
+	if b, ok := l.keys[key]; ok {
 		return b
 	}
-	if len(a.keys) >= a.params.MaxKeys {
-		a.pruneKeysLocked(now)
+	if len(l.keys) >= params.MaxKeys {
+		l.pruneKeys(params, now)
 	}
-	if len(a.keys) >= a.params.MaxKeys {
-		return &a.overflow
+	if len(l.keys) >= params.MaxKeys {
+		return &l.overflow
 	}
 	b := &anonBucket{}
-	a.keys[key] = b
+	l.keys[key] = b
 	return b
 }
 
-// pruneKeysLocked 清掉額度已回滿的條目：它們與「不存在」等價，保留只是佔記憶體
-func (a *anonRejectionAuditor) pruneKeysLocked(now time.Time) {
-	for k, b := range a.keys {
+// pruneKeys 清掉額度已回滿的條目：它們與「不存在」等價，保留只是佔記憶體
+func (l *anonLane) pruneKeys(params anonRejectionParams, now time.Time) {
+	for k, b := range l.keys {
 		refilled := b.tokens
-		if elapsed := now.Sub(b.last); elapsed > 0 && a.params.PerKeyRefill > 0 {
-			refilled += float64(elapsed) / float64(a.params.PerKeyRefill)
+		if elapsed := now.Sub(b.last); elapsed > 0 && params.PerKeyRefill > 0 {
+			refilled += float64(elapsed) / float64(params.PerKeyRefill)
 		}
-		if refilled >= a.params.PerKeyBurst {
-			delete(a.keys, k)
+		if refilled >= params.PerKeyBurst {
+			delete(l.keys, k)
 		}
 	}
 }
 
-// aggregateLocked 把一次逾界的拒絕併入聚合條目
-func (a *anonRejectionAuditor) aggregateLocked(key anonAggKey, now time.Time) {
-	e, ok := a.agg[key]
-	if !ok && len(a.agg) >= a.params.MaxAggregates {
-		key = anonAggKey{reason: key.reason, ip: anonAggOverflowIP}
-		e, ok = a.agg[key]
+// aggregate 把一次逾界的拒絕併入聚合條目。表滿時先失去來源解析度；來源被擋的 token 仍各有一列，
+// 到 MaxAggregates＋MaxBlockedTokens 才併入不帶 token 的共用列
+func (l *anonLane) aggregate(params anonRejectionParams, key anonAggKey, blocked blockedAPIToken, now time.Time) {
+	e, ok := l.agg[key]
+	if !ok && len(l.agg) >= params.MaxAggregates {
+		key.ip = anonAggOverflowIP
+		e, ok = l.agg[key]
+	}
+	if !ok && key.tokenID != 0 && len(l.agg) >= params.MaxAggregates+params.MaxBlockedTokens {
+		key.tokenID, blocked = 0, blockedAPIToken{}
+		e, ok = l.agg[key]
 	}
 	if ok {
 		e.count++
 		e.last = now
 		return
 	}
-	a.agg[key] = &anonAggEntry{
-		count: 1, first: now, last: now,
-		windowEnd: now.Add(a.params.AggregateWindow),
+	l.agg[key] = &anonAggEntry{
+		blocked: blocked,
+		count:   1, first: now, last: now,
+		windowEnd: now.Add(params.AggregateWindow),
 	}
 }
 
@@ -373,12 +430,14 @@ func (a *anonRejectionAuditor) aggregateLocked(key anonAggKey, now time.Time) {
 // （可能寫 DB），持鎖跨越它會把拒絕路徑卡在儲存層延遲上
 func (a *anonRejectionAuditor) sweepLocked(now time.Time) []anonAggFlush {
 	var out []anonAggFlush
-	for k, e := range a.agg {
-		if now.Before(e.windowEnd) {
-			continue
+	for _, l := range []*anonLane{&a.anon, &a.blocked} {
+		for k, e := range l.agg {
+			if now.Before(e.windowEnd) {
+				continue
+			}
+			out = append(out, anonAggFlush{key: k, entry: *e})
+			delete(l.agg, k)
 		}
-		out = append(out, anonAggFlush{key: k, entry: *e})
-		delete(a.agg, k)
 	}
 	return out
 }
@@ -390,8 +449,9 @@ func (a *anonRejectionAuditor) sweepLocked(now time.Time) []anonAggFlush {
 func (a *anonRejectionAuditor) emit(pending []anonAggFlush) {
 	for _, p := range pending {
 		a.writeRow(anonRow{
+			blocked:    p.entry.blocked,
 			clientIP:   p.key.ip,
-			statusCode: http.StatusUnauthorized,
+			statusCode: p.key.statusCode,
 			details: anonDetails(map[string]any{
 				"event":     anonEventRejectedAggregate,
 				"reason":    p.key.reason,
@@ -404,9 +464,10 @@ func (a *anonRejectionAuditor) emit(pending []anonAggFlush) {
 	}
 }
 
-// anonRow 匿名列的可變欄位。固定欄位（user_id／username／action／resource／status）
+// anonRow 匿名列的可變欄位。固定欄位（action／resource）與由拒絕種類決定的欄位（user_id／username／status）
 // 由 writeRow 一處決定，不開放呼叫端各自填——那是 spec 釘死的契約
 type anonRow struct {
+	blocked    blockedAPIToken
 	clientIP   string
 	method     string
 	path       string
@@ -424,24 +485,37 @@ type anonRow struct {
 //
 // `action=login` 沿用本庫既有的認證事件語彙（`auditLogin`、OIDC 的 writeAudit
 // 皆同）——這一列記的就是一次不成立的身分認定；「他想做什麼」不因此遺失，
-// method 與 path 兩欄原樣保留
+// method 與 path 兩欄原樣保留。
+//
+// 唯一帶身分的是來源被擋的 API token（回 403）：token 與所屬帳號都已驗過，只差來源位址，所以記下是哪一把、
+// 屬於誰，`status=denied`。同時被擋的 token 超過上限後的共用列不帶身分，狀態仍是 denied
 func (a *anonRejectionAuditor) writeRow(r anonRow) {
 	if a.sink == nil {
 		return
 	}
+	status := model.StatusFailure
+	if r.statusCode == http.StatusForbidden {
+		status = model.StatusDenied
+	}
+	var tokenID *uint
+	if r.blocked.tokenID != 0 {
+		tokenID = &r.blocked.tokenID
+	}
 	a.sink.Log(&audit.AuditLogEntry{
-		UserID:     0,
-		Username:   "",
-		Action:     model.ActionLogin,
-		Resource:   model.ResourceAuth,
-		Status:     model.StatusFailure,
-		Method:     r.method,
-		Path:       r.path,
-		ClientIP:   r.clientIP,
-		StatusCode: r.statusCode,
-		Duration:   r.duration,
-		RequestID:  r.requestID,
-		Details:    r.details,
+		UserID:       r.blocked.userID,
+		Username:     r.blocked.username,
+		APITokenID:   tokenID,
+		APITokenName: r.blocked.tokenName,
+		Action:       model.ActionLogin,
+		Resource:     model.ResourceAuth,
+		Status:       status,
+		Method:       r.method,
+		Path:         r.path,
+		ClientIP:     r.clientIP,
+		StatusCode:   r.statusCode,
+		Duration:     r.duration,
+		RequestID:    r.requestID,
+		Details:      r.details,
 	})
 }
 

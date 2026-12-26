@@ -14,6 +14,8 @@
 > The `docker compose` commands in this document assume a source deployment started with `scripts/quickstart.sh`: the parts of the stack come from the managed block at the end of `.env`, which the script writes from `EXTERNAL_DB_HOST` and `TLS_MODE`. No `-f` flag is needed, whether TLS is built in or carried by your own ingress (`TLS_MODE=external`).
 > Run the script once in a folder before you type these commands there; where it has never run, `docker compose` starts no database and no proxy.
 > A package deployment is upgraded by its management script (§2, first subsection); for compose commands typed by hand in its folder, see [Backup and Restore §2.3](./backup-and-restore.md#23-how-the-shell-commands-in-this-document-obtain-deployment-variables-read-before-you-start).
+> When a command in this document contains `-f docker-compose.yml`, leave that option out in a package deployment. The folder has no file of that name, and `COMPOSE_FILE` in its `.env` already names the right one.
+> In a source deployment whose `.env` points `COMPOSE_FILE` at another file, such as `docker-compose.dev.yml`, do the opposite: add `-f docker-compose.yml` to every `docker compose` command that lacks it.
 
 ---
 
@@ -146,6 +148,8 @@ A package deployment uses `custodexa.sh upgrade` for the formal upgrade path. Th
 
 > Applies to package deployments, from 1.13.0.
 
+Installing the platform on CentOS 7 is not supported. The management script requires Bash 4.4 or later. Check the version with `bash --version`. CentOS 7 ships with Bash 4.2, which does not meet this requirement. The platform can still manage hosts running CentOS 7.
+
 **Before you start**
 
 1. Read §2.0. The checks there that apply to your deployment still apply; the script's preview reminds you of the delegated key preparation (`KEK_PROVIDER=kms`) but does not do it for you.
@@ -226,7 +230,7 @@ Step 6 counts the connections of the application account through the same client
 
 If Ctrl-C or a lost connection interrupts steps 9 to 12, start with `sudo /opt/custodexa/custodexa.sh status` to see the step and the log file, then go back as the table describes. Running `upgrade` again may only tell you the requested version is already installed and direct you to `status`. Interrupted at steps 1 to 4, or at steps 5 to 7 once the old version runs again, the next upgrade starts over with a warning. Every command on these screens carries the full path, the project name and the compose files, so it works from any directory.
 
-**Going back.** To return to the version before an upgrade, start with `sudo /opt/custodexa/custodexa.sh rollback`. When the new version has not changed the database, it points the deployment back to the previous version and keeps the data. When the upgrade moved the bundled database to another major version (from 1.23.0, see [Converting the bundled database to PostgreSQL 18](#converting-the-bundled-database-to-postgresql-18)), `rollback` can also go back, but what the new version wrote after it started is not in the database it goes back to. When the new version has changed the database in any other way, or when the database cannot be read, `rollback` changes nothing and the screen prints the `restore` command or the manual procedure to run instead. A restore of the backup the upgrade took loses what was recorded after that backup, and so does a `rollback` after the conversion to PostgreSQL 18. Details are in [Backup and Restore §5.1](./backup-and-restore.md#51-going-back-to-the-previous-version-after-an-upgrade-by-the-management-script).
+**Going back.** To return to the previous version after a successful upgrade, follow the instructions on the final screen. The script checks the upgrade record, unfinished operations, the database and the previous images on this host before suggesting `rollback`. If it cannot confirm that you can go back directly, it shows the `restore` command for the pre-upgrade backup or tells you how to restore it manually. When the new version has not changed the database, `rollback` points the deployment back to the previous version and keeps the data. When the upgrade moved the bundled database to another major version (from 1.23.0, see [Converting the bundled database to PostgreSQL 18](#converting-the-bundled-database-to-postgresql-18)), `rollback` can also go back, but what the new version wrote after it started is not in the database it goes back to. A restore of the backup the upgrade took loses what was recorded after that backup, and so does a `rollback` after the conversion to PostgreSQL 18. Details are in [Backup and Restore §5.1](./backup-and-restore.md#51-going-back-to-the-previous-version-after-an-upgrade-by-the-management-script).
 
 #### Converting the bundled database to PostgreSQL 18
 
@@ -323,7 +327,7 @@ sudo /opt/custodexa/custodexa.sh backup
 **An extension.** List the extensions other than `plpgsql`:
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "SELECT extname, extversion FROM pg_extension WHERE extname <> 'plpgsql'"
 ```
@@ -331,7 +335,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 Remove each one the refusal named. The command refuses when an object of yours depends on the extension, and lists what depends on it; deal with those objects first rather than adding `CASCADE`, which deletes them. When the list above returns no rows, no extension is left.
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "DROP EXTENSION <extension name>"
 ```
@@ -339,7 +343,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 **A custom tablespace.** List the tablespaces other than the two built-in ones, and the objects stored in them:
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "SELECT spcname, pg_tablespace_location(oid) FROM pg_tablespace
    WHERE spcname NOT IN ('pg_default', 'pg_global')" -c \
@@ -352,7 +356,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 Move everything in the tablespace to the default one, then drop the tablespace. Moving rewrites the files of each table and locks it while it runs, so choose a quiet period. When both lists above return no rows, no custom tablespace is left.
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "ALTER TABLE ALL IN TABLESPACE <tablespace name> SET TABLESPACE pg_default" -c \
   "ALTER INDEX ALL IN TABLESPACE <tablespace name> SET TABLESPACE pg_default" -c \
@@ -363,7 +367,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 **A role other than the application account.** List the roles, other than the application account and the built-in roles whose names start with `pg_`, that hold a privilege on an object of the application's schemas (a table or sequence, a column, a schema, a function, a type, a large object, a foreign server), a default privilege (`ALTER DEFAULT PRIVILEGES`) or the database. This is the same test the upgrade applies:
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "WITH us AS (SELECT oid FROM pg_namespace
      WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\_toast%')
@@ -386,7 +390,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 For each role, make sure nothing still signs in with it, then hand the objects it owns to the application account, revoke its privileges and drop it. `DROP OWNED` also removes the role's default privileges and revokes its privileges in the current database only; when `DROP ROLE` reports that the role still holds privileges in another database, run the same two statements before it against that database (change `-d`). When the list above returns no rows, no such role is left.
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" -c \
   "REASSIGN OWNED BY <role name> TO CURRENT_USER" -c \
   "DROP OWNED BY <role name>" -c \
@@ -422,13 +426,220 @@ The backup is §2.1; the images are the easy square to miss, because the two ima
 From 1.13.0 these two images are also published to GitHub Container Registry, with a Docker Hub mirror (see "Prebuilt images" in the [README](../../README.md#prebuilt-images)), but the compose files in the repository do not reference the published images: a deployment that follows this SOP still gets them from a build of the source tree or from delivered image files. If you build the images yourself, see the tag-aside step in §2.2; if you deploy delivered images, confirm first that you still hold the old version's image files.
 The guacd service is not built by this project: from 1.13.0 the compose files reference the official `guacamole/guacd:1.6.0` image by version and digest, so its old image keeps its own name. When images are delivered as files, the delivered set includes that official image as well.
 
-> **What this section applies to**: the database schema of `Custodexa 1.0` starts from a single baseline (`20260816_schema_baseline`) and evolves through **incremental migrations** (the seventy-one in this release are listed in §2.5 below). This section therefore applies to version changes within the 1.0 baseline generation, that is, to deployments whose database has had that baseline applied.
+> **What this section applies to**: the database schema of `Custodexa 1.0` starts from a single baseline (`20260816_schema_baseline`) and evolves through **incremental migrations** (the seventy-three in this release are listed in §2.5 below). This section therefore applies to version changes within the 1.0 baseline generation, that is, to deployments whose database has had that baseline applied.
 >
 > If the database's `schema_migrations` table contains version values this release's code does not recognize while the baseline has not been applied, the backend refuses to start (see §2.6). Treat such an upgrade across baseline generations as a new installation plus a data migration project; the scope and tooling of that migration have to be agreed separately with the delivering party and are outside this SOP.
 >
 > Confirm your source version before planning the upgrade.
 
 > **What the single-instance guard guarantees**: as of this release, a second application instance started against the same database is stopped and asked to confirm (§2.6b). That mutual exclusion **only holds between guard-bearing releases**: older releases without the guard hold no lock, so on the first upgrade from a release without the guard, the new release acquiring the lock **does not mean** the old one has stopped. Step 5 of §2.3 is the first-upgrade check that exists for exactly this, and it must not be skipped.
+
+#### Upgrading to 1.30.0
+
+Two new migrations run. `20261225_executor_token_access` adds columns that may be empty to `host_account_scans`, `assets`, `executor_host_jobs` and `executor_host_job_items`, rebuilds the constraint on the inventory state in `host_account_scans`, and adds one constraint to `executor_host_job_items`. `20261226_executor_bulk_operations` adds one column that may be empty to `executor_host_jobs` and extends the constraint on its actions. They have no data step and rewrite no row. Once either is applied, going back means restoring the pre-upgrade backup (§4.1): `custodexa.sh rollback` stops nothing, exits with code 3 and prints the `restore` command or, for example when you made the backup yourself, directions to the manual procedure. The exception for an upgrade that also converted the bundled database to PostgreSQL 18 is the one described under "Upgrading to 1.24.0".
+
+Do these before the upgrade:
+
+1. Find the accounts and API tokens that lose access to some hosts, and adjust their roles. The next three sections explain how.
+2. Review the read-write API tokens you already have. After the upgrade, a token whose read-write roles include the permission to manage bastion service accounts or to inventory host accounts can make the platform connect to hosts, without being created again. Read [What a read-write token can make the platform do](./deployment-topology-limits.md#what-a-read-write-token-can-make-the-platform-do), and revoke the tokens that should not have this.
+3. When you come from 1.29.0, we recommend that no deployment job is running when you start the upgrade. Shortly before, open **Assets → Account deployment** and look for jobs marked **Running**. The page lists only jobs with hosts whose bastion service account you may manage, so let someone who may manage it on all assets look.
+   - Wait until these jobs end. To shorten the wait, open the job, choose **Cancel … queued hosts**, and wait for the hosts in progress to finish. Only the person who started the job, or someone who may manage bastion service accounts in the whole system, can cancel it. You can retry the canceled hosts after the upgrade.
+   - A host that is still in progress when the services stop is marked **Interrupted** at the next start. The platform does not repeat it, and the work on the host may be partly or fully done. After the upgrade, open the job and check the result of each interrupted host. When the job has ended, use **Retry…**.
+   - Hosts that are still queued stay in the queue, and the platform continues with them after the upgrade.
+
+   When 1.29.0 stops, a host in progress can use up the time for writing the remaining audit records. If records could not be written, the upgrade stops and the screen says what to check.
+4. Check that the backend log can be read. The upgrade reads it to confirm that the audit records were written when the backend stopped.
+
+   ```bash
+   sudo docker logs --tail 1 custodexa-backend
+   ```
+
+   Output without an error is fine. The error `configured logging driver does not support reading` means that Docker's logging settings do not let the log be read back, for example with `none`, or with `syslog` and its local cache turned off. In that case, change them before the upgrade. This ends every session, and restarting Docker can also stop other containers on the host, so plan a maintenance window.
+
+   - In Docker's configuration file, usually `/etc/docker/daemon.json`, set `log-driver` to `json-file` or `local`, and remove the `log-opts` that belong to the previous driver. To keep `syslog`, remove `cache-disabled` from `log-opts` instead. If your own compose file sets `logging` for the backend, change it there.
+   - An existing container keeps its old logging settings, so the backend has to be created again. In a package deployment, run these commands one at a time, with your own folder in place of `/opt/custodexa`. The first one asks for confirmation; answer `y`. Restarting Docker can start the services again by itself; continue with the third command.
+
+     ```bash
+     sudo /opt/custodexa/custodexa.sh stop
+     sudo systemctl restart docker
+     sudo bash -c 'cd /opt/custodexa && set -a && . ./current/images.env && set +a && docker compose --project-directory . up -d --force-recreate backend'
+     sudo /opt/custodexa/custodexa.sh start
+     ```
+
+     In other Compose deployments, restart Docker and run `docker compose up -d --force-recreate backend`.
+   - With `KEK_PROVIDER=ui` or `kms`, unseal the system. Then run the first command again.
+
+   The upgrade stops in these three cases, and the services stay stopped:
+
+   - The backend log cannot be read.
+   - The backend did not finish stopping in time and was ended by force. The screen then says only that stopping the services failed; some audit records may not have been written.
+   - Audit records could not be written to the database while the backend was stopping.
+
+   The upgrade has not changed the database at that point. Start the old version with the command on the screen, remove the cause, and upgrade again. With `--backup-ref` the screen shows only the reason: start the old version with `sudo /opt/custodexa/custodexa.sh start`, and take a new snapshot after you stop the services again.
+
+**What callers of the API see.**
+
+- **Confirming the hosts of a shared credential.** When you set or replace a bastion service account with a shared credential, the total to confirm now also counts hosts that are still waiting in unfinished deployment jobs. A script that works out this number itself can be refused with 409. The response holds the correct number.
+- **Host messages.** Requests with an API token no longer receive the message a host returned. In the job items and in the service account of an asset, `diagnostic` is always an empty string and `diagnostic_expired` is always `false`, so neither shows whether there was a message. The step and the reason code are still there.
+- **A valid token from an address that is not allowed** now receives 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED` instead of 401. See [When an API token is refused because of its source address](./deployment-topology-limits.md#when-an-api-token-is-refused-because-of-its-source-address).
+
+**Assets whose address an API token set before the upgrade carry no mark of it.** Their first connection raises the new alert "Host key first recorded via API token" only when an API token starts that connection.
+
+##### Who can no longer act on hosts they cannot view
+
+From 1.30.0, test sign-ins, host account inventories and deployment jobs also require that the account can view the asset. An account or API token can view an asset in these cases only:
+
+- The account is a super administrator or an auditor. An API token needs that role among its selected roles.
+- It has a role with asset viewing that is assigned for selected nodes, and the asset is in those nodes. **Asset viewing assigned to the whole system does not count.**
+- The account has a connection grant for the asset.
+- The account is an approver, and the asset is in its approval scope.
+
+These assignments are affected, whether they are made directly or through a user group:
+
+- A custom role with the permission to manage bastion service accounts or to inventory host accounts, but without asset viewing.
+- A custom role with one of these permissions and with asset viewing, assigned to the whole system.
+- The built-in asset administrator assigned to the whole system. Only inventories are affected, because this role cannot manage bastion service accounts.
+
+| Action | After the upgrade, on an asset the account or token cannot view |
+|---|---|
+| Start a test sign-in, or read its latest result | 404, the same as for an asset that does not exist |
+| Start an inventory, or ignore or reopen a finding | 404, the same as for an asset that does not exist |
+| Pre-check a deployment job | The asset is counted as unavailable. The response does not say which one it is |
+| Submit or retry a deployment job | One such asset is enough to refuse the whole job. The response holds only the number |
+
+These accounts could not open the asset or read its inventory in 1.29.0 either, and their asset list does not show it. The change therefore mainly affects scripts, API tokens and Terraform. In 1.29.0, API tokens could already read the latest test sign-in result and ignore or reopen findings, so automation that does this can stop working. Setting or clearing a service account, and viewing or canceling a job, work as before.
+
+##### Finding the affected accounts and API tokens
+
+Run this query on the 1.29.0 database. It only reads, and its result holds no token value or hash. Save it as `executor-access-check.sql` in the deployment folder:
+
+```sql
+WITH RECURSIVE actions (permission_key, by_login, by_token, token_needs_write) AS (
+  VALUES ('asset:executor-manage', 'Login test, host jobs', 'Read last login test result', false),
+         ('account:discover', 'Host account inventory', 'Ignore or reopen inventory findings', true)
+), grants AS (  -- roles each active account holds now, directly or through a group
+  SELECT ur.user_id, 'user' AS kind, ur.user_id AS subject_id, NULL AS group_name, ur.role_id, ur.scope_kind FROM user_roles ur
+  UNION ALL
+  SELECT m.user_id, 'user_group', ug.id, ug.name, gr.role_id, gr.scope_kind
+  FROM user_group_roles gr
+  JOIN user_groups ug ON ug.id = gr.user_group_id AND ug.deleted_at IS NULL
+  JOIN user_group_members m ON m.user_group_id = ug.id
+), counted AS (  -- roles that count: all of them for a login session (token_id 0), only the selected ones for a token
+  SELECT g.*, 0::bigint AS token_id, a.permission_key FROM grants g CROSS JOIN actions a
+  UNION ALL
+  SELECT g.*, t.id, a.permission_key
+  FROM api_tokens t
+  JOIN api_token_roles tr ON tr.api_token_id = t.id
+  JOIN grants g ON g.user_id = t.user_id AND g.role_id = tr.role_id
+  CROSS JOIN actions a
+  WHERE t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())
+    AND t.restore_generation = (SELECT restore_generation FROM authz_state WHERE id = 1)
+    AND (tr.level = 'read_write' OR NOT a.token_needs_write)
+), role_perms AS (
+  SELECT r.id AS role_id, p.permission_key FROM roles r JOIN role_permissions p ON p.role_id = r.id
+  WHERE r.deleted_at IS NULL AND r.builtin_key IS NULL
+  UNION ALL
+  SELECT r.id, k FROM roles r CROSS JOIN unnest(ARRAY['asset:view', 'account:discover']) k
+  WHERE r.deleted_at IS NULL AND r.builtin_key = 'asset_admin'
+), tree AS (  -- every node with everything below it
+  SELECT id AS root, id FROM asset_groups WHERE deleted_at IS NULL
+  UNION ALL
+  SELECT t.root, c.id FROM tree t JOIN asset_groups c ON c.parent_id = t.id AND c.deleted_at IS NULL
+), node_assets AS (
+  SELECT DISTINCT b.subject_kind, b.subject_id, b.role_id, an.asset_id
+  FROM role_binding_nodes b JOIN tree t ON t.root = b.node_id JOIN asset_nodes an ON an.node_id = t.id
+), can_act AS (
+  SELECT c.user_id, c.token_id, c.permission_key, a.id AS asset_id
+  FROM counted c JOIN role_perms p USING (role_id, permission_key) CROSS JOIN assets a WHERE c.scope_kind = 'global'
+  UNION
+  SELECT c.user_id, c.token_id, c.permission_key, n.asset_id
+  FROM counted c JOIN role_perms p USING (role_id, permission_key)
+  JOIN node_assets n ON n.subject_kind = c.kind AND n.subject_id = c.subject_id AND n.role_id = c.role_id
+  WHERE c.scope_kind = 'nodes'
+), can_see AS (
+  SELECT DISTINCT c.user_id, c.token_id, c.permission_key, n.asset_id
+  FROM counted c JOIN role_perms v ON v.role_id = c.role_id AND v.permission_key = 'asset:view'
+  JOIN node_assets n ON n.subject_kind = c.kind AND n.subject_id = c.subject_id AND n.role_id = c.role_id
+  WHERE c.scope_kind = 'nodes'
+), sees_all AS (
+  SELECT DISTINCT c.user_id, c.token_id, c.permission_key
+  FROM counted c JOIN roles r ON r.id = c.role_id AND r.deleted_at IS NULL
+  WHERE c.scope_kind = 'global' AND r.builtin_key IN ('super_admin', 'auditor')
+), affected AS (
+  SELECT x.user_id, x.token_id, x.permission_key, count(*) AS assets,
+         count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM asset_nodes an WHERE an.asset_id = x.asset_id)) AS without_node
+  FROM can_act x JOIN assets a ON a.id = x.asset_id AND a.deleted_at IS NULL
+  WHERE NOT EXISTS (SELECT 1 FROM can_see s WHERE (s.user_id, s.token_id, s.permission_key, s.asset_id) = (x.user_id, x.token_id, x.permission_key, x.asset_id))
+    AND NOT EXISTS (SELECT 1 FROM sees_all s WHERE (s.user_id, s.token_id, s.permission_key) = (x.user_id, x.token_id, x.permission_key))
+  GROUP BY 1, 2, 3
+)
+SELECT u.username AS account,
+       CASE WHEN f.token_id = 0 THEN 'login session' ELSE 'API token' END AS used_through,
+       COALESCE(t.name, '') AS token_name,
+       CASE WHEN f.token_id = 0 THEN a.by_login ELSE a.by_token END AS action,
+       f.assets AS assets_blocked,
+       f.without_node AS of_which_in_no_node,
+       (SELECT string_agg(DISTINCT r.name
+                 || CASE WHEN c.group_name IS NULL THEN ' (assigned directly' ELSE ' (through group ' || c.group_name END
+                 || CASE c.scope_kind WHEN 'global' THEN ', all system' ELSE ', selected nodes' END
+                 || CASE WHEN EXISTS (SELECT 1 FROM role_perms v WHERE v.role_id = r.id AND v.permission_key = 'asset:view')
+                         THEN ', includes asset view)' ELSE ', no asset view)' END, '; ')
+        FROM counted c JOIN role_perms p USING (role_id, permission_key) JOIN roles r ON r.id = c.role_id
+        WHERE (c.user_id, c.token_id, c.permission_key) = (f.user_id, f.token_id, f.permission_key)) AS roles_allowing_it
+FROM affected f
+JOIN users u ON u.id = f.user_id AND u.deleted_at IS NULL AND u.active AND u.kind = 'human'
+JOIN actions a USING (permission_key)
+LEFT JOIN api_tokens t ON t.id = f.token_id
+ORDER BY 1, 2 DESC, 3, 4;
+```
+
+Run it from that folder. `DB_USER` and `DB_NAME` come from `.env` (see [Backup and Restore §2.3](./backup-and-restore.md#23-how-the-shell-commands-in-this-document-obtain-deployment-variables-read-before-you-start)). With an external database, run the file with your own client.
+
+```bash
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U "${DB_USER:?}" -d "${DB_NAME:?}" \
+  < executor-access-check.sql
+```
+
+Each row is one account, signed in or using one API token, with one kind of action and the number of assets on which it can be refused after the upgrade. No rows means that nothing has to be adjusted.
+
+| Column | Meaning |
+|---|---|
+| `account` | The account name. For `API token`, the owner of the token |
+| `used_through` | `login session`: the person signed in. `API token`: a personal API token |
+| `token_name` | The name of the token; empty for a login session |
+| `action` | `Login test, host jobs`: start or read a test sign-in, and pre-check, submit or retry a deployment job. `Host account inventory`: start an inventory, ignore or reopen a finding. `Read last login test result` and `Ignore or reopen inventory findings`: the same actions as far as API tokens could already use them in 1.29.0 |
+| `assets_blocked` | The number of assets on which the action works in 1.29.0 and can be refused after the upgrade |
+| `of_which_in_no_node` | How many of these are in no node. Changing role assignments does not help for them |
+| `roles_allowing_it` | The roles that allow the action. In parentheses: assigned directly or through which group, for the whole system or for selected nodes, and whether the role includes asset viewing |
+
+- **Handle every row on its own.** An account can be fine while one of its tokens is affected, for example when the token was created without the role that gives the viewing.
+- **The query can list too many assets, but not too few.** It does not subtract connection grants and approval scopes. To check a row, sign in as that account and look at the asset list, or call `GET /api/v1/assets` with that token: the assets that are listed are not affected.
+- **For `Ignore or reopen inventory findings`, that list is not enough**, because it also counts read-only roles. Check that the token's role with asset viewing is read-write, or that the account has a connection grant or an approval scope for those assets.
+- **Tokens that are revoked, expired or ended by a restore, and accounts that are disabled or deleted, are not listed.** Run the query again if you enable an account or change roles, groups or nodes before the upgrade.
+
+##### Adjusting the role assignments
+
+Use the first way unless a token is hard to replace. A role marked `no asset view` can only be fixed the first way.
+
+| | 1. Add a role that has only asset viewing, assigned for nodes | 2. Change the existing role to an assignment for nodes |
+|---|---|---|
+| Condition | None. Keep the existing assignment | The role includes asset viewing and has no permission that works only for the whole system |
+| Other permissions of the role | Unchanged | Limited to the same nodes |
+| Deployment jobs that others started | As before. Retrying also needs viewing for every target | Can no longer be canceled or retried, unless another assignment to the whole system gives the permission to manage bastion service accounts |
+| Existing API tokens | Do not get the new role. Create the token again with both roles, both read-write if it has to change anything | Tokens with this role do not have to be created again |
+
+When only a token is affected and its owner already has a role that gives the viewing, create the token again and select that role as well. No assignment has to change.
+
+Check these three points, because an assignment for nodes does not cover them:
+
+- **Every top-level node needs its own assignment.** An assignment to a top-level node covers everything below it, but there is no single node above them all.
+- **A top-level node created later is not covered** until you assign the role for it.
+- **An asset in no node, shown under Ungrouped, is never covered.** Put it in a node first. A connection grant also makes it visible, but lets the person connect to it.
+
+Then run the query again.
+
+**Going back to 1.29.0.** The only way is to restore the backup made before the upgrade (§4.1, §4.2). **Do not start an earlier release on a database that 1.30.0 has migrated**, even if the changes look small: it does not know everything the new version writes, and it continues the deployment jobs that are still waiting. What was done on hosts does not go back with the database. Before you restore, [export the lists](#before-a-restore-or-a-rollback-keep-records) of what was done since the backup. Afterward, [compare each host](#after-restoring-a-database-backup) on them. Import files with the column `executor_credential_id` are refused by 1.29.0; use the earlier template.
 
 #### Upgrading to 1.29.0
 
@@ -711,7 +922,7 @@ Confirm at the same time:
 - **The row counts of a few business tables have been noted down**, for the "this is the same data" check in §2.5 after the upgrade:
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
     "SELECT 'users', count(*) FROM users
      UNION ALL SELECT 'sessions', count(*) FROM sessions
@@ -827,14 +1038,14 @@ The order before stopping:
      wget -qO- http://localhost:8080/metrics | grep custodexa_audit_queue_depth
    ```
 
-4. Stop the application services and leave the database running: `docker compose -f docker-compose.yml stop backend guacd frontend` (which sends SIGTERM and takes the graceful shutdown path). postgres stays up because step 5 reads the connection count from it; `up -d` in §2.5 handles it with the rest. A plain `docker compose stop` stops postgres too, and the query in step 5 then fails with `service "postgres" is not running`.
+4. Stop the application services and leave the database running: `docker compose stop backend guacd frontend` (which sends SIGTERM and takes the graceful shutdown path). postgres stays up because step 5 reads the connection count from it; `up -d` in §2.5 handles it with the rest. A plain `docker compose stop` stops postgres too, and the query in step 5 then fails with `service "postgres" is not running`.
 5. **The check for the first upgrade to a guard-bearing release** (mandatory when the source version has no single-instance guard; doing it on every later upgrade does no harm). The guard **offers no protection in this window**: the old release holds no lock, so the new one will certainly acquire it. Both items have to hold before moving to §2.5:
    - `docker compose ps` shows no backend running. If an instance was ever started on another host, or under another compose project (production and development side by side, for instance) pointing at the same database, check every one of them.
    - The application account has 0 connections on the database (`DB_USER` and `DB_NAME` come from `.env`; for how to obtain them, see
      [Backup and Restore §2.3](./backup-and-restore.md#23-how-the-shell-commands-in-this-document-obtain-deployment-variables-read-before-you-start)):
 
      ```bash
-     docker compose -f docker-compose.yml exec -T postgres \
+     docker compose exec -T postgres \
        psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
        "SELECT count(*) FROM pg_stat_activity
         WHERE datname = current_database() AND usename = current_user
@@ -909,7 +1120,7 @@ When upgrading to a version that **introduces no new migration** (the database h
 所有 migrations 都已執行，無需更新
 ```
 
-**When upgrading to a version that introduces new incremental migrations**, each one applied adds a line `執行 migration: <version> (<name>)`, and that increment is applied within a single transaction. A missing line means that increment **did not run** (usually because the source version already contained it), which is not an anomaly. The log lines for this release's seventy-one increments read verbatim:
+**When upgrading to a version that introduces new incremental migrations**, each one applied adds a line `執行 migration: <version> (<name>)`, and that increment is applied within a single transaction. A missing line means that increment **did not run** (usually because the source version already contained it), which is not an anomaly. The log lines for this release's seventy-three increments read verbatim:
 
 ```
   執行 migration: 20260824_audit_export_jobs (audit_export_jobs)
@@ -983,6 +1194,8 @@ When upgrading to a version that **introduces no new migration** (the database h
   執行 migration: 20261224_executor_host_item_account_origin (executor_host_item_account_origin)
   執行 migration: 20261224_executor_host_item_provision_origin (executor_host_item_provision_origin)
   執行 migration: 20261224_executor_host_item_provision_ref (executor_host_item_provision_ref)
+  執行 migration: 20261225_executor_token_access (executor_token_access)
+  執行 migration: 20261226_executor_bulk_operations (executor_bulk_operations)
 ```
 
 `20260825_evidence_offsite` creates the two offsite storage tables (the settings generation table and the custody ledger) and adds two columns each to sessions and export jobs. **It is purely additive, with no data backfill and no codec dependency**, so its duration is independent of how much data you hold.
@@ -1313,7 +1526,7 @@ When an asset has a bastion service account configured, password changes that ta
 
 From 1.29.0, the platform can prepare Linux hosts that it manages over SSH: it creates the bastion service account, installs its public key and writes its sudo rules. This is the recommended way. For Unix hosts, and for Linux hosts that do not meet the requirements below, prepare the account by hand as described at the end of this section.
 
-Setting up a service account, testing its sign-in, and starting, viewing, canceling or retrying deployment jobs are done only in the web interface. Personal API tokens cannot do these.
+You can do this in the web interface. From 1.30.0, a personal API token can also set up a service account, test its sign-in, and start, view, cancel or retry deployment jobs. Before you give a token this ability, read [What a read-write token can make the platform do](./deployment-topology-limits.md#what-a-read-write-token-can-make-the-platform-do).
 
 ##### What each action does
 
@@ -1323,6 +1536,7 @@ Setting up a service account, testing its sign-in, and starting, viewing, cancel
 | **Take over this account** | For one host at a time. Adds the platform's public key and sudo rules to an account that already exists. Its password and other keys stay. |
 | **Redeploy** | Writes the current public key and the sudo rules again. An account that is missing on the host is created again. **On an account the platform created, all other keys are removed.** On an account that was taken over, they stay. |
 | **Remove from host** | Removes the rule file the platform wrote and the platform public keys it can identify. A rule file whose content does not match stays on the host. **It can also delete the account with its home folder, whichever source the asset shows.** Check the account on the host and back up its data first; see [Removing the account from a host](#removing-the-account-from-a-host). |
+| **Attach a shared credential** | Sets the service account of several assets on the platform, with one credential from the library. Writes nothing to the hosts; see [Using a shared key you already have](#using-a-shared-key-you-already-have). |
 | **Clear** | Changes only the platform. The account, key and rules stay on the host, and **Remove from host** is no longer available for it. |
 
 An account the platform creates is named `custodexa-exec` unless you choose another name. It has no usable password, and its home folder is open only to itself. The platform also tries to turn off the password and account expiry set for it on the host itself; hosts with an expiry policy have not been verified. Its comment field holds `Custodexa executor` and an identifier. The platform recognizes the account by this field, so do not edit it.
@@ -1361,6 +1575,25 @@ For many hosts:
 3. Choose **Next: pre-check**. Read how many hosts will run, why others are skipped, and how many are connected to for the first time. This check uses platform data only.
 4. Choose **Next: confirm and submit**, and submit. The job page under **Account deployment** shows the result of each host.
 5. Correct the cause on the hosts that failed, then choose **Retry…** on the job page. A batch does not take over existing accounts. Handle those hosts one at a time from the asset.
+
+##### Using a shared key you already have
+
+If your team has already prepared the same account on many hosts, or wants to use one key for all of them, store the key once and attach it to the assets. Attaching sets the bastion service account on the platform only. It writes nothing to the hosts.
+
+1. In the **Credential library**, create a shared credential for SSH with the account name and the private key. A password also works.
+2. Attach it in one of these ways:
+   - **Together with new assets.** In the import file, enter the ID of the credential in the column `executor_credential_id`. The column is optional and only for `ssh` assets. The account name comes from the credential. The import does not connect to any host and starts no job, and if one row fails, nothing is created. The row number in an error message is the one the spreadsheet shows, also when the file has empty rows.
+   - **To assets you already have.** In **Assets**, select up to 500 hosts, choose **Bastion service account**, then **Attach a shared credential**. Hosts that already have a bastion service account are skipped, not overwritten. **After attaching, run the test sign-in and inventory** is selected by default. Clear it if the accounts are not ready on the hosts.
+3. Confirm the total number of hosts that will use the credential. The number includes the hosts that already use it and those waiting in other jobs. If it changes before you submit, nothing is written and you confirm the new number.
+4. Continue according to the state of the hosts:
+   - The account is ready: choose **Test sign-in and inventory only** for the hosts that have not been tested yet.
+   - The account does not exist yet: choose **Redeploy**, and the platform creates it with this key. This needs a private key whose public key is stored in the credential, and an account name of up to 32 lowercase letters, digits, hyphens and underscores that starts with a letter or an underscore. For any other credential, prepare the account by hand.
+
+Both ways need the permission to manage bastion service accounts for the target assets, and the permission to attach the credential. If a permission covers only some nodes, an import needs at least one node it covers for every asset that fills in the column. This applies to each of the two permissions. Otherwise the whole import is refused.
+
+- **The credential opens every host it is attached to.** Anyone who obtains it can use it on all of them. A key for each host limits this to one host.
+- **The test sign-in connects to the hosts.** On a host without a recorded fingerprint, the platform records the one it sees and signs in with this credential; see [The sign-in account](#the-sign-in-account). With a password, the password itself is sent.
+- **A refused password stops the job only after five hosts in a row**, counted in the order they finish. The hosts still waiting are then not attached. A host that signs in, or that cannot be reached, starts the count again, so in a mixed batch many more hosts can receive a wrong password. If a directory service checks the account for all hosts, the refusals can add up there and lock the account. Try a few hosts first, and check the password before you retry.
 
 ##### Host requirements
 
@@ -1407,7 +1640,7 @@ The platform signs in to the host with an existing account to do this work. It u
 
 - **The first connection sends its secret.** When the platform has no fingerprint for a host, it records the one it sees and signs in at once with the account's password or key. A password is therefore sent to whatever answers at that address. The check before you submit shows how many hosts this applies to. Make the first connection from a trusted network, and confirm the addresses first. If a recorded fingerprint does not match, the platform refuses before sending any secret.
 - **Wrong passwords count toward lockout.** Each action sends the password to sudo at most once, but the host may count one wrong password as two failures. On a host with a low lockout threshold, two failed actions can lock the account. Check the password before you retry.
-- **Try a shared account on one host first.** When many hosts use the same sign-in account, confirm the password on one host before you submit the whole batch. A job stops by itself when the five hosts that finished most recently all failed on authentication: the sign-in was refused, sudo refused the password, or a test sign-in with a password was refused. A test sign-in refused with a key does not count. Stopping cancels only the hosts still waiting, and up to two more may be in progress. If every host is refused from the start, up to seven hosts are reached. If some hosts succeed first, the total is higher. If a directory service locks the account centrally, these failures may add up.
+- **Try a shared account on one host first.** When many hosts use the same sign-in account, confirm the password on one host before you submit the whole batch. A job stops by itself when the five hosts that finished most recently all failed on authentication. A host in between that succeeds or cannot be reached starts the count again. These failures count: the sign-in was refused, sudo refused the password, or a test sign-in with a password was refused. A test sign-in refused with a key does not count. Stopping cancels only the hosts still waiting, and up to two more may be in progress. If every host is refused from the start, up to seven hosts are reached. If some hosts succeed first, the total is higher. If a directory service locks the account centrally, these failures may add up.
 - **An account without sudo rights leaves a trace.** The host records an unauthorized sudo attempt and, depending on its settings, may notify its administrator. The check before you submit does not connect to the host, so it cannot tell you this in advance.
 - **sudo input and output logging.** If the host records sudo input, the log keeps the whole script the platform sent, including the service account name, its public key, its identifier and any source addresses. When sudo asks for a password, the password goes to sudo itself and is not in this log.
 - **Do not rename this account on the platform while a job is running.** The platform may sign in with the new name while the audit record shows the old one.
@@ -1476,10 +1709,11 @@ An account that was taken over normally stays on the host after step 2. The host
 - **"Writing to the host failed: …".** Writing had started, so the account, the public key or the rules may already have changed. Read the host's message, and check the account, its `authorized_keys` and the rule file on the host. Correct the cause, then retry.
 - **"Interrupted: the result on the host is unknown", or a message that the host timed out, was too slow or was asked to stop.** The work may be partly or fully done. Retry; the platform checks the host before it continues.
 - **The service restarted while an inventory was still running.** The job only starts the inventory; the inventory then runs on its own. A restart interrupts it, and **Retry…** does not start it again. After a restart, check the inventory result on the asset. If it was interrupted, start another inventory there.
+- **"Stopped: API token no longer valid".** The job was started with an API token that has been revoked or has expired, or its account can no longer be used. The hosts still waiting were canceled, and the platform did not connect to them. Have someone with the permission choose **Retry…**, or submit the hosts again with another token.
 - **Too many attempts in a short time.** Test sign-ins and inventories for the same host and account name share a limit. Repeating an operation within a few minutes can reach it. In a job that creates or redeploys, the work on the host is already done at that point. A **Test sign-in and inventory** job does not write to the host at all. Wait a few minutes, then retry.
 - **The host refuses connections for a while.** OpenSSH 9.8 and later has a protection that refuses a source for a while after several failed sign-ins from it in a short time. Some distributions turn it on by default, such as Oracle Linux 9 and Rocky Linux 9. In a test on Oracle Linux 9.9 (OpenSSH 9.9p1), sign-in worked again after about 20 seconds. With the default values, it lasts at most 10 minutes for one source. The platform shows only "Could not reach the host", and a password or key change may show "Signing in to the target with the current credential failed". The credential may still be correct. First look for `penalty` in the host's sshd log. If it is there, correct the account or key, wait a while, then retry. If this happens often, the host administrator can consider exempting the platform's address with `PerSourcePenaltyExemptList` in `sshd_config`. That source is then no longer covered by this protection.
 - **Where you retry matters.** **Retry…** on the job page continues with the test sign-in and the inventory when the host step succeeded and the platform still has the same service account. If the job applied the source list and the test sign-in was refused, it writes to the host again. **Retry this host** on the asset redeploys an account that is already deployed, so it also writes to the host again.
-- **The service account was replaced, renamed or cleared after the job was submitted.** If the host already had a service account when the job was submitted, the job works only on that account. This also applies to a job that continues an unfinished creation, and to a creation once it has set up the account on the platform. If it finds a replacement or a new name before it connects, it stops for that host without connecting or changing anything there. If the account was cleared, the host is normally skipped, and the account is not created again. Rotating the password or key does not count as a change. Except for a removal, **Retry…** still refers to the earlier account, so the job stops for that host again. To work on the current account, or to create one again, submit a new job. For a removal, retrying asks you to confirm again and then uses the current account.
+- **The service account was replaced, renamed or cleared after the job was submitted.** If the host already had a service account when the job was submitted, the job works only on that account. This also applies to a job that continues an unfinished creation, and to a creation once it has set up the account on the platform. If it finds a replacement or a new name before it connects, it stops for that host without connecting or changing anything there. If the account was cleared, the host is normally skipped, and the account is not created again. Rotating the password or key does not count as a change. Except for a removal, **Retry…** still refers to the earlier account, so the job stops for that host again. To work on the current account, or to create one again, submit a new job. A job that attaches a shared credential is different: if the account was cleared before you choose **Retry…**, the credential is attached again. For a removal, retrying asks you to confirm again and then uses the current account.
 - **"A leftover temporary file sits next to the host's account files".** This can happen on BusyBox hosts when an account tool was killed. While the file is there, no password can be changed and no account created on that host. Have the host administrator make sure that nothing else is editing accounts, delete the file named in the host's message (for example `/etc/passwd+`), then retry.
 - **A shared key left in the credential library.** If you chose to create a shared key and the host step failed on every host, the key stays in the library. Retrying the same job uses it again. A new job creates another only if you choose **Create a shared key** again. An administrator decides whether to delete it. Before deleting it, make sure that no host in the job shows an unknown result, and that you will not retry the job.
 
@@ -1491,6 +1725,43 @@ After a database restore or a rollback, the platform may no longer have a record
 - From the host: the whole line that `getent passwd <account name>` prints, and the content of `/etc/sudoers.d/custodexa-executor`.
 
 **These notes only show whether something has changed since you wrote them down.** They do not prove who created the account.
+
+Also export two lists for the time since the backup, while the current version still has its data. The first holds the hosts of the deployment jobs. The second holds the assets created since then, imported ones included, and the assets whose bastion service account was set or changed. Run the commands in the deployment folder, and replace the time with that of the backup, including the time zone. `DB_USER` and `DB_NAME` come from `.env`. With an external database, run the queries with your own client.
+
+```bash
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -v since='2026-01-31 02:00+00' \
+  -U "${DB_USER:?}" -d "${DB_NAME:?}" > host-jobs-since-backup.csv <<'SQL'
+COPY (
+  SELECT j.id AS job, j.action, j.created_at AS submitted_at, j.initiated_by_name AS submitted_by,
+         a.name AS asset, a.host, COALESCE(e.username, j.account_name) AS service_account,
+         i.status, i.reason_code, i.started_at, i.ended_at
+  FROM executor_host_jobs j
+  JOIN executor_host_job_items i ON i.job_id = j.id
+  LEFT JOIN assets a ON a.id = i.asset_id
+  LEFT JOIN asset_accounts e ON e.id = i.executor_account_id
+  WHERE j.created_at >= :'since' OR i.updated_at >= :'since'
+  ORDER BY j.id, a.name
+) TO STDOUT WITH (FORMAT csv, HEADER);
+SQL
+
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -v since='2026-01-31 02:00+00' \
+  -U "${DB_USER:?}" -d "${DB_NAME:?}" > assets-since-backup.csv <<'SQL'
+COPY (
+  SELECT a.name AS asset, a.protocol, a.host, a.port, a.created_at AS asset_created_at,
+         e.username AS service_account, e.created_at AS service_account_set_at,
+         p.origin, p.state, p.deployed_at
+  FROM assets a
+  LEFT JOIN asset_accounts e ON e.asset_id = a.id AND e.purpose = 'executor' AND e.deleted_at IS NULL
+  LEFT JOIN executor_host_provisions p ON p.asset_account_id = e.id
+  WHERE a.deleted_at IS NULL AND (a.created_at >= :'since' OR e.updated_at >= :'since')
+  ORDER BY a.name
+) TO STDOUT WITH (FORMAT csv, HEADER);
+SQL
+```
+
+In the column `action` of the first list, `provision` means create or take over, `attach` means attach a shared credential, and `verify` means test sign-in and inventory only. Keep both files outside the folders that a restore replaces. They hold host names, addresses and account names, but no passwords or keys.
 
 ##### Withdrawing access by hand
 
@@ -1505,12 +1776,13 @@ Other keys and passwords of the account keep working. If the account itself has 
 
 ##### After restoring a database backup
 
-The hosts keep their current state, while the platform goes back to the time of the backup. Compare the hosts that were deployed, removed or redeployed after that time:
+The hosts keep their current state, while the platform goes back to the time of the backup. Use the [two lists you exported before the restore](#before-a-restore-or-a-rollback-keep-records), and compare every host that was deployed, removed or redeployed after that time. Compare hosts whose result was failed, interrupted or in progress too, because part of the work may have been done:
 
 | After the backup, the host was | What you see | What to do |
 |---|---|---|
 | Deployed | The platform has no record of the account. Creating it again stops because the name already exists. | Have the host administrator confirm whose account it is. If the platform may use it, choose **Take over this account** on that asset. The public key from before the restore stays in `authorized_keys` until you delete it. If nobody can confirm it, keep the account and do not take it over; see [Withdrawing access by hand](#withdrawing-access-by-hand). |
 | Removed | The platform still lists the account, and its sign-in fails. | Check on the host whether an account with this name exists now, and whose it is. If there is none, redeploy to create it again, or use **Remove from host** to clear the record. A home folder left behind can be deleted at that point, so back up its data first. |
+| Only given a service account on the platform, by import or by attaching a shared credential | The platform has no record of the service account, and an imported asset is missing. The host has not changed. | First check which version runs after the restore, and whether the credential is still in the library. If it is not, create it again. **It can get another ID**, so check its name, account name and current ID before you use it. Import only the assets that are missing. On 1.30.0, put the current ID in the import file, or select the credential and attach it again. On 1.29.0, use the earlier import template, then set the bastion service account on each asset. |
 | Given a new key or source restriction | The sign-in may fail, or the restriction shown differs from the host. | Compare the account on the host with your notes. If it has changed, have the host administrator find out why before you redeploy. For an account that was taken over, also check `authorized_keys` for lines that are no longer needed. |
 
 ##### Going back to a release before 1.29.0
@@ -1582,7 +1854,7 @@ A brand-new empty database instead shows the baseline actually running, printing
   baseline schema 已建立：<N> 條 DDL、<M> 條內建告警規則
 ```
 
-**Stop immediately**: `docker compose -f docker-compose.yml stop`, do not sign in, do not let users in, and make no writes. The cause is almost always the square described in §2.2: `DATA_PATH` in `.env` is a relative path while the new source tree is in a different directory. The original data is still in the original directory with not a bit touched; point `DATA_PATH` back at it (or make it absolute) and start over, and simply delete the empty data just created under the wrong directory. Only carrying on begins accumulating new data in the wrong directory.
+**Stop immediately**: `docker compose stop`, do not sign in, do not let users in, and make no writes. The cause is almost always the square described in §2.2: `DATA_PATH` in `.env` is a relative path while the new source tree is in a different directory. The original data is still in the original directory with not a bit touched; point `DATA_PATH` back at it (or make it absolute) and start over, and simply delete the empty data just created under the wrong directory. Only carrying on begins accumulating new data in the wrong directory.
 
 **This failure has no error signal**: the backend starts normally, `/health` returns ok, and the frontend comes up too, only with nothing in the database. All five of the first items in §2.7 pass.
 (Deployments using interface-entry mode (mode B) have one indirect signal: an empty database has no existing KEK, so the screen asks to **initialize** a KEK rather than to unseal. If you see that, do not initialize; go back and check `DATA_PATH` first. Modes A and C do not even have that signal.)
@@ -1591,12 +1863,12 @@ The equivalent check without reading the log, both lines run once each:
 
 ```bash
 # 1. Are the rows that existed before the upgrade still there
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
   "SELECT version FROM schema_migrations ORDER BY version"
 
 # 2. Do the business row counts match the numbers noted before the backup in §2.1
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
   "SELECT 'users', count(*) FROM users
    UNION ALL SELECT 'sessions', count(*) FROM sessions
@@ -1615,7 +1887,7 @@ The containers come up, `/health` answers, and **every business route answers 50
 1. **Check the startup log for the two lines about the delegated settings.** One reports which values were read from `.env` into the database; the other lists the keys that no longer take effect. Neither prints a value.
 
    ```bash
-   docker compose -f docker-compose.yml logs backend | grep KEKTopology
+   docker compose logs backend | grep KEKTopology
    ```
 
    No line at all means either that the topology was already set in the database, or that `.env` held none of the non-secret keys. Nothing has to be read in for the unseal to work; the next step shows what the system actually holds.
@@ -1748,7 +2020,7 @@ Joining `pg_locks` and `pg_stat_activity` on the lock key is the authoritative q
 [Backup and Restore §2.3](./backup-and-restore.md#23-how-the-shell-commands-in-this-document-obtain-deployment-variables-read-before-you-start)):
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c "
 SELECT a.pid, a.usename, a.application_name, a.backend_start, a.state, a.state_change
 FROM pg_locks l
@@ -1956,7 +2228,7 @@ A package deployment, including one converted by an earlier release, goes back w
 
 To go back to an older version after an upgrade, you deploy the old version's images and then restore the pre-upgrade backup; the procedure is §4.2.
 
-This release's database has the schema baseline (`20260816_schema_baseline`) and the seventy-one increments after it.
+This release's database has the schema baseline (`20260816_schema_baseline`) and the seventy-three increments after it.
 Thirty-two of them are listed here (`20260824_audit_export_jobs`, `20260825_evidence_offsite`, `20260826_source_ip_forensics`,
 `20260826_db_query_console`, `20260903_security_policies_value_text`,
 `20260903_rotation_evidence_report`, `20260904_windows_local_account_rotation`, `20260905_account_batch_rotation`, `20260906_credential_library`,
@@ -1970,7 +2242,7 @@ Thirty-two of them are listed here (`20260824_audit_export_jobs`, `20260825_evid
 `20260929_notification_channel_min_severity`, `20260930_identity_group_mappings`, `20261012_daily_review_signoff`,
 `20261115_user_group_name_live_unique`).
 
-The other thirty-nine increments are not in the list above because none of them offers a production downgrade path: the eighteen migrations of 1.18.0 (`20261016_authz_permission_model`, `20261017_permission_state_attestation`, `20261017_permission_state_event_integrity`, `20261017_role_definitions`, `20261018_system_security_alerts`, `20261019_asset_host_key_address`, `20261020_mapping_observation_times`, `20261018_checkpoint_v4_attestation`, `20261022_credential_job_authorization`, `20261023_credential_recovery_alert`, `20261024_system_alert_delivery_key`, `20261025_host_key_mismatch`, `20261026_security_policy_floor_raises`, `20261027_credential_host_identity`, `20261028_user_release_guidance`, `20261029_credential_ownership`, `20261031_change_secret_scope_columns`, `20261101_scoped_template_builtin_keys`), the six migrations of 1.21.0 (`20261102_db_account_rotation`, `20261102_host_account_inventory`, `20261102_asset_account_purpose`, `20261103_asset_account_executor_source`, `20261103_change_secret_execution_method` and `20261103_executor_login_checks`), the migration of 1.22.0 (`20261105_keystroke_records`), the migration of 1.24.0 (`20261113_api_tokens`), the migration of 1.26.0 (`20261118_api_token_role_level`), the four migrations of 1.27.0 (`20261120_notification_delivery_layer`, `20261121_notification_delivery_last_failed`, `20261121_notification_delivery_ended_at` and `20261121_targeted_notification`), the two migrations of 1.28.0 (`20261201_webauthn` and `20261201_passkey_admin_alert_mark`), and the six migrations of 1.29.0 (`20261221_system_alert_skipped_channels`, `20261222_executor_host_jobs`, `20261224_executor_host_source_mode`, `20261224_executor_host_item_account_origin`, `20261224_executor_host_item_provision_origin` and `20261224_executor_host_item_provision_ref`). A database that has applied them cannot be taken back by pointing the management script at the previous version; restore the pre-upgrade backup (see "Upgrading to 1.18.0", "Upgrading to 1.21.0", "Upgrading to 1.22.0", "Upgrading to 1.24.0", "Upgrading to 1.26.0", "Upgrading to 1.27.0", "Upgrading to 1.28.0" and "Upgrading to 1.29.0" in §2.0). Going back to a release before 1.18.0 also needs `JWT_SECRET` replaced and long-lived sign-ins revoked, as described there.
+The other forty-one increments are not in the list above because none of them offers a production downgrade path: the eighteen migrations of 1.18.0 (`20261016_authz_permission_model`, `20261017_permission_state_attestation`, `20261017_permission_state_event_integrity`, `20261017_role_definitions`, `20261018_system_security_alerts`, `20261019_asset_host_key_address`, `20261020_mapping_observation_times`, `20261018_checkpoint_v4_attestation`, `20261022_credential_job_authorization`, `20261023_credential_recovery_alert`, `20261024_system_alert_delivery_key`, `20261025_host_key_mismatch`, `20261026_security_policy_floor_raises`, `20261027_credential_host_identity`, `20261028_user_release_guidance`, `20261029_credential_ownership`, `20261031_change_secret_scope_columns`, `20261101_scoped_template_builtin_keys`), the six migrations of 1.21.0 (`20261102_db_account_rotation`, `20261102_host_account_inventory`, `20261102_asset_account_purpose`, `20261103_asset_account_executor_source`, `20261103_change_secret_execution_method` and `20261103_executor_login_checks`), the migration of 1.22.0 (`20261105_keystroke_records`), the migration of 1.24.0 (`20261113_api_tokens`), the migration of 1.26.0 (`20261118_api_token_role_level`), the four migrations of 1.27.0 (`20261120_notification_delivery_layer`, `20261121_notification_delivery_last_failed`, `20261121_notification_delivery_ended_at` and `20261121_targeted_notification`), the two migrations of 1.28.0 (`20261201_webauthn` and `20261201_passkey_admin_alert_mark`), the six migrations of 1.29.0 (`20261221_system_alert_skipped_channels`, `20261222_executor_host_jobs`, `20261224_executor_host_source_mode`, `20261224_executor_host_item_account_origin`, `20261224_executor_host_item_provision_origin` and `20261224_executor_host_item_provision_ref`), and the two migrations of 1.30.0 (`20261225_executor_token_access` and `20261226_executor_bulk_operations`). A database that has applied them cannot be taken back by pointing the management script at the previous version; restore the pre-upgrade backup (see "Upgrading to 1.18.0", "Upgrading to 1.21.0", "Upgrading to 1.22.0", "Upgrading to 1.24.0", "Upgrading to 1.26.0", "Upgrading to 1.27.0", "Upgrading to 1.28.0", "Upgrading to 1.29.0" and "Upgrading to 1.30.0" in §2.0). Going back to a release before 1.18.0 also needs `JWT_SECRET` replaced and long-lived sign-ins revoked, as described there.
 
 **The `Down` of an incremental migration is not a production rollback method**, which is this product's consistent position and does not change as versions come and go: `Down` restores **structure**, not data. Whatever was in the columns and tables it drops has no second source afterwards; on a later upgrade those columns reappear empty, which looks like they came back while in fact it is a new, empty structure. The only option that belongs in a rollback plan is **restoring the pre-upgrade backup**. The specific cost of each is below.
 
@@ -1983,7 +2255,7 @@ The baseline's `Down` always returns a refusal error. What it creates is **the e
 Deployments that have used offsite storage **must export the ledger listing before a rollback and keep it with the backup set**:
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_dump --data-only -t offsite_objects -U "${DB_USER:?}" -d "${DB_NAME:?}" \
   > "custodexa-offsite-ledger-$(date +%Y%m%d-%H%M).sql"
 ```
@@ -1993,7 +2265,7 @@ Two more consequences of a rollback to know first:
 - **Recordings whose local cache copy has been cleared cannot be played on the old version**: the old version has no offsite retrieval path, and the local file has already been cleared per the retention settings. Before the rollback, confirm how many are affected and tell the people concerned, either on the "Offsite storage" page on the admin side or with a one-line count:
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -tAc \
     "SELECT count(*) FROM offsite_objects WHERE state = 'local_purged'"
   ```
@@ -2015,7 +2287,7 @@ After a later upgrade those lists are empty and the baseline is empty: **source 
 So **before a rollback, confirm the pre-upgrade backup contains the whole `session_commands` table**. A complete logical backup contains it anyway (the backup procedure in §2.1 is a complete backup), so all there is to do here is confirm it once before restoring:
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_restore --list < "<the pre-upgrade backup file>" | grep 'TABLE DATA public session_commands'
 ```
 
@@ -2070,7 +2342,7 @@ it is for development databases only.** Three things go with it, and they are no
   before any rollback** and keep the export with the backup set:
 
   ```bash
-  docker compose -f docker-compose.yml exec -T postgres \
+  docker compose exec -T postgres \
     pg_dump --data-only -t group_role_mappings -U "${DB_USER:?}" -d "${DB_NAME:?}" \
     > "custodexa-group-role-mappings-$(date +%Y%m%d-%H%M).sql"
   ```
@@ -2103,7 +2375,7 @@ therefore contains all four tables. **Before rolling back to a version that pred
 export the self-built groups and the notes** and keep the export with the backup set:
 
 ```bash
-docker compose -f docker-compose.yml exec -T postgres \
+docker compose exec -T postgres \
   pg_dump --data-only -t policy_groups -t policy_clauses -t policy_clause_controls \
     -t policy_clause_annotations -U "${DB_USER:?}" -d "${DB_NAME:?}" \
     > "custodexa-policy-groups-$(date +%Y%m%d-%H%M).sql"
@@ -2167,6 +2439,8 @@ A database from across a baseline generation cannot even start the new version (
 **A delegated deployment does the `.env` work in §4.1 before step 2.** The topology values have to be in `.env` before the old version starts, because that is the only place it looks for them.
 
 **When rolling back from 1.29.0 or later to an earlier version, first ask users to save the files they still need from Shared, and confirm that they have.** Do this before step 1. Stopping the services ends every session, and the platform then tries to delete its files.
+
+**When rolling back from 1.29.0 or later, export the lists of what was done on hosts since the backup.** Do this before step 1 too, because the restore removes these records from the platform. The commands are in [Before a restore or a rollback: keep records](#before-a-restore-or-a-rollback-keep-records). After the restore, compare each host on the lists as described in [After restoring a database backup](#after-restoring-a-database-backup).
 
 1. Stop all services. **Confirm the guard-bearing release has stopped before the rollback**: `docker compose ps` shows no backend running, and the connection count query in step 5 of §2.3 reads 0. If the rollback target has no guard, the old release holds no lock and old and new coexisting are not stopped; the evidence for this step is only those two items.
 

@@ -3422,7 +3422,8 @@
         "main.AgentRouteAllowlist",
         "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
         "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).RegisterRoutes.AuthMiddleware.func1",
-        "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).MountRoutes.EnforceRegistry.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).MountRoutes.RequireAssetVisibleOrManaged.requireAssetVisible.func2",
         "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).Get-fm"
       ]
     },
@@ -6815,6 +6816,7 @@
         "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).RegisterRoutes.AuthMiddleware.func1",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).MountRoutes.EnforceRegistry.func1",
+        "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).MountRoutes.RequireAssetVisibleOrManaged.requireAssetVisible.func2",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).Ignore-fm"
       ]
     },
@@ -6832,6 +6834,7 @@
         "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).RegisterRoutes.AuthMiddleware.func1",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).MountRoutes.EnforceRegistry.func1",
+        "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).MountRoutes.RequireAssetVisibleOrManaged.requireAssetVisible.func2",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).Reopen-fm"
       ]
     },
@@ -6849,6 +6852,7 @@
         "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).RegisterRoutes.AuthMiddleware.func1",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).MountRoutes.EnforceRegistry.func1",
+        "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).MountRoutes.RequireAssetVisibleOrManaged.requireAssetVisible.func2",
         "github.com/custodexa/backend/internal/api.(*HostInventoryHandler).Initiate-fm"
       ]
     },
@@ -6899,7 +6903,8 @@
         "main.AgentRouteAllowlist",
         "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
         "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).RegisterRoutes.AuthMiddleware.func1",
-        "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).MountRoutes.EnforceRegistry.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).MountRoutes.RequireAssetVisibleOrManaged.requireAssetVisible.func2",
         "github.com/custodexa/backend/internal/api.(*ExecutorLoginCheckHandler).Run-fm"
       ]
     },

@@ -3,7 +3,7 @@ import { isWindowsFamily } from '@/constants/assetExecutor'
 // 專用帳號主機部署的列舉與上限。值與後端一致，完備性由單元測試對照後端常數。
 // 原因碼不在這裡列舉：分組、台數與能不能重試都由伺服器回，前端只查說明文字。
 
-export const HOST_JOB_ACTIONS = ['provision', 'redeploy', 'remove', 'verify']
+export const HOST_JOB_ACTIONS = ['provision', 'redeploy', 'remove', 'verify', 'attach']
 export const HOST_ITEM_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'skipped', 'cancelled', 'interrupted']
 export const HOST_KEY_SOURCES = ['generate', 'generate_shared', 'shared']
 export const HOST_FLAGS = [
@@ -23,9 +23,11 @@ const ACTION_STEPS = {
   provision: ['register', 'connect', 'host', 'login_check', 'inventory'],
   redeploy: ['connect', 'host', 'login_check'],
   remove: ['connect', 'host', 'clear'],
+  attach: ['register', 'login_check', 'inventory'],
   verify: ['login_check', 'inventory'],
 }
 export function hostJobSteps(action, runInventory = true) {
+  if (action === 'attach' && runInventory === false) return ['register']
   const steps = ACTION_STEPS[action] || []
   return runInventory === false ? steps.filter((s) => s !== 'inventory') : steps
 }
@@ -49,7 +51,18 @@ export const allSucceeded = (job) =>
  * 工作狀態標籤。全部成功才算「已完成」用成功色；結束而有失敗、中斷或略過的寫「已結束」用中性色，
  * 免得把沒做完的工作讀成成功。有看不到的台數時不知道它們的結果，同樣不寫「已完成」。
  */
+export const TOKEN_REASONS = {
+  EXECUTOR_HOST_TOKEN_REVOKED: 'revoked',
+  EXECUTOR_HOST_TOKEN_EXPIRED: 'expired',
+  EXECUTOR_HOST_TOKEN_OWNER_DISABLED: 'ownerDisabled',
+  EXECUTOR_HOST_TOKEN_RESTORED: 'restored',
+  EXECUTOR_HOST_TOKEN_SCOPE_LOST: 'scopeLost',
+}
+export const isTokenReason = code => Object.hasOwn(TOKEN_REASONS, code)
+export const isTokenStop = code => isTokenReason(code) && TOKEN_REASONS[code] !== 'scopeLost'
+
 export function jobStatusView(job) {
+  if (isTokenStop(job?.stop_reason)) return { key: 'tokenStopped', type: 'warning' }
   const status = job?.status
   if (status === 'running') return { key: 'running', type: 'primary' }
   if (job?.stop_reason) return { key: 'stopped', type: 'warning' }

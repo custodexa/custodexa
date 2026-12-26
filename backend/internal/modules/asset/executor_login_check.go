@@ -34,6 +34,8 @@ var (
 	ErrExecutorCheckInternal = errors.New("executor check: internal error")
 	// ErrExecutorCheckAssetNotFound 資產不存在。
 	ErrExecutorCheckAssetNotFound = errors.New("executor check: asset not found")
+	// ErrExecutorCheckAPITokenInvalid 等候互斥期間，發起的 API token 已不能再使用；沒有取用憑證，也沒有連線。
+	ErrExecutorCheckAPITokenInvalid = errors.New("executor check: api token no longer valid")
 )
 
 const (
@@ -65,6 +67,9 @@ type ExecutorLoginCheckService struct {
 	hostKeys *HostKeyService
 	auditTx  port.TxSink
 	limiter  *executorCheckLimiter
+	// tokens、scope 取得互斥之後重驗發起者用，見 UseInitiatorRecheck
+	tokens APITokenRecheckPort
+	scope  ExecutorScopePort
 
 	// 以下僅供測試注入
 	lockWait      time.Duration
@@ -84,6 +89,47 @@ func NewExecutorLoginCheckService(db *gorm.DB, resolver inventoryExecutorResolve
 		return cb
 	}
 	return s
+}
+
+// UseInitiatorRecheck 注入 API token 的重驗與專用帳號管理的範圍判定。組裝根在受理請求之前呼叫一次；沒有注入時，
+// 直接發起的測試登入不取用憑證、不連線，以內部錯誤結束。
+func (s *ExecutorLoginCheckService) UseInitiatorRecheck(tokens APITokenRecheckPort, scope ExecutorScopePort) {
+	s.tokens, s.scope = tokens, scope
+}
+
+// recheckInitiator 取得互斥之後、取用憑證之前重驗發起者：等互斥最長可達數秒，這段期間撤銷的 token、停用的帳號與
+// 撤回的授權都不再連線。由 API token 發起的先看 token 是否仍可使用，再以它當下授權的角色判定專用帳號管理是否涵蓋
+// 這台資產；由人發起的以帳號當下的授權做同一個判定。
+//
+// 不成立時回錯誤，endResult 是結束稽核的結果。由主機動作的工作執行的不在這裡判定：發起者在每一台開始之前已重驗，
+// 開始之後照既定步驟做完。
+func (s *ExecutorLoginCheckService) recheckInitiator(actor InventoryActor, assetID uint) (endResult string, err error) {
+	if actor.HostJobID != 0 {
+		return "", nil
+	}
+	if s.scope == nil {
+		return model.ExecutorCheckEndInterrupted, fmt.Errorf("%w: %v", ErrExecutorCheckInternal, ErrExecutorScopePortMissing)
+	}
+	var tokenID *uint
+	denied := model.ExecutorHostAuthorizationRevoked
+	if actor.APIToken.ID != 0 {
+		tokenID, denied = &actor.APIToken.ID, model.ExecutorHostTokenScopeLost
+	}
+	ctx, stop, err := recheckAPIToken(backgroundInitiatorContext(actor.UserID, actor.Username), s.tokens, s.db, tokenID)
+	if err != nil {
+		return model.ExecutorCheckEndInterrupted, fmt.Errorf("%w: %v", ErrExecutorCheckInternal, err)
+	}
+	if stop != "" {
+		return stop, ErrExecutorCheckAPITokenInvalid
+	}
+	switch err := s.scope.AuthorizeExecutorManage(ctx, s.db, assetID); {
+	case err == nil:
+		return "", nil
+	case authorizationDenied(err):
+		return denied, err
+	default:
+		return model.ExecutorCheckEndInterrupted, fmt.Errorf("%w: %v", ErrExecutorCheckInternal, err)
+	}
 }
 
 // State 讀該資產最近一次測試登入的狀態；沒有專用帳號回 ErrAssetExecutorNotFound。
@@ -235,6 +281,13 @@ func (s *ExecutorLoginCheckService) runLocked(ctx context.Context, a *model.Asse
 		s.endOnly(a.ID, pin, actor, corr, model.ExecutorCheckEndStateChanged)
 		return nil, ErrExecutorStateChanged
 	}
+	if end, err := s.recheckInitiator(actor, a.ID); err != nil {
+		if errors.Is(err, ErrExecutorCheckInternal) {
+			log.Printf("[ExecutorLoginCheck] corr=%s initiator recheck failed: %v", corr, err)
+		}
+		s.endOnly(a.ID, pin, actor, corr, end)
+		return nil, err
+	}
 	ec, err := s.resolver.ResolveExecutorCredentials(ctx, a.ID, *pin2)
 	var out checkOutcome
 	switch {
@@ -246,6 +299,11 @@ func (s *ExecutorLoginCheckService) runLocked(ctx context.Context, a *model.Asse
 	case err != nil:
 		out = checkOutcome{code: model.ExecCheckUnavailable, versionID: pin2.EffectiveVersionID}
 	default:
+		if merr := markHostItemDialing(s.db, actor.HostItemID); merr != nil {
+			ec.Destroy()
+			s.endOnly(a.ID, pin, actor, corr, model.ExecutorCheckEndInterrupted)
+			return nil, ErrExecutorCheckInternal
+		}
 		out = s.dialAndCheck(ctx, a, pin2, ec, actor, corr)
 	}
 	return s.finish(a.ID, pin2, actor, corr, out)
@@ -292,6 +350,7 @@ func (s *ExecutorLoginCheckService) dialAndCheck(ctx context.Context, a *model.A
 	hostKey := s.hostKeyFor(HostKeyDialContext{
 		AssetID: a.ID, Path: HostKeyPathExecutorLoginCheck, UserID: actor.UserID, Username: actor.Username,
 		AccountID: pin.AccountID, ClientIP: actor.ClientIP, ConnectionRef: "executor-check:" + corr,
+		APIToken: actor.APIToken, AddressSetter: HostKeyAddressSetterOf(a), HostItemID: actor.HostItemID,
 	})
 	password := sshmaterial.NewPassword(ec.Password)
 	privateKey := ec.PrivateKey

@@ -41,17 +41,17 @@ export function useExecutorDialogText({ props, t, credentialOptions, credentialI
   const secretWord = computed(() =>
     t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.secretKey' : 'assetExecutor.sharedConfirm.secretPassword'))
   const sharedTitle = computed(() =>
-    t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.titleKey' : 'assetExecutor.sharedConfirm.titlePassword', { count: shownCount.value }))
+    t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.titleKey' : 'assetExecutor.sharedConfirm.titlePassword', { count: shownCount.value }, shownCount.value))
   const sharedBody = computed(() => {
     const count = shownCount.value
-    const parts = [t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.leakKey' : 'assetExecutor.sharedConfirm.leakPassword', { count })]
-    if (!sharedIsKey.value) parts.push(t('assetExecutor.sharedConfirm.rotateSend', { count }))
+    const parts = [t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.leakKey' : 'assetExecutor.sharedConfirm.leakPassword', { count }, count)]
+    if (!sharedIsKey.value) parts.push(t('assetExecutor.sharedConfirm.rotateSend', { count }, count))
     return parts.join('')
   })
   // 建議句另起一行，與揭露內文分開；金鑰型共用不給此建議
   const sharedAdvice = computed(() => (sharedIsKey.value ? '' : t('assetExecutor.sharedConfirm.adviceKey')))
   const sharedCheckText = computed(() =>
-    t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.checkKey' : 'assetExecutor.sharedConfirm.checkPassword', { count: shownCount.value }))
+    t(sharedIsKey.value ? 'assetExecutor.sharedConfirm.checkKey' : 'assetExecutor.sharedConfirm.checkPassword', { count: shownCount.value }, shownCount.value))
 
   return { replaceDesc, selectedCredential, shownCount, secretWord, sharedTitle, sharedBody, sharedAdvice, sharedCheckText }
 }

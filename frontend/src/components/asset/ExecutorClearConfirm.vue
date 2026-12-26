@@ -119,7 +119,7 @@ const body = computed(() => {
   const count = props.executor?.credential?.binding_count || 1
   let end
   if (key === 'sharedOutOfScope') end = t('assetExecutor.clearConfirm.endSharedOutOfScope')
-  else if (key === 'shared') end = t('assetExecutor.clearConfirm.endShared', { count: Math.max(count - 1, 0) })
+  else if (key === 'shared') end = t('assetExecutor.clearConfirm.endShared', { count: Math.max(count - 1, 0) }, Math.max(count - 1, 0))
   else if (key === 'generate') end = t('assetExecutor.clearConfirm.endGenerate')
   else end = t('assetExecutor.clearConfirm.endSecret')
   return { base, end }

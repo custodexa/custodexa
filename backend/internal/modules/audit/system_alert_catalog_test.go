@@ -39,12 +39,18 @@ var frozenSystemAlertTable = map[port.SystemAlertType][2]string{
 	port.SystemAlertPrivilegedAPITokenCreated:    {"identity_privilege", "high"},
 	port.SystemAlertAPITokenCredentialAttached:   {"identity_privilege", "medium"},
 	port.SystemAlertPasskeyOnlyAdmin:             {"identity_privilege", "medium"},
+	port.SystemAlertAPITokenHostKeyFirstTrust:    {"address_transport", "high"},
+	port.SystemAlertAPITokenExecutorOwnSecret:    {"identity_privilege", "high"},
 }
 
 // nonSecretParamNames 名稱含秘密字樣但值不是秘密的參數：逐一列出並寫明理由，不放寬字樣判準本身。
 var nonSecretParamNames = map[string]bool{
 	// API token 的顯示名稱（使用者自訂的標籤），不是 token 明文或雜湊
 	"token_name": true,
+	// token 的識別碼、名稱、所屬帳號與把數
+	"token_id": true, "address_token_id": true, "address_token_name": true, "address_token_owner": true, "address_token_count": true,
+	// 秘密的種類（私鑰或密碼）
+	"secret_type": true,
 }
 
 // sampleSystemAlertParams 依宣告為每個參數造一個合法值（可選參數也填，讓模板的可選段都走一遍）。
@@ -105,7 +111,7 @@ func TestSystemAlertCatalogRegistry(t *testing.T) {
 			}
 		}
 	}
-	if groups["address_transport"] != 5 || groups["secret"] != 1 || groups["identity_privilege"] != 9 ||
+	if groups["address_transport"] != 6 || groups["secret"] != 1 || groups["identity_privilege"] != 10 ||
 		groups["security_settings"] != 8 || groups["notification"] != 2 {
 		t.Errorf("分組計數不符: %v", groups)
 	}
@@ -237,7 +243,7 @@ func TestSystemAlertCatalogCredentialAttachedEntries(t *testing.T) {
 		}
 	}
 	if strings.Join(catalogEnum, ",") != strings.Join(wireEnum, ",") ||
-		strings.Join(catalogEnum, ",") != "asset_create,account_create,bind,rebind,import" {
+		strings.Join(catalogEnum, ",") != "asset_create,account_create,bind,rebind,import,executor_set,executor_rebind,host_job" {
 		t.Fatalf("入口值域不一致：目錄 %v、出站 %v", catalogEnum, wireEnum)
 	}
 
@@ -263,16 +269,25 @@ func TestSystemAlertCatalogCredentialAttachedEntries(t *testing.T) {
 	if text != "ops-chen 以 API token「tf-prod-apply」匯入資產，其中 6 台引用了 2 筆系統已保存的憑證。" {
 		t.Errorf("匯入渲染：%q", text)
 	}
+	job := map[string]string{"actor": "ops-chen", "severity": "medium", "token_name": "tf-prod-apply",
+		"entry": "host_job", "job_id": "31", "action": "provision", "asset_count": "100", "credential_count": "1"}
+	if clean, err = notifycat.Validate(ev, job); err != nil {
+		t.Fatalf("工作參數未通過出站規格：%v", err)
+	}
+	_, text = notifycat.Render("zh-TW", ev, clean)
+	if text != "ops-chen 以 API token「tf-prod-apply」送出堡壘機專用帳號部署工作 #31，其中 100 台引用了 1 筆系統已保存的憑證。" {
+		t.Errorf("工作渲染：%q", text)
+	}
 	for _, lang := range notifycat.SupportedLangs {
 		for _, entry := range catalogEnum {
-			p := map[string]string{"actor": "a", "severity": "medium", "token_name": "t", "entry": entry,
+			p := map[string]string{"actor": "a", "severity": "medium", "token_name": "t", "entry": entry, "job_id": "3",
 				"credential_name": "c", "asset_name": "n", "asset_count": "1", "credential_count": "1"}
 			_, text := notifycat.Render(lang, ev, p)
 			if strings.ContainsAny(text, "{}") {
 				t.Errorf("%s/%s 渲染含未代入的佔位符：%q", lang, entry, text)
 			}
-			// 單筆四種入口在括號內寫出掛載方式的短語（不是機器碼）
-			if entry != "import" && !strings.Contains(text, notifycat.Phrase(lang, notifycat.LexiconCredentialAttachEntry, entry)) {
+			// 單筆的入口在括號內寫出掛載方式的短語（不是機器碼）
+			if entry != "import" && entry != "host_job" && !strings.Contains(text, notifycat.Phrase(lang, notifycat.LexiconCredentialAttachEntry, entry)) {
 				t.Errorf("%s/%s 渲染缺掛載方式短語：%q", lang, entry, text)
 			}
 		}
@@ -285,7 +300,7 @@ func TestSystemAlertCatalogCredentialAttachedEntries(t *testing.T) {
 			Params: map[string]string{"token_name": "t", "entry": entry, "credential_name": "c", "asset_name": "n"},
 		}
 	}
-	for _, k := range []port.SystemAlertTargetKind{port.SystemAlertTargetAsset, port.SystemAlertTargetUser} {
+	for _, k := range []port.SystemAlertTargetKind{port.SystemAlertTargetAsset, port.SystemAlertTargetUser, port.SystemAlertTargetExecutorHostJob} {
 		if _, err := validateSystemAlertEvent(mk(k, "bind")); err != nil {
 			t.Errorf("目標 %s 應通過：%v", k, err)
 		}
@@ -295,5 +310,147 @@ func TestSystemAlertCatalogCredentialAttachedEntries(t *testing.T) {
 	}
 	if _, err := validateSystemAlertEvent(mk(port.SystemAlertTargetAsset, "detach")); err == nil {
 		t.Error("未知入口應被擋")
+	}
+}
+
+// TestSystemAlertExecutorOwnSecretText 以 API token 用自帶的秘密設定專用帳號：每種情境的目標與參數通過目錄與出站規格，
+// 三語照核可的文案渲染；匯入可以同時有密碼與私鑰，句子不提類型。
+func TestSystemAlertExecutorOwnSecretText(t *testing.T) {
+	const tail = "詳情請至告警記錄的系統告警明細與操作日誌查看。"
+	cases := map[string]struct {
+		kind   port.SystemAlertTargetKind
+		params map[string]string
+		zh     string
+	}{
+		ExecutorOwnSecretInline: {port.SystemAlertTargetAsset, map[string]string{"source": "inline", "secret_type": "private_key", "change": "set", "asset_name": "web-21"},
+			"alice 以 API token「ci-runner」設定資產「web-21」的堡壘機專用帳號，這把私鑰由呼叫端直接提供，不只平台持有。" + tail},
+		ExecutorOwnSecretConvert: {port.SystemAlertTargetAsset, map[string]string{"source": "convert", "secret_type": "password", "change": "replace", "asset_name": "web-21", "account_name": "ops"},
+			"alice 以 API token「ci-runner」把資產「web-21」的登入帳號「ops」轉為堡壘機專用帳號，這組密碼可能不只平台持有。" + tail},
+		ExecutorOwnSecretSharedCredential: {port.SystemAlertTargetAsset, map[string]string{"source": "shared_credential", "secret_type": "private_key", "change": "set", "asset_name": "web-21", "credential_name": "ops-key"},
+			"alice 以 API token「ci-runner」把不是平台產生的共用憑證「ops-key」設為資產「web-21」的堡壘機專用帳號，這把私鑰可能不只平台持有。" + tail},
+		ExecutorOwnSecretHostJob: {port.SystemAlertTargetExecutorHostJob, map[string]string{"source": "shared_credential", "secret_type": "password", "credential_name": "ops-key", "job_id": "31", "action": "provision", "asset_count": "3"},
+			"alice 以 API token「ci-runner」送出工作 #31，要把不是平台產生的共用憑證「ops-key」設為 3 台資產的堡壘機專用帳號，這組密碼可能不只平台持有。請到工作頁核對每一台。"},
+		ExecutorOwnSecretImport: {port.SystemAlertTargetUser, map[string]string{"source": "shared_credential", "change": "import", "asset_count": "4", "credential_count": "2"},
+			"alice 以 API token「ci-runner」匯入資產時，把 2 筆不是平台產生的共用憑證設為 4 台資產的堡壘機專用帳號，這些憑證可能不只平台持有。" + tail},
+	}
+	if len(cases) != len(ExecutorOwnSecretScenarios()) {
+		t.Fatalf("情境 %d 種，案例 %d 種", len(ExecutorOwnSecretScenarios()), len(cases))
+	}
+	ev, _ := notifycat.SystemAlertEvent(string(port.SystemAlertAPITokenExecutorOwnSecret))
+	spec, _ := notifycat.Spec(ev)
+	enums := map[string]string{"scenario": strings.Join(ExecutorOwnSecretScenarios(), ","), "source": strings.Join(ExecutorOwnSecretSources(), ",")}
+	for _, p := range spec.Params {
+		if want := enums[p.Name]; want != "" && strings.Join(p.Enum, ",") != want {
+			t.Fatalf("%s 值域不一致：%v", p.Name, p.Enum)
+		}
+	}
+	for scenario, tc := range cases {
+		params := map[string]string{"scenario": scenario, "token_name": "ci-runner"}
+		for k, v := range tc.params {
+			params[k] = v
+		}
+		if _, err := validateSystemAlertEvent(port.SystemAlertEvent{Type: port.SystemAlertAPITokenExecutorOwnSecret,
+			Actor: port.SystemAlertActor{UserID: 1, Username: "alice"}, Target: port.SystemAlertTarget{Kind: tc.kind, ID: "31"}, Params: params}); err != nil {
+			t.Fatalf("%s 未通過目錄：%v", scenario, err)
+		}
+		wire := map[string]string{"actor": "alice", "severity": "high"}
+		for k, v := range params {
+			wire[k] = v
+		}
+		clean, err := notifycat.Validate(ev, wire)
+		if err != nil {
+			t.Fatalf("%s 未通過出站規格：%v", scenario, err)
+		}
+		for _, lang := range notifycat.SupportedLangs {
+			_, text := notifycat.Render(lang, ev, clean)
+			if text == "" || strings.ContainsAny(text, "{}[]") || strings.Contains(text, "private_key") {
+				t.Errorf("%s/%s 渲染異常：%q", scenario, lang, text)
+			}
+			if lang == "zh-TW" && text != tc.zh {
+				t.Errorf("%s 渲染：%q", scenario, text)
+			}
+		}
+	}
+}
+
+// TestSystemAlertHostKeyFirstTrustText 首次記錄主機金鑰：每種情境的目標與參數通過目錄與出站規格，三語各渲染一次；
+// 由人送出的工作不寫成以 API token 送出，涵蓋很多台的句子不含任何一台的名稱。
+func TestSystemAlertHostKeyFirstTrustText(t *testing.T) {
+	setter := map[string]string{"address_token_id": "22", "address_token_name": "tf-setter", "address_token_owner": "chen"}
+	job := map[string]string{"job_id": "31", "action": "provision", "item_count": "8", "after_submit": "false", "asset_count": "5", "job_submitted_at": "2026-03-04T05:06:07Z"}
+	late := map[string]string{"job_id": "31", "action": "provision", "item_count": "8", "after_submit": "true", "asset_name": "web-21", "job_submitted_at": "2026-03-04T05:06:07Z"}
+	token := map[string]string{"token_id": "11", "token_name": "ci-runner"}
+	cases := map[string]struct {
+		kind   port.SystemAlertTargetKind
+		params []map[string]string
+		zh     string
+	}{
+		HostKeyFirstTrustTokenCall: {port.SystemAlertTargetAsset, []map[string]string{token, setter, {"path": "executor_login_check", "asset_name": "web-21"}},
+			"alice 以 API token「ci-runner」對資產「web-21」發起堡壘機專用帳號測試登入時，平台第一次記下這台的主機金鑰（沒有可核對的紀錄）。詳情請至告警記錄的系統告警明細與操作日誌查看。"},
+		HostKeyFirstTrustAddressSetter: {port.SystemAlertTargetAsset, []map[string]string{setter, {"path": "credential_change", "asset_name": "web-21"}},
+			"資產「web-21」的位址最近一次由 chen 的 API token「tf-setter」設定。改密第一次連到這台時，平台記下了它的主機金鑰。詳情請至告警記錄的系統告警明細與操作日誌查看。"},
+		HostKeyFirstTrustTokenJob: {port.SystemAlertTargetExecutorHostJob, []map[string]string{token, setter, job, {"address_asset_count": "2", "address_token_count": "1"}},
+			"alice 以 API token「ci-runner」送出的工作 #31 中，有 5 台資產沒有主機金鑰紀錄。平台會在各台第一次連線時直接記下它出示的金鑰。請到工作頁核對首次記錄的位址與指紋。這 5 台不會再逐台發通知。"},
+		HostKeyFirstTrustTokenJobLate: {port.SystemAlertTargetExecutorHostJob, []map[string]string{token, late},
+			"alice 以 API token「ci-runner」送出的工作 #31 中，有資產在送出後才成為第一次連線（原本的主機金鑰紀錄被重設，或位址改到沒有紀錄的主機）。平台直接記下了它出示的金鑰。請到工作頁核對位址與指紋。這個工作再有這種資產不會另發通知。"},
+		HostKeyFirstTrustUserJob: {port.SystemAlertTargetExecutorHostJob, []map[string]string{setter, job, {"address_asset_count": "2", "address_token_count": "1"}},
+			"alice 送出的工作 #31 中，有 5 台資產沒有主機金鑰紀錄，其中 2 台的位址最近一次由 chen 的 API token「tf-setter」設定。平台會在各台第一次連線時直接記下它出示的金鑰。請到工作頁核對首次記錄的位址與指紋。這 5 台不會再逐台發通知。"},
+		HostKeyFirstTrustUserJobMany: {port.SystemAlertTargetExecutorHostJob, []map[string]string{job, {"address_asset_count": "5", "address_token_count": "2"}},
+			"alice 送出的工作 #31 中，有 5 台資產沒有主機金鑰紀錄，其中 5 台的位址最近一次由 2 把 API token 設定。平台會在各台第一次連線時直接記下它出示的金鑰。請到工作頁核對首次記錄的位址與指紋。這 5 台不會再逐台發通知。"},
+		HostKeyFirstTrustUserJobLate: {port.SystemAlertTargetExecutorHostJob, []map[string]string{setter, late},
+			"alice 送出的工作 #31 中，資產「web-21」在送出後才成為第一次連線（原本的主機金鑰紀錄被重設，或位址改到沒有紀錄的主機）。它的位址最近一次由 chen 的 API token「tf-setter」設定。平台直接記下了它出示的金鑰。請到工作頁核對位址與指紋。這個工作再有這種資產不會另發通知。"},
+	}
+	if len(cases) != len(HostKeyFirstTrustScenarios()) {
+		t.Fatalf("情境 %d 種，案例 %d 種", len(HostKeyFirstTrustScenarios()), len(cases))
+	}
+	ev, _ := notifycat.SystemAlertEvent(string(port.SystemAlertAPITokenHostKeyFirstTrust))
+	spec, _ := notifycat.Spec(ev)
+	for _, p := range spec.Params {
+		if p.Name == "scenario" && strings.Join(p.Enum, ",") != strings.Join(HostKeyFirstTrustScenarios(), ",") {
+			t.Fatalf("情境值域不一致：%v", p.Enum)
+		}
+	}
+	byUser := map[string][]string{
+		"zh-TW": {"以 API token", "不是同一把"}, "en-US": {"with API token", "not the same"}, "ja-JP": {"で送信したジョブ #31 では、API token", "alice が API token"},
+	}
+	for scenario, tc := range cases {
+		params := map[string]string{"scenario": scenario}
+		for _, m := range tc.params {
+			for k, v := range m {
+				params[k] = v
+			}
+		}
+		if _, err := validateSystemAlertEvent(port.SystemAlertEvent{Type: port.SystemAlertAPITokenHostKeyFirstTrust,
+			Actor: port.SystemAlertActor{UserID: 1, Username: "alice"}, Target: port.SystemAlertTarget{Kind: tc.kind, ID: "31"}, Params: params}); err != nil {
+			t.Fatalf("%s 未通過目錄：%v", scenario, err)
+		}
+		wire := map[string]string{"actor": "alice", "severity": "high"}
+		for k, v := range params {
+			wire[k] = v
+		}
+		clean, err := notifycat.Validate(ev, wire)
+		if err != nil {
+			t.Fatalf("%s 未通過出站規格：%v", scenario, err)
+		}
+		for _, lang := range notifycat.SupportedLangs {
+			_, text := notifycat.Render(lang, ev, clean)
+			t.Logf("%s %s: %s", scenario, lang, text)
+			if text == "" || strings.ContainsAny(text, "{}[]") {
+				t.Errorf("%s/%s 渲染異常：%q", scenario, lang, text)
+			}
+			if lang == "zh-TW" && text != tc.zh {
+				t.Errorf("%s 渲染：%q", scenario, text)
+			}
+			if strings.HasPrefix(scenario, "user_job") {
+				for _, bad := range byUser[lang] {
+					if strings.Contains(text, bad) {
+						t.Errorf("%s/%s 由人送出的工作不該寫 %q：%q", scenario, lang, bad, text)
+					}
+				}
+			}
+			if tc.kind == port.SystemAlertTargetExecutorHostJob && scenario != HostKeyFirstTrustUserJobLate && strings.Contains(text, "web-21") {
+				t.Errorf("%s/%s 不該帶單一資產的名稱：%q", scenario, lang, text)
+			}
+		}
 	}
 }

@@ -325,12 +325,76 @@
     "import": {
       "title": "API token attached a stored credential",
       "text": "{actor} used API token \"{token_name}\" to import assets; {asset_count} of them reference {credential_count} stored credential(s)."
+    },
+    "executor_set": {
+      "title": "API token attached a stored credential",
+      "text": "{actor} used API token \"{token_name}\" to attach credential \"{credential_name}\" to asset \"{asset_name}\" ({entry})."
+    },
+    "executor_rebind": {
+      "title": "API token attached a stored credential",
+      "text": "{actor} used API token \"{token_name}\" to attach credential \"{credential_name}\" to asset \"{asset_name}\" ({entry})."
+    },
+    "host_job": {
+      "title": "API token attached a stored credential",
+      "text": "{actor} used API token \"{token_name}\" to submit service account deployment job #{job_id}; {asset_count} of its assets reference {credential_count} stored credential(s)."
     }
   },
   "shared_drive_low_space": {
     "default": {
       "title": "Low disk space for Shared",
       "text": "The disk that holds Shared has {free_bytes} free, below the configured {min_free_bytes}. New RDP connections have no Shared drive. Connections that already have Shared cannot start new uploads; those that could download still can. Connections with Shared can still copy files to it from the remote. If the database is on the same disk, filling it can stop the whole platform. Free up space as soon as possible."
+    }
+  },
+  "api_token_host_key_first_trust": {
+    "token_call": {
+      "title": "Host key first recorded via API token",
+      "text": "When {actor} started {path} on asset \"{asset_name}\" with API token \"{token_name}\", the platform recorded this asset's host key for the first time (there was no record to check it against). See the system alert detail and the operation log for details."
+    },
+    "address_setter": {
+      "title": "Host key first recorded via API token",
+      "text": "The address of asset \"{asset_name}\" was last set by {address_token_owner}'s API token \"{address_token_name}\". When {path} first connected to it, the platform recorded its host key. See the system alert detail and the operation log for details."
+    },
+    "token_job": {
+      "title": "Host key first recorded via API token",
+      "text": "In job #{job_id}, submitted by {actor} with API token \"{token_name}\", {asset_count} assets have no host key record. The platform records the host key each host presents on its first connection. Check the recorded addresses and fingerprints on the job page. No separate notification will be sent for each of these {asset_count} assets."
+    },
+    "token_job_late": {
+      "title": "Host key first recorded via API token",
+      "text": "In job #{job_id}, submitted by {actor} with API token \"{token_name}\", an asset became a first connection after submission (its host key record was reset, or its address was changed to a host with no record). The platform recorded the key it presented. Check the address and fingerprint on the job page. No further notifications will be sent for such assets in this job."
+    },
+    "user_job": {
+      "title": "Host key first recorded via API token",
+      "text": "In job #{job_id}, submitted by {actor}, {asset_count} assets have no host key record; for {address_asset_count} of them, the address was last set by {address_token_owner}'s API token \"{address_token_name}\". The platform records the host key each host presents on its first connection. Check the recorded addresses and fingerprints on the job page. No separate notification will be sent for each of these {asset_count} assets."
+    },
+    "user_job_many": {
+      "title": "Host key first recorded via API token",
+      "text": "In job #{job_id}, submitted by {actor}, {asset_count} assets have no host key record; for {address_asset_count} of them, the address was last set by one of {address_token_count} API tokens. The platform records the host key each host presents on its first connection. Check the recorded addresses and fingerprints on the job page. No separate notification will be sent for each of these {asset_count} assets."
+    },
+    "user_job_late": {
+      "title": "Host key first recorded via API token",
+      "text": "In job #{job_id}, submitted by {actor}, asset \"{asset_name}\" became a first connection after submission (its host key record was reset, or its address was changed to a host with no record). Its address was last set by {address_token_owner}'s API token \"{address_token_name}\". The platform recorded the key it presented. Check the address and fingerprint on the job page. No further notifications will be sent for such assets in this job."
+    }
+  },
+  "api_token_executor_own_secret": {
+    "inline": {
+      "title": "Bastion service account secret supplied via API token",
+      "text": "{actor} used API token \"{token_name}\" to set the bastion service account of asset \"{asset_name}\". The {secret_type} was supplied by the caller, so the platform is not its only holder. See the system alert detail and the operation log for details."
+    },
+    "convert": {
+      "title": "Bastion service account secret supplied via API token",
+      "text": "{actor} used API token \"{token_name}\" to convert the login account \"{account_name}\" of asset \"{asset_name}\" into its bastion service account. The platform may not be the only holder of its {secret_type}. See the system alert detail and the operation log for details."
+    },
+    "shared_credential": {
+      "title": "Bastion service account secret supplied via API token",
+      "text": "{actor} used API token \"{token_name}\" to set the shared credential \"{credential_name}\", which the platform did not generate, as the bastion service account of asset \"{asset_name}\". The platform may not be the only holder of its {secret_type}. See the system alert detail and the operation log for details."
+    },
+    "host_job": {
+      "title": "Bastion service account secret supplied via API token",
+      "text": "{actor} submitted job #{job_id} with API token \"{token_name}\" to set the shared credential \"{credential_name}\", which the platform did not generate, as the bastion service account of {asset_count} assets. The platform may not be the only holder of its {secret_type}. Check each asset on the job page."
+    },
+    "import": {
+      "title": "Bastion service account secret supplied via API token",
+      "text": "While importing assets with API token \"{token_name}\", {actor} set {credential_count} shared credential(s) the platform did not generate as the bastion service account of {asset_count} assets. The platform may not be their only holder. See the system alert detail and the operation log for details."
     }
   },
   "passkey_only_admin": {

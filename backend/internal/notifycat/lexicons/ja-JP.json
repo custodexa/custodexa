@@ -12,6 +12,7 @@
     "recording_file_missing": "録画ファイルが存在しない（書き込み失敗または未開始）",
     "session_record_create_failed": "セッション記録の作成に失敗し、接続を拒否",
     "host_key_mismatch_record_failed": "ホスト鍵不一致の記録に失敗し、認証情報を送る前に接続を中止",
+    "host_key_first_trust_record_failed": "ホスト鍵の初回記録のログ書き込みに失敗し、認証情報を送る前に接続を中止",
     "audit_write_fallback_file": "監査バッチ書き込みに失敗し、ファイルへ退避",
     "audit_write_batch_dropped": "監査バッチ書き込みに失敗し、ファイル退避が無効のためバッチを破棄",
     "audit_write_sync_refused": "同期監査書き込みに失敗し、当該操作を拒否",
@@ -366,7 +367,14 @@
     "account_create": "資産アカウントの作成時に参照",
     "bind": "資産に割り当て",
     "rebind": "認証情報の変更",
-    "import": "資産のインポート"
+    "import": "資産のインポート",
+    "executor_set": "踏み台専用アカウントとして設定",
+    "executor_rebind": "踏み台専用アカウントを変更",
+    "host_job": "専用アカウントのデプロイジョブ"
+  },
+  "executor_secret_type": {
+    "private_key": "秘密鍵",
+    "password": "パスワード"
   },
   "api_token_level": {
     "read": "参照のみ",

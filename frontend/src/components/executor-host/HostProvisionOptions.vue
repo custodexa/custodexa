@@ -194,7 +194,7 @@ const accountHint = computed(() => {
 const restrictHint = computed(() => {
   if (props.sourceListCount === null) return t(props.sourceUnavailable ? 'executorHost.restrict.unknown' : 'executorHost.restrict.checking')
   if (props.sourceListCount === 0) return t('executorHost.restrict.empty')
-  return t(props.batch ? 'executorHost.restrict.hintBatch' : 'executorHost.restrict.hint', { n: props.sourceListCount })
+  return t(props.batch ? 'executorHost.restrict.hintBatch' : 'executorHost.restrict.hint', { n: props.sourceListCount }, props.sourceListCount)
 })
 </script>
 

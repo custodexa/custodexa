@@ -11,6 +11,9 @@
 #                     were already stopped before the script started
 # Nothing here restores anything: a rollback that needs this snapshot stops before the restore.
 
+# shellcheck source=lib/drain_result.sh
+. "${BASH_SOURCE[0]%/*}/drain_result.sh"
+
 CX_BR_CHOICE="" CX_BR_REF="" CX_BR_TIME="" CX_BR_RESTORE="" CX_BR_EPOCH=""
 CX_BR_STOP_EPOCH="" CX_BR_STOP_SHOWN="" CX_BR_STOP_ISO=""
 
@@ -212,9 +215,12 @@ cx_br_noninteractive() {
       return 1
       ;;
   esac
-  # The same check as after the upgrade's own stop: a stop that timed out draining lost records.
-  if docker logs custodexa-backend 2>&1 | grep -q '稽核佇列排空逾時'; then
-    cx_line FAIL "$(cx_msg br_drain_timeout)"
+  if ! cx_drain_confirmed snapshot; then
+    if [ "$CX_DRAIN_MSG" = st_drain_timeout ]; then
+      cx_line FAIL "$(cx_msg br_drain_timeout)"
+    else
+      cx_line FAIL "$(cx_msg "$CX_DRAIN_MSG")"
+    fi
     return 1
   fi
   if ! cx_br_after_stop "$t"; then

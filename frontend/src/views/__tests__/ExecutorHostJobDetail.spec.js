@@ -401,3 +401,114 @@ describe('取消', () => {
     expect(has('job-cancel')).toBe(false)
   })
 })
+
+it('舊工作沒有首次記錄區塊，也不多查清單', async () => {
+  const w = await open(makeJob({ first_trust: null }))
+  expect(w.find('#first-trust').exists()).toBe(false)
+  expect(listHostJobItems).toHaveBeenCalledTimes(1)
+})
+
+it.each([1301, null])('由人重試，即使原工作編號不可見仍顯示 token 快照 %s', async (retry_of_job_id) => {
+  const w = await open(makeJob({ retry_of_job_id, retry_of_api_token: { id: 61, name: 'ci-deploy' } }))
+  expect(w.get('[data-test="job-meta"]').text()).toContain('原工作經由 API token「ci-deploy」')
+  expect(w.find('[data-test="job-retry-of"]').exists()).toBe(Boolean(retry_of_job_id))
+  if (retry_of_job_id) expect(w.getComponent('[data-test="job-retry-of"]').props('to')).toBe('/executor-host-jobs/1301')
+})
+
+it('從重試或稽核連回原工作，發起者欄可追到原 token', async () => {
+  nav.route.params.id = '1301'
+  const w = await open(makeJob({ id: 1301, api_token: { id: 61, name: 'ci-deploy' } }))
+  expect(w.get('[data-test="job-meta"]').text()).toContain('alice.admin，經由 API token ci-deploy')
+})
+
+it.each(['password', 'missing_public_key', 'invalid_account_name'])(
+  '4.2、7.4 %s 不給重新部署，無首次信任區塊與零台',
+  async (reason) => {
+    const w = await open(
+      makeJob({
+        action: 'attach',
+        item_count: 2,
+        run_login_check: false,
+        run_inventory: false,
+        first_trust: null,
+        counts: makeCounts({ succeeded: 2 }),
+        attach_counts: { untested: 2, login_failed: 0 },
+        attach_assets: { untested: [101, 102] },
+        attach_credential: { deployable: false, deploy_block_reason: reason },
+      }),
+      []
+    )
+    expect(text('attach-results')).toContain('已掛上，還沒測試')
+    expect(text('attach-results')).not.toContain('重新部署')
+    expect(has('attach-verify-untested')).toBe(true)
+    expect(w.find('#first-trust').exists()).toBe(false)
+    expect(w.text()).not.toContain('送出時沒有主機金鑰紀錄')
+  }
+)
+
+it('7.5 兩百台在測試中撤銷，已掛上與未開始分開，分類總和不受分頁影響', async () => {
+  const counts = makeCounts({ succeeded: 80, cancelled: 120 })
+  const token_stop = {
+    reason_code: 'EXECUTOR_HOST_TOKEN_REVOKED',
+    at: '2026-12-25T01:00:00Z',
+    in_flight_count: 2,
+    in_flight_failed: 0,
+    cancelled_count: 120,
+  }
+  const w = await open(
+    makeJob({
+      action: 'attach',
+      item_count: 200,
+      counts,
+      run_login_check: true,
+      token_stop,
+      stop_reason: token_stop.reason_code,
+      api_token: { id: 1, name: 'demo' },
+      attach_counts: { inventory_started: 78, inventory_cancelled: 2, cancelled: 120 },
+      attach_assets: {},
+      attach_credential: { deployable: true },
+    }),
+    []
+  )
+  expect(text('job-token-stop')).toContain('已掛上的 80 台')
+  expect(text('result-inventory_cancelled')).toContain('盤點沒有執行')
+  expect(text('result-cancelled')).toContain('API token')
+  expect(w.findAll('[data-test=attach-results] tbody tr td:nth-child(2)').map((e) => Number(e.text()))).toEqual([
+    78, 2, 120,
+  ])
+})
+
+it('原工作的空名稱使用編號', async () => {
+  await open(makeJob({ retry_of_api_token: { id: 61, name: '' } }))
+  expect(text('job-meta')).toContain('#61')
+  expect(text('job-meta')).not.toContain('「」')
+})
+
+it('token 連續失敗停下仍說明重試由誰送出', async () => {
+  await open(makeJob({
+    api_token: { id: 61, name: 'example' }, stop_reason: STOPPED,
+    auto_stop: { threshold: 5, cancelled_count: 1, in_flight_count: 0, in_flight_failed: 0 },
+    can_retry: true, retry_groups: [retryGroup('not_started', STOPPED, 1)],
+  }))
+  expect(byTest('job-retry-note')?.textContent).toContain('新工作的發起者是按下的人')
+})
+
+it('人工工作重試文字沒有尾端空白', async () => {
+  await open(makeJob({ can_retry: true, retry_groups: [retryGroup('ready', DENIED, 1)] }))
+  const note = byTest('job-retry-note').textContent
+  expect(note).toBe(note.trim())
+})
+
+it('掛載仍在進行時不提供分類與接續操作', async () => {
+  await open(runningJob({ action: 'attach', run_login_check: true, attach_counts: { login_failed: 1 }, attach_assets: { login_failed: [1] } }))
+  expect(has('attach-results')).toBe(false)
+})
+it('只掛載不會顯示首次信任，即使有舊資料', async () => {
+  await open(makeJob({ action: 'attach', run_login_check: false, first_trust: { first: 1, late: 0 } }))
+  expect(document.querySelector('#first-trust')).toBeNull()
+})
+it('掛載自動停下用警示色，分類操作不和主要動作搶色', async () => {
+  await open(makeJob({ action: 'attach', run_login_check: true, auto_stop: { cancelled_count: 1 }, attach_counts: { login_failed: 1 }, attach_assets: { login_failed: [1] } }))
+  expect.soft(byTest('job-auto-stop').classList.contains('is-warning')).toBe(true)
+  expect(byTest('attach-verify-login_failed').classList.contains('el-button--primary')).toBe(false)
+})

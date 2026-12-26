@@ -983,6 +983,8 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	// 未注入即所有不符連線 fail-close（查核失敗）、採用回 500
 	hostKeyService.SetAuditTxSink(auditTxSink)
 	hostKeyService.SetSystemAlertSink(systemAlertSink)
+	// 資產的連線位址由 API token 設定時，首次記下主機金鑰的留痕要寫出那把 token 的所屬帳號
+	hostKeyService.SetAPITokenOwnerLookup(identity.APITokenOwnerName)
 	sshHandler.HostKeys = hostKeyService
 	// VNC 檔案傳輸側車：把同位址已記錄的主機金鑰交給 guacd 驗證（無記錄時不帶參數，不做首次信任）
 	connHandler.HostKeys = hostKeyService
@@ -1405,10 +1407,11 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 
 	// 排程器群：
 	// 每一個都是「具外部副作用的步驟」，故各自於啟動前檢查取消。
+	stopSimple := func(stop func()) func(context.Context) { return func(context.Context) { stop() } }
 	starts := []struct {
 		name  string
 		start func() error
-		stop  func()
+		stop  func(context.Context)
 		// prepare 為 start 內含的同步準備步驟，只在啟動閘關閉時單獨執行
 		// （見 stage2BackgroundGate）；生產路徑不讀此欄
 		prepare func() error
@@ -1448,9 +1451,9 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	// 鍵盤紀錄的保留清除：與錄影清理互不呼叫，各自依自己的保留天數到期
 	retentionService.SetKeystrokeRetention(keystrokeService)
 	retentionScheduler := scheduler.NewRetentionScheduler(retentionService)
-	starts[0].start, starts[0].stop = sealBeforeFirstStart(s1, restoreSealWrap(checkpointService, auditFailureAdapter{auditFailureService}, auditService), retentionScheduler.Start), retentionScheduler.Stop
+	starts[0].start, starts[0].stop = sealBeforeFirstStart(s1, restoreSealWrap(checkpointService, auditFailureAdapter{auditFailureService}, auditService), retentionScheduler.Start), stopSimple(retentionScheduler.Stop)
 	reviewReminderScheduler := scheduler.NewDailyReviewReminderScheduler(dailyReviewService)
-	starts[1].start, starts[1].stop = reviewReminderScheduler.Start, reviewReminderScheduler.Stop
+	starts[1].start, starts[1].stop = reviewReminderScheduler.Start, stopSimple(reviewReminderScheduler.Stop)
 	inactivityService := identity.NewInactivityService(database.DB, policyService, userService, auditService)
 	inactivityScheduler := scheduler.NewInactivityCleanupScheduler(inactivityService)
 	// 認證流程短效資料的定期清除：外部單一登入的流程狀態與交棒憑證、passkey 挑戰值
@@ -1463,18 +1466,18 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	inactivityScheduler.AddHousekeeping("passkey_only_admin_alert", func(now time.Time) {
 		_, _ = passkeyOnlyAdminAlerter.ScanPasskeyOnlyAdmins(now) // 結果與錯誤由檢查器自行記錄
 	})
-	starts[2].start, starts[2].stop = inactivityScheduler.Start, inactivityScheduler.Stop
+	starts[2].start, starts[2].stop = inactivityScheduler.Start, stopSimple(inactivityScheduler.Stop)
 	kekRetirementScheduler := scheduler.NewKEKRetirementScheduler(kekRetirementMonitor)
-	starts[3].start, starts[3].stop = kekRetirementScheduler.Start, kekRetirementScheduler.Stop
+	starts[3].start, starts[3].stop = kekRetirementScheduler.Start, stopSimple(kekRetirementScheduler.Stop)
 	reconcileScheduler := scheduler.NewSessionReconciliationScheduler(reconciliationService)
-	starts[4].start, starts[4].stop = reconcileScheduler.Start, reconcileScheduler.Stop
+	starts[4].start, starts[4].stop = reconcileScheduler.Start, stopSimple(reconcileScheduler.Stop)
 	// 檢查點封章（audit-checkpoint-chain 第 4／5 組）：旁路批次工作，
 	// 每分鐘檢查門檻，觸發後延遲 grace 再掃描聚合簽章。錨定出口為既有
 	// syslogForwarder，失效上報走 auditFailureService（獨立機制碼）。
 	// Start 內含 genesis 建立，失敗即啟動失敗——沒有 genesis 的排程器
 	// 每輪都會失敗，是「活著但什麼都沒保護」的靜默狀態
 	checkpointScheduler := scheduler.NewCheckpointScheduler(checkpointService)
-	starts[5].start, starts[5].stop = sealAfterRestore(s1, restoreSealWrap(checkpointService, auditFailureAdapter{auditFailureService}, auditService), checkpointScheduler.Start), checkpointScheduler.Stop
+	starts[5].start, starts[5].stop = sealAfterRestore(s1, restoreSealWrap(checkpointService, auditFailureAdapter{auditFailureService}, auditService), checkpointScheduler.Start), stopSimple(checkpointScheduler.Stop)
 	starts[5].prepare = sealAfterRestore(s1, restoreSealWrap(checkpointService, auditFailureAdapter{auditFailureService}, auditService), checkpointService.EnsureGenesis)
 	// 檢查點鏈兩層自動驗證：
 	// 每分鐘判到期，近期層買低延遲（隨封章觸發、驗最近 N 天已封區間）、
@@ -1496,7 +1499,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	// **服務本體建於路由建構之前**（見該處註解）：驗證頁揭露的營運狀態與此處
 	// 執行的是同一個實例
 	chainVerifyScheduler := scheduler.NewChainVerifyScheduler(chainVerifyService)
-	starts[6].start, starts[6].stop = chainVerifyScheduler.Start, chainVerifyScheduler.Stop
+	starts[6].start, starts[6].stop = chainVerifyScheduler.Start, stopSimple(chainVerifyScheduler.Stop)
 	// 證據包打包 worker：Ticker 領件、
 	// panic recover、領件與每次重試重驗申請者。
 	//
@@ -1583,7 +1586,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 		startOffsiteUploader()
 		return nil
 	}
-	starts[7].stop = stopOffsiteWorker
+	starts[7].stop = stopSimple(stopOffsiteWorker)
 
 	auditExportJobWorker := audit.NewAuditExportJobWorker(database.DB, auditExportService,
 		exportJobVerify, auditService, audit.ResolveExportArtifactDir(""))
@@ -1597,7 +1600,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	reportCompliance.SetSignoffSource(dailyReviewService)
 	auditExportJobWorker.RegisterPackager(asset.NewRotationReportPackager(
 		rotationReportBuilder, exportSigning, Version), audit.NewComplianceReportPackager(reportCompliance, exportSigning, Version))
-	starts[8].start, starts[8].stop = auditExportJobWorker.Start, auditExportJobWorker.Stop
+	starts[8].start, starts[8].stop = auditExportJobWorker.Start, stopSimple(auditExportJobWorker.Stop)
 
 	rotationReportScheduler := scheduler.NewRotationReportScheduler(rotationReportSchedules)
 	rotationReportSchedules.SetReloader(rotationReportScheduler)
@@ -1605,7 +1608,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 		rotationReportScheduler.Start()
 		return nil
 	}
-	starts[9].stop = rotationReportScheduler.Stop
+	starts[9].stop = stopSimple(rotationReportScheduler.Stop)
 
 	systemAlertOutboxWorker := audit.NewSystemAlertOutboxWorker(database.DB, keyManager)
 	systemAlertOutboxWorker.UseEnqueueStats(alertNotifier.EnqueueStats())
@@ -1618,13 +1621,13 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 		systemAlertOutboxWorker.Start()
 		return nil
 	}
-	starts[10].stop = systemAlertOutboxWorker.Stop
+	starts[10].stop = systemAlertOutboxWorker.StopContext
 
 	starts[11].start = func() error {
 		deps.executorHostJobs.Start()
 		return nil
 	}
-	starts[11].stop = deps.executorHostJobs.Stop
+	starts[11].stop = deps.executorHostJobs.StopContext
 
 	for _, s := range starts {
 		if err := seal.CheckCancelStep(ctx, s.name); err != nil {
@@ -1640,8 +1643,8 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 			}
 		}
 		stop := s.stop
-		g.bag.AddFunc(s.name, func(context.Context) error {
-			stop()
+		g.bag.AddFunc(s.name, func(ctx context.Context) error {
+			stop(ctx)
 			return nil
 		})
 		mark(s.name)
@@ -2165,6 +2168,7 @@ func buildRouteDeps(cfg *config.Config, s routeServices) (routeDeps, error) {
 	// 堡壘機專用帳號：範圍判定 asset:executor-manage（隨資產），公鑰揭露沿帳號列的憑證投影
 	assetExecutorService := asset.NewAssetExecutorService(assetAccountService, authz.NewAssetWriteScope(s.scopeEvaluator)).
 		WithCredentialVisibility(authz.NewCredentialScopeReader(s.scopeEvaluator, database.DB))
+	s.assetService.SetImportExecutor(assetExecutorService)
 	assetExecutorHandler := api.NewAssetExecutorHandler(assetExecutorService, scopeGate)
 	assetExecutorHandler.SetAssetManagementVisibility(authz.NewAssetScopeReader(s.scopeEvaluator, database.DB))
 	// 回應的 credential 欄與帳號列表同一個投影器：範圍外共用憑證只帶共用與範圍外標記
@@ -2299,11 +2303,13 @@ func buildRouteDeps(cfg *config.Config, s routeServices) (routeDeps, error) {
 	accessReviewHandler := api.NewAccessReviewHandler(authz.NewAccessReviewService(database.DB), s.auditService)
 	hostKeyHandler := api.NewHostKeyHandler(s.hostKeyService, s.authorizationService)
 	hostKeyHandler.SetAssetManagementVisibility(authz.NewAssetScopeReader(s.scopeEvaluator, database.DB))
-	// 盤點讀取的可視範圍與資產詳情、資產列表同源：連線可視（授權服務）與管理可視（範圍化讀取器）
+	// 盤點與專用帳號測試登入的可視範圍與資產詳情、資產列表同源：連線可視（授權服務）與管理可視（範圍化讀取器）
 	hostInventoryHandler := api.NewHostInventoryHandler(s.hostAccountInventory, s.authorizationService,
 		authz.NewAssetScopeReader(s.scopeEvaluator, database.DB),
 		scopeGate)
-	executorLoginCheckHandler := api.NewExecutorLoginCheckHandler(s.executorLoginCheck, scopeGate)
+	executorLoginCheckHandler := api.NewExecutorLoginCheckHandler(s.executorLoginCheck, s.authorizationService,
+		authz.NewAssetScopeReader(s.scopeEvaluator, database.DB),
+		scopeGate)
 	// 單筆剪貼簿內容調閱：解密＋逐筆留痕
 	// （fail-close，留痕不成即不交付），審計失敗經告警鏈揭露
 	clipboardContentService := session.NewClipboardContentService(

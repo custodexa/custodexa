@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ import (
 
 // TestRoleAssignmentRoutes 擋：三條新路由在登錄表有且能力正確；沒有對應能力者讀寫與預覽被拒；
 // HTTP 層對保護目標的結果與直接呼叫服務一致；相容目錄下新範本被拒；既有群組列表回應形狀不變；
-// 前端只經 api/ 模組呼叫這三條路由（畫面、元件、輔助模組不得自行寫死路徑）。
+// 前端只經 api/ 模組呼叫這三條路由（畫面、元件、輔助模組不得自行寫死路徑；預覽的放行清單是宣告，不算呼叫）。
 func TestRoleAssignmentRoutes(t *testing.T) {
 	t.Run("三條路由登錄於正確能力", func(t *testing.T) {
 		for _, c := range []struct {
@@ -242,21 +243,70 @@ func TestRoleAssignmentRoutes(t *testing.T) {
 				return nil
 			}
 			scanned++
-			for _, line := range strings.Split(string(b), "\n") {
-				t := strings.TrimSpace(line)
-				if strings.HasPrefix(t, "//") || strings.HasPrefix(t, "*") || strings.HasPrefix(t, "/*") {
-					continue // 註解不算呼叫
-				}
-				if strings.Contains(line, "role-bindings") || strings.Contains(line, "role-assignment-previews") {
-					hits = append(hits, p)
-					break
-				}
+			for _, line := range hardcodedRoleAssignmentPaths(string(b)) {
+				hits = append(hits, p+": "+line)
 			}
 			return nil
 		})
 		require.NotZero(t, scanned, "沒掃到任何前端檔，守衛失效")
 		assert.Empty(t, hits, "畫面與元件不得直接寫死角色指派路徑，應經 api/ 模組")
 	})
+}
+
+// previewAllowlist 預覽放行清單的宣告：開頭列到收尾列之間，只有「方法加路徑」的條目不算呼叫。
+var (
+	previewAllowlistOpen  = regexp.MustCompile(`^export const PREVIEW_ALLOWED_NON_GET = Object\.freeze\(\[$`)
+	previewAllowlistEntry = regexp.MustCompile(`^Object\.freeze\(\{ method: '[A-Z]+', path: '[^'()]+' \}\),?$`)
+)
+
+const previewAllowlistClose = "])"
+
+// hardcodedRoleAssignmentPaths 前端原始碼中寫死角色指派路徑的列。註解與預覽放行清單的條目不算；放行清單只認宣告之內、
+// 形狀完全相符的條目，同一個檔案的其他列照常檢查。
+func hardcodedRoleAssignmentPaths(src string) (hits []string) {
+	inAllowlist := false
+	for _, line := range strings.Split(src, "\n") {
+		t := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(t, "//") || strings.HasPrefix(t, "*") || strings.HasPrefix(t, "/*"):
+			continue
+		case previewAllowlistOpen.MatchString(t):
+			inAllowlist = true
+			continue
+		case t == previewAllowlistClose:
+			inAllowlist = false
+			continue
+		case inAllowlist && previewAllowlistEntry.MatchString(t):
+			continue
+		}
+		if strings.Contains(line, "role-bindings") || strings.Contains(line, "role-assignment-previews") {
+			hits = append(hits, t)
+		}
+	}
+	return hits
+}
+
+// TestHardcodedRoleAssignmentPaths 擋：放行清單的條目被當成呼叫；反過來，同一個檔案裡的實際呼叫被一併放過。
+func TestHardcodedRoleAssignmentPaths(t *testing.T) {
+	const entry = "  Object.freeze({ method: 'POST', path: '/role-assignment-previews' }),"
+	const list = "export const PREVIEW_ALLOWED_NON_GET = Object.freeze([\n" + entry + "\n])\n"
+	const call = "request.post('/role-assignment-previews', body)"
+	for _, tc := range []struct {
+		name, src string
+		want      []string
+	}{
+		{"只有放行清單", list, nil},
+		{"註解", "// role-bindings\n/* role-assignment-previews */\n * role-bindings\n", nil},
+		{"清單之後的呼叫", list + call + "\n", []string{call}},
+		{"清單之前的呼叫", call + "\n" + list, []string{call}},
+		{"清單之內的呼叫", strings.Replace(list, "])", "  "+call+",\n])", 1), []string{call + ","}},
+		{"接在條目後面的呼叫", strings.Replace(list, "}),\n", "}), "+call+",\n", 1), []string{strings.TrimSpace(entry) + " " + call + ","}},
+		{"同樣形狀但不在清單內", entry + "\n", []string{strings.TrimSpace(entry)}},
+		{"另一個名稱的清單", strings.Replace(list, "PREVIEW_ALLOWED_NON_GET", "OTHER", 1), []string{strings.TrimSpace(entry)}},
+		{"樣板字串", "const u = `/user-groups/${id}/role-bindings`\n", []string{"const u = `/user-groups/${id}/role-bindings`"}},
+	} {
+		assert.Equal(t, tc.want, hardcodedRoleAssignmentPaths(tc.src), tc.name)
+	}
 }
 
 func countBindings(t *testing.T, env *baselineEnv, gid uint) int {

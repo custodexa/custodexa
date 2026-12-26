@@ -3,9 +3,9 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import ElementPlus from 'element-plus'
 import AuditLogs from '../AuditLogs.vue'
-import { resetCapabilities } from '@/composables/useCapabilities'
+import { resetCapabilities, setCapabilitiesForTests } from '@/composables/useCapabilities'
 import { grantFor } from '@/composables/__tests__/capabilityFixtures'
-import { getAuditLogs } from '@/api/audit'
+import { getAuditLog, getAuditLogs } from '@/api/audit'
 
 // 操作日誌上主機部署工作的列：摘要一句、詳情逐欄、背景寫入的列沒有客戶端位址。
 enableAutoUnmount(afterEach)
@@ -118,4 +118,33 @@ describe('操作日誌：主機部署的列', () => {
     expect(change).not.toContain('192.0.2')
     expect(w.find('[data-test="log-details-raw"]').exists()).toBe(false)
   })
+})
+
+it('來源被擋有拒絕結果，查看 token 依權限顯示', async () => {
+  const w = await open()
+  const blocked = row(70, { action: 'login', status: 'denied', api_token_id: 61, client_ip: '192.0.2.1' },
+    { event: 'auth_rejected', reason: 'source_not_allowed' })
+  await show(w, blocked)
+  const link = () => w.find('[data-test="audit-view-token"]')
+  expect(w.get('[data-test=audit-host-result]').text()).toBe('已拒絕，沒有執行任何操作')
+  expect(link().exists()).toBe(false)
+  setCapabilitiesForTests(['audit:view', 'user:manage'])
+  await flushPromises()
+  expect(link().text()).toContain('查看 alice.admin 的 API token')
+  await show(w, { ...blocked, user_id: 0 })
+  expect(link().exists()).toBe(false)
+})
+
+it.each(['REVOKED', 'EXPIRED'])('停止詳情區分撤銷與到期並標明如何重試 %s', async (reason) => {
+  vi.mocked(getAuditLog).mockResolvedValue({ api_token: { expires_at: '2027-03-31T12:00:00Z' } })
+  const w = await open()
+  await show(w, row(91, { api_token_id: 37, api_token_name: 'demo', resource: 'executor_host_job' }, {
+    operation: 'executor_host_job_stop', job_id: 1312, action: 'provision',
+    reason_code: 'EXECUTOR_HOST_TOKEN_' + reason, cancelled_count: 88, running_count: 2,
+  }))
+  const meta = w.get('[data-test="audit-detail-via-token-meta"]').text()
+  expect.soft(meta.includes('已撤銷')).toBe(reason === 'REVOKED')
+  expect.soft(meta.includes('2027')).toBe(reason !== 'REVOKED')
+  expect(w.get('[data-test="audit-host-cancelled"]').text()).toBe('88 台（還沒開始，沒有連線）')
+  expect(w.get('[data-test="audit-host-next"]').text()).toContain('取消的台數預設不選')
 })

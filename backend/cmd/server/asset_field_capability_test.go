@@ -284,6 +284,12 @@ func TestAssetFieldCapabilities(t *testing.T) {
 				if f.Field == authz.FieldWildcard {
 					continue // 僅需登入路由的萬用條件（資產編輯能力），不屬欄位歸類
 				}
+				if f.Field == "executor_credential_id" {
+					if f.Perm != authz.PermAssetExecutorManage || c.classes[f.Field] != asset.FieldCapExecutor || len(f.AnyOf) > 0 {
+						t.Errorf("%s 專用帳號管理條件不符", c.name)
+					}
+					continue
+				}
 				if f.Field == "access_policy" {
 					if f.Perm != authz.PermAccessPolicyManage {
 						t.Errorf("%s：access_policy 宣告的能力應為存取政策權限點，實為 %s", c.name, f.Perm)

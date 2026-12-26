@@ -21,7 +21,15 @@ const HostKeyPathExecutorHostProvision HostKeyPath = "executor_host_provision"
 type hostRequest struct {
 	deploy *executorhost.DeployParams
 	remove *executorhost.RemoveParams
+	// dialing 憑證與腳本都備妥、即將撥號時呼叫；回錯就不撥號。可為 nil
+	dialing func() error
 	// connected 登入主機之後、提權之前呼叫一次，供工作層更新目前步驟；可為 nil
+	connected func()
+}
+
+// hostHooks 撥號前後的通知，見 hostRequest 的同名欄位。
+type hostHooks struct {
+	dialing   func() error
 	connected func()
 }
 
@@ -57,10 +65,10 @@ func (q hostRequest) execute(ctx context.Context, fetch inventoryCredentialFetch
 	dc.Path = HostKeyPathExecutorHostProvision
 	callback, _ := keys.CallbackFor(dc)
 	addr := fmt.Sprintf("%s:%d", creds.Asset.Host, creds.Asset.Port)
-	return runHostSSH(ctx, addr, creds, callback, script, q.deploy != nil, hostReadyTimeout, q.connected)
+	return runHostSSH(ctx, addr, creds, callback, script, q.deploy != nil, hostReadyTimeout, hostHooks{q.dialing, q.connected})
 }
 
-func runHostSSH(ctx context.Context, addr string, creds *AssetCredentials, callback ssh.HostKeyCallback, script executorhost.Script, deploy bool, timeout time.Duration, connected ...func()) (r hostRunResult) {
+func runHostSSH(ctx context.Context, addr string, creds *AssetCredentials, callback ssh.HostKeyCallback, script executorhost.Script, deploy bool, timeout time.Duration, hooks ...hostHooks) (r hostRunResult) {
 	var pw []byte
 	if !creds.Password.IsEmpty() {
 		err := creds.Password.Borrow(func(b []byte) error {
@@ -80,6 +88,11 @@ func runHostSSH(ctx context.Context, addr string, creds *AssetCredentials, callb
 		secret = model.ExecutorHostSecretPassword
 	}
 	defer func() { r.Secret = secret }()
+	for _, h := range hooks {
+		if h.dialing != nil && h.dialing() != nil {
+			return hostFailure(model.ExecutorHostUnexpected)
+		}
+	}
 	connCtx, closeConn := context.WithCancel(ctx)
 	defer closeConn()
 	socket := &hostSocket{close: closeConn}
@@ -97,9 +110,9 @@ func runHostSSH(ctx context.Context, addr string, creds *AssetCredentials, callb
 	defer client.Close()
 	context.AfterFunc(connCtx, func() { client.Close() })
 	conn := hostConnection{client: client, socket: socket, ctx: connCtx, close: closeConn, readyTimeout: timeout}
-	for _, fn := range connected {
-		if fn != nil {
-			fn()
+	for _, h := range hooks {
+		if h.connected != nil {
+			h.connected()
 		}
 	}
 	r = conn.execute(ctx, creds.Username, pw, script, deploy)

@@ -469,3 +469,16 @@ describe('ExecutorLoginStatusSlot', () => {
     expect(bare.text()).not.toContain('尚未確認能登入')
   })
 })
+
+it.each(['area', 'popover'])('Windows 未設定說明與準備說明 %s', async (place) => {
+  const w = mountSection({ windowsFamily: true })
+  await flushPromises()
+  expect(w.text()).toContain('可以先登錄這台 Windows 主機的專用帳號')
+  const link = w.get('[data-test="executor-help-link"]')
+  if (place === 'area') await link.trigger('click')
+  else await w.vm.openSetupHelp(link.element)
+  await flushPromises()
+  const help = w.get('[data-test="executor-help-' + place + '"]')
+  expect(help.text()).toContain('本機 Administrators 群組')
+  expect(help.text()).not.toMatch(/sudo ALL=|authorized_keys|chpasswd/)
+})

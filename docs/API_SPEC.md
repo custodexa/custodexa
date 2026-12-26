@@ -1,6 +1,8 @@
 # Custodexa - API 規格文件
 
-> 最後更新：2026-12-24（新增專用帳號主機工作七條端點、移除的確認值與重試分組；`GET /assets/:id/executor` 新增 `deployment`、`latest_host_item`；操作日誌的 `resource` 值域補齊）
+> 本版更新（1.30.0）：匯入資產時可一併設定專用帳號，主機工作新增 `attach`。單台設定共用憑證時，確認總台數也計入其他工作已排定但尚未掛載的資產。
+> 最後更新：2026-12-25（個人 API token 可以設定堡壘機專用帳號、發起測試登入與主機帳號盤點、使用專用帳號主機工作的七條端點；工作與盤點新增 `api_token` 與五個 `EXECUTOR_HOST_TOKEN_*` 原因碼，工作摘要新增 `token_stop`、`first_trust`，項目新增 `inventory_cancelled`、`first_trust`；測試登入、盤點的發起與處置，以及工作的送出、預檢與重試，都要看得到資產；來源不在允許網段的有效 token 改回 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`；系統告警新增 `api_token_executor_own_secret`、`api_token_host_key_first_trust`。路由未變）
+> 前次更新：2026-12-24（新增專用帳號主機工作七條端點、移除的確認值與重試分組；`GET /assets/:id/executor` 新增 `deployment`、`latest_host_item`；操作日誌的 `resource` 值域補齊）
 > 前次更新：2026-12-24（新增圖形連線的檔案列表與下載端點，以及圖形連線的檔案指令行為；操作日誌 `status` 新增 `unknown`；系統告警新增 `shared_drive_low_space`）
 > 前次更新：2026-12-24（告警分級調整的交易與投遞規則）
 > 前次更新：2026-12-22（安全政策新增文字型鍵 `executor_source_addresses`（平台連到主機時的來源位址清單），變更稽核的詳情另帶 `old_count`、`new_count`。路由未變）
@@ -115,7 +117,8 @@
 | 排程時刻預覽 | 1 | `/api/v1/schedules` | 由後端解析排程字串並回下次幾個執行時刻（`schedule:manage`；不讀寫任何資料） |
 | 金鑰管理 | 4 | `/api/v1/keys` | 金鑰清冊/DEK 輪替/KEK 重包/退役材料清理（`key:manage`） |
 | 資產 | 23 | `/api/v1/assets` | CRUD、批次新增（預檢與整批建立）、批次搬移／加標籤／刪除、連線測試、傳輸能力查詢、K8s pod 列表與檔案進出、標籤清單與治理、資產帳號 CRUD＋設預設 |
-| 堡壘機專用帳號 | 4 | `/api/v1/assets/:id/executor` | 平台代為執行管理工作時登入目標機的帳號：讀取、設定與更換（四種來源）、清除、公鑰匯出（`asset:executor-manage`，逐資產判定） |
+| 堡壘機專用帳號 | 6 | `/api/v1/assets/:id/executor` | 平台代為執行管理工作時登入目標機的帳號：讀取、設定與更換（四種來源）、清除、公鑰匯出、測試登入與讀取結果（`asset:executor-manage`，逐資產判定） |
+| 專用帳號主機工作 | 7 | `/api/v1/executor-host-jobs` | 預檢、送出、清單、摘要、逐台項目、取消與重試（`asset:executor-manage`） |
 | 帳號憑證庫 | 15 | `/api/v1/credentials`、`/api/v1/assets/:id/accounts/:accountId/credential` | 憑證 CRUD、範圍轉換、直接寫入密文、掛載與卸載、更換掛載憑證、整組改密與逐台補跑、單台脫離共用（列表、詳情、改密進度需 `credential:view`；補跑與放棄需 `credential:rotate`；其餘寫入需任一憑證語義管理能力，各動作由服務層逐項判定） |
 | Host Key | 2 | `/api/v1/assets/:id/host-key` | TOFU host key 檢視/重置 |
 | 主機帳號盤點 | 5 | `/api/v1/assets/:id/account-inventory`、`/api/v1/account-inventory/findings` | 以資產預設帳號唯讀盤點 SSH 主機上的帳號與特權來源、結果的忽略與重新開啟、全域未納管特權帳號清單（讀取 `asset:view`，發起與處置 `account:discover`） |
@@ -152,9 +155,9 @@
 | 改密 | 15 | `/api/v1/change-secret-plans`、`/api/v1/change-secret-candidates`、`/api/v1/change-secret-batches` | 計劃 CRUD、手動觸發、執行記錄；未驗證憑證清單／重試／清除；以帳號為主軸的批次改密 |
 | 營運指標 | 1 | `/metrics` | Prometheus 曝光格式（刻意不在 `/api` 之下，故預設不被 edge 代理） |
 
-**總計**: 242 端點（含 4 個 WebSocket 端點）。此數為上表各模組的人工加總，口徑是
-「語義端點」；下方索引則是 gin 實際註冊的路由條目數，同一路徑的不同方法各計一條，
-故兩者不相等屬正常。**以索引為準**。
+**總計**: 393 條路由。依下方端點索引計算，包含條件註冊的路由，同一路徑的不同 HTTP 方法各計一條。
+
+上表依模組列出主要功能，總數以索引為準。
 
 ### 端點索引（機器生成，勿手改）
 
@@ -644,16 +647,29 @@ refresh cookie，重新載入即無從恢復，使用者每次重新載入都要
 
 - **Header**：`Authorization: Bearer cxp_...`，與 JWT 共用同一個 header，以前綴區分。
 - **授權**：建立時勾選本人持有的管理類角色；每次請求以「這次請求計入的授權角色」與「所屬帳號當下仍持有的角色」的交集為限定解析請求主體，所屬帳號失去某角色後該角色即不再生效，恢復後隨之恢復。
-- **權限（層級）**：每個授權角色各自帶層級 `read`（唯讀）或 `read_write`（讀寫），建立後不能修改。每條開放的端點都登錄了性質：請求會改變系統保存的資料為寫，稽核留痕與最近使用時間不算；不改變資料的預覽與試算（例如資產匯入預檢、角色指派預覽、排程試算）為讀。性質為讀的請求計入全部授權角色；性質為寫的請求只計入層級為讀寫的角色，層級為唯讀的角色不為寫入提供任何能力、節點範圍或內建身分（唯讀的超級管理者角色在寫入時不是超級管理者）。一個寫入需要多個能力時（例如外部群組映射規則同時要身分來源管理與角色指派），每個能力都要來自讀寫的角色。每個授權角色皆為唯讀的 token 呼叫寫入端點時，在端點處理之前回 403 `AUTH_API_TOKEN_READ_ONLY`；同時有唯讀與讀寫角色的 token 照常進入端點，能力只由讀寫的角色算出，不足時是一般的 403 `AUTH_PERMISSION_DENIED`，可用 `GET /api-tokens/verify` 查每個角色的層級。判定順序為認證失敗 401、端點不開放 403 `AUTH_API_TOKEN_FORBIDDEN_ROUTE`、全唯讀 403 `AUTH_API_TOKEN_READ_ONLY`。本功能上線前建立的 token 與只帶 `role_ids` 建立的 token，各角色皆為讀寫，行為不變。
+- **權限（層級）**：每個授權角色各自帶層級 `read`（唯讀）或 `read_write`（讀寫），建立後不能修改。每條開放的端點都登錄了性質：請求會改變系統保存的資料為寫，稽核留痕與最近使用時間不算；不改變資料的預覽與試算（例如資產匯入預檢、角色指派預覽、排程試算）為讀。性質為讀的請求計入全部授權角色；性質為寫的請求只計入層級為讀寫的角色，層級為唯讀的角色不為寫入提供任何能力、節點範圍或內建身分（唯讀的超級管理者角色在寫入時不是超級管理者）。一個寫入需要多個能力時（例如外部群組映射規則同時要身分來源管理與角色指派），每個能力都要來自讀寫的角色。每個授權角色皆為唯讀的 token 呼叫寫入端點時，在端點處理之前回 403 `AUTH_API_TOKEN_READ_ONLY`；同時有唯讀與讀寫角色的 token 照常進入端點，能力只由讀寫的角色算出，不足時是一般的 403 `AUTH_PERMISSION_DENIED`，可用 `GET /api-tokens/verify` 查每個角色的層級。判定順序為認證失敗 401、來源不符 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`、端點不開放 403 `AUTH_API_TOKEN_FORBIDDEN_ROUTE`、全唯讀 403 `AUTH_API_TOKEN_READ_ONLY`。本功能上線前建立的 token 與只帶 `role_ids` 建立的 token，各角色皆為讀寫，行為不變。
 - **層級與回應內容**：讀取回應裡的列級旗標（例如 `actions`）與可見範圍依計入的角色計算，代表角色的能力，不因 token 的層級為唯讀而標成不可操作；token 的呼叫端應以自我查驗為準。同一把 token 同時有唯讀與讀寫的角色時，寫入回應只依讀寫的角色產生，隨後的讀取計入全部角色，同名欄位（例如可見的節點歸屬、`actions`）可能比寫入回應多；用於套用變更的 token 建議把需要的角色都設成讀寫。以 token 建立的改密計劃等排程工作歸屬於所屬帳號，日後依帳號的角色執行，撤銷該 token 或改用唯讀的 token 不會停止這些計劃。
-- **開放範圍**：只有登錄為開放的管理端點可用 token 呼叫；其餘端點（含登入、自助改密、兩步驟驗證、連線入口與 token 自身的管理端點）一律回 403 `AUTH_API_TOKEN_FORBIDDEN_ROUTE`。讀取離機儲存狀態（`GET /offsite-storage/status`）會對管理者設定的目的地做唯讀探測，是開放端點中唯一在請求處理中即對外連線者：目的地只能由登入工作階段設定，回應不含憑證。以 token 變更所屬帳號本人的受限項目（密碼、兩步驟驗證、來源網段、角色等）回 403 `AUTH_API_TOKEN_SELF_CHANGE_FORBIDDEN`。
-- **認證失敗**：不存在、已撤銷、已到期、因備份還原失效、所屬帳號停用或刪除、來源不在所屬帳號允許網段，對外一律回與其他無效 token 相同的 401；真實原因只記在稽核側，沿用未認證請求的有界匿名留痕（同來源大量失敗會限流並聚合成摘要列）。
+- **開放範圍**：只有登錄為開放的管理端點可用 token 呼叫；其餘端點（含登入、自助改密、兩步驟驗證、連線入口與 token 自身的管理端點）一律回 403 `AUTH_API_TOKEN_FORBIDDEN_ROUTE`。堡壘機專用帳號、專用帳號主機工作與主機帳號盤點的端點都已開放。以 token 變更所屬帳號本人的受限項目（密碼、兩步驟驗證、來源網段、角色等）回 403 `AUTH_API_TOKEN_SELF_CHANGE_FORBIDDEN`。
+- **會對外連線的端點**：請求會讓系統立即對外連線的端點，預設不開放給 token，只有下列五條例外。
+  - `GET /offsite-storage/status`：對管理者設定的目的地做唯讀探測。目的地只能由登入工作階段設定，回應不含憑證。
+  - `POST /assets/:id/executor/login-check`、`POST /assets/:id/account-inventory/scans`、`POST /executor-host-jobs`、`POST /executor-host-jobs/:id/retry`：以系統保存的憑證連到資產。主機金鑰與記錄不符時，在送出憑證之前拒絕；連線的稽核帶這把 token；回應不含憑證，也不含主機輸出的原文。後兩條會以最高權限在主機上建立或移除帳號，發給 token 角色前請留意。
+- **送出後的重驗**：以 token 送出的主機工作與盤點在背景執行。工作的每一台開始之前、盤點連線之前，會重新確認 token 仍可使用，而且它當下的授權（只計讀寫層級的角色）仍涵蓋這台資產。token 已失效時，還沒開始的都不再進行；已經開始的那幾台會做完，但由它們帶起、還沒連線的盤點會取消。重驗不看來源位址，所以收緊允許來源網段不會停下進行中的工作。以 token 直接發起的測試登入在請求中同步執行，等到專用帳號可用之後、連線之前也重新確認一次。見「專用帳號主機工作 API」與「主機帳號盤點 API」。
+- **認證失敗**：不存在、已撤銷、已到期、因備份還原失效、所屬帳號停用或刪除，對外一律回與其他無效 token 相同的 401；真實原因只記在稽核側，沿用未認證請求的有界匿名留痕（同來源大量失敗會限流並聚合成摘要列）。
+- **來源不符**：token 與所屬帳號的其他條件都有效，只有來源位址不在所屬帳號的允許網段內時，回 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`。允許網段的設定或 token 的授權角色讀不出來時，仍回 401。
+  - `params.source_ip` 為系統看到的來源位址。`params.source_ip_basis` 為 `direct_connection`（沒有設定可信代理，這是直接連線端的位址；部署在代理後方時會是代理的位址）或 `trusted_proxy`（依可信代理設定判定）。回應不含允許的網段。
+  - 稽核列的 `action` 為 `login`、`resource` 為 `auth`、`status` 為 `denied`，帶使用者與 `api_token_id`、`api_token_name`；`details` 的 `event` 為 `auth_rejected`、`reason` 為 `source_not_allowed`。
+  - 大量重複時聚合成摘要列，每把 token 各自一列，`event` 為 `auth_rejected_aggregate`，另有 `client_ip`、`count`、`first_at`、`last_at`，沒有方法與路徑。這類紀錄的額度與其他認證失敗分開計算，無效的請求再多，也不影響每把 token 各有自己的紀錄。同一時段的摘要列達到 128 列後，同一把 token 其餘的來源併成一列，`client_ip` 為 `(overflow)`，仍帶使用者與 token，為此另保留 1024 列。兩者都用完後，新增的才併入不帶使用者與 token 的共用列，仍有原因、次數與起迄時間。
 - **明文只出現一次**：建立回應（201，帶 `Cache-Control: no-store`）的 `token` 是唯一一次回傳明文；伺服端只存雜湊，任何列表、詳情、稽核與告警都不含明文或雜湊。
-- **稽核歸因**：以 token 進行的操作，該次請求落地的每一筆稽核列都帶 `api_token_id` 與寫入當下的 `api_token_name`，兩欄納入逐列完整性驗證；親自在畫面操作的列不帶這兩個鍵。排程日後執行的工作所產生的列不帶。以 token 進行的請求，帶 token 標示的每一列稽核另帶與該次請求相同的 `request_id` 與來源位址，以操作日誌列表的 `request_id` 篩選可取回同一次請求寫下的每一列。
+- **稽核歸因**：以 token 進行的操作，該次請求落地的每一筆稽核列都帶 `api_token_id` 與寫入當下的 `api_token_name`，兩欄納入逐列完整性驗證；親自在畫面操作的列不帶這兩個鍵。排程日後執行的工作所產生的列不帶。以 token 進行的請求，在請求處理中寫下、帶 token 標示的每一列稽核另帶與該次請求相同的 `request_id` 與來源位址，以操作日誌列表的 `request_id` 篩選可取回同一次請求寫下的每一列。以 token 送出的主機工作與盤點，在背景寫下的列也帶那把 token 的識別與送出當時的名稱，但不帶送出請求的 `request_id`。
 - **高權限告警**：授權角色含超級管理者或系統安全管理員時，建立的同一交易產生系統告警 `privileged_api_token_created`（預設 high，可覆寫分級）。參數為 `actor`、`privileged_roles`、`privileged_role_levels`（與 `privileged_roles` 同序的層級，半形逗號分隔）、`token_name`、`granted_roles`、`granted_role_levels`（與 `granted_roles` 同序的層級）、`access`（層級彙總，值同 TokenView）、`expiry`（`at` 或 `never`），`expiry` 為 `at` 時另帶 `expires_at`（RFC 3339）；通知文案依 `expiry` 寫出到期時刻或「永不到期」，高權限角色與全部授權角色逐一附上層級（例如「super_admin（唯讀）」）。高權限角色設為唯讀時照樣產生，分級不變。參數不含明文或雜湊。
-- **引用既有憑證**：以 token 認證的請求可以引用系統已保存的憑證，入口為建立資產（`POST /assets` 帶 `credential_id`）、匯入資產（預覽與提交）、建立資產帳號、掛到資產（`POST /credentials/:id/bindings`）與更換掛載的憑證（`PUT /assets/:id/accounts/:accountId/credential`）。判定與只持有同一組授權角色的登入工作階段相同：沒有掛載能力（`credential:bind`）時，建立資產、匯入與建立資產帳號回 403 `AUTH_PERMISSION_DENIED`，掛到資產與更換回 404 `NOTFOUND_CREDENTIAL`；憑證在呼叫者的節點範圍外時與憑證不存在同形（404 `NOTFOUND_CREDENTIAL`，匯入以該列的錯誤回報）。
-- **仍只接受登入工作階段的動作**：與憑證有關而會讓系統立即對資產連線的動作，包括單台脫離共用、資產連線測試、改密計畫的立即執行、整組改密與其逐台補跑、堡壘機專用帳號的設定與更換、專用帳號的登入測試，以 token 呼叫回 403 `AUTH_API_TOKEN_FORBIDDEN_ROUTE`。專用帳號的讀取與清除可用 token 呼叫。
-- **掛載告警**：以 token 每成功引用一筆既有憑證，同一交易產生系統告警 `api_token_credential_attached`（身分與權限組，預設 medium，可覆寫分級）；一次匯入不論幾台只產生一則。單筆的目標是該資產（`target_kind` 為 `asset`），匯入的目標是操作者（`user`）。參數為 `token_name` 與 `entry`（`asset_create`、`account_create`、`bind`、`rebind`、`import`）；單筆另帶 `credential_name`、`asset_name`，匯入另帶 `asset_count`、`credential_count`（只計引用既有憑證的資產與其涉及的憑證）。操作者在明細的 `actor`、`actor_user_id` 與 webhook 的 `alert.actor`，不在參數內。同交易的稽核列在 `details` 帶與告警相同的 `correlation_id`。參數不含憑證內容、token 明文或雜湊，也不含資產的連線位址。下列情形不產生：以登入工作階段掛載、匯入預覽、匯入中沒有任何一列引用既有憑證、更換成原本的同一筆憑證、在請求中自帶密碼或金鑰的新建、寫入失敗。
+- **引用既有憑證**：以 token 認證的請求可以引用系統已保存的憑證，入口為建立資產（`POST /assets` 帶 `credential_id`）、匯入資產（預覽與提交）、建立資產帳號、掛到資產（`POST /credentials/:id/bindings`）與更換掛載的憑證（`PUT /assets/:id/accounts/:accountId/credential`）。判定與只持有同一組授權角色的登入工作階段相同：沒有掛載能力（`credential:bind`）時，建立資產、匯入與建立資產帳號回 403 `AUTH_PERMISSION_DENIED`，掛到資產與更換回 404 `NOTFOUND_CREDENTIAL`；憑證在呼叫者的節點範圍外時與憑證不存在同形（404 `NOTFOUND_CREDENTIAL`，匯入以該列的錯誤回報）。設定專用帳號（`source` 為 `shared`）與送出主機工作也會引用共用憑證，後者有兩種送法：建立帳號用 `action` 為 `provision`、`key_source` 為 `shared`；批次掛載用 `action` 為 `attach`，不可帶 `key_source`。兩者都必須帶 `shared_credential_id`。所需能力與錯誤見各自的章節。
+- **仍只接受登入工作階段的動作**：上列五條以外，與憑證有關而會讓系統立即對資產連線的動作，包括資產連線測試、單台脫離共用、改密計畫的立即執行、批次改密、未驗證憑證的重試、整組改密與其逐台補跑，以 token 呼叫回 403 `AUTH_API_TOKEN_FORBIDDEN_ROUTE`。主機金鑰的重置與採用也不開放。
+- **掛載告警**：以 token 每成功引用一筆既有憑證，同一交易產生系統告警 `api_token_credential_attached`（身分與權限組，預設 medium，可覆寫分級）；一次匯入或一個主機工作至多產生一則此類告警。單筆的目標是該資產（`target_kind` 為 `asset`），匯入的目標是操作者（`user`），主機工作的目標是該工作（`executor_host_job`）。參數為 `token_name` 與 `entry`（`asset_create`、`account_create`、`bind`、`rebind`、`import`、`executor_set`（設定專用帳號）、`executor_rebind`（更換專用帳號）、`host_job`（主機工作））；單筆另帶 `credential_name`、`asset_name`，匯入另帶 `asset_count`、`credential_count`（計入引用既有登入憑證或平台產生的專用帳號憑證的資產數與相異憑證數，同列兩者都有時只計一台），主機工作另帶 `job_id`、`action`、`asset_count`（送出時排定新掛的台數）與 `credential_count`。設定專用帳號時，只有目前的秘密由平台產生的共用憑證才計入這類告警；其他情形改產生下一項的告警，同一筆專用帳號憑證不重複計入兩類，同批匯入可以同時產生兩類告警。操作者在明細的 `actor`、`actor_user_id` 與 webhook 的 `alert.actor`，不在參數內。同交易的稽核列在 `details` 帶與告警相同的 `correlation_id`。參數不含憑證內容、token 明文或雜湊，也不含資產的連線位址。下列情形不產生：以登入工作階段掛載、匯入預覽、匯入中沒有任何一列引用既有憑證、更換成原本的同一筆憑證、在請求中自帶密碼或金鑰的新建、由平台當場產生金鑰、主機工作沒有新掛上任何一台、寫入失敗。
+- **專用帳號秘密的告警**：以 token 設定專用帳號，而它的秘密不是由平台產生時，同一交易產生系統告警 `api_token_executor_own_secret`（身分與權限組，預設 high，可覆寫分級）。涵蓋直接輸入秘密、由登入帳號轉換，以及引用目前的秘密不是平台產生的共用憑證；一次匯入或一個主機工作各至多產生一則。參數見「系統告警目錄與明細」，不含秘密、公鑰與連線位址。
+  - 告警看的是設定或送出工作當時的秘密。之後以 token 經 `POST /credentials/:id/secret` 更換專用帳號所用憑證的秘密，不產生這一類告警，產生的是 `custom_secret_used`（預設 high）；它的明細不含 token，也不標示這筆憑證由專用帳號使用，兩者要看同一次操作的稽核與憑證的掛載列表。
+  - 只有密碼的共用憑證經平台改密之後，密碼視為由平台產生，之後引用它不產生這一類告警。改密會把新密碼設定到目標主機，所以主機的管理者可能得知這組密碼；需要確認只有平台持有時，請改用平台產生的金鑰。
+- **首次記下主機金鑰的告警**：由 token 觸發的連線，或連到位址由 token 設定的資產時，如果平台沒有主機金鑰的記錄而直接記下，會產生系統告警 `api_token_host_key_first_trust`。見「Host Key API」。
+- **測試登入的額度與大量作業**：測試登入的操作者額度以帳號計算，本人與其名下每一把 token 共用；資產與目標主機的額度由所有人共用。要處理多台資產時，請用專用帳號主機工作一次送出（只測試登入與盤點用 `action=verify`），不要逐台呼叫測試登入。
 
 ---
 
@@ -2550,14 +2566,20 @@ POST /api/v1/assets/import           （整批建立）
 ```
 
 **權限**: `asset:create`；agent 主體一律拒絕。兩端點的逐列規則同一套，預檢與寫入呼叫同一個驗證函式，
-每列最後再走一次單筆建立的規則——批次不另立較寬或較嚴的建立條件（唯一例外見下方「不適用欄」）。
+每列按單筆建立資產的規則驗證，另見下方「不適用欄」與「專用帳號」。
 
 **預檢請求**（本文上限 1 MiB、資料列上限 500）：
 - `Content-Type: text/csv`：CSV 原文。編碼須為 UTF-8（檔首 BOM 可有可無），非 UTF-8 整份拒收、不猜編碼；
   逗號分隔、RFC 4180 雙引號；第 1 列為表頭，比對時去前後空白、不分大小寫、容欄名前綴 `*`（範本以 `*` 標必填）；
-  全空列略過；列號採 Excel 列號：表頭＝第 1 列，之後每筆記錄（含全空列）各佔一列，儲存格內換行不另計。欄名即下表 13 欄，
-  `credential_id` 欄可帶一個前置 `#`，`nodes` 欄以 `;` 分隔多個節點全路徑。
+  全空列略過；列號採 Excel 列號：表頭＝第 1 列，之後每筆記錄（含全空列）各佔一列，儲存格內換行不另計。範本共 14 欄，最後一欄選填，舊檔可省略。
+  `credential_id` 與 `executor_credential_id` 各可帶一個前置 `#`，`nodes` 欄以 `;` 分隔多個節點全路徑。
 - `Content-Type: application/json`：`{"source": "csv" | "form", "rows": [ImportRow]}`；`source` 省略＝`form`，只用於稽核標記。
+
+CSV 範本（首列為表頭，第二列示範只設定專用帳號）：
+```csv
+*name,*protocol,*host,port,credential_id,tags,nodes,description,access_policy,db_name,k8s_namespace,rdp_security,db_tls_mode,executor_credential_id
+app-01,ssh,192.0.2.10,22,,,,,,,,,,#41
+```
 
 **ImportRow**（未知欄位整批拒收）:
 | 欄位 | 型別 | 規則 |
@@ -2567,7 +2589,8 @@ POST /api/v1/assets/import           （整批建立）
 | `protocol` | string | 必填；`ssh`/`rdp`/`vnc`/`mysql`/`postgres`/`redis`/`mssql`/`k8s`，不分大小寫、存小寫 |
 | `host` | string | 必填；≤255 字元、不含控制字元；mssql 不得含逗號 |
 | `port` | int\|null | 1–65535；null＝協定預設埠（ssh 22、rdp 3389、vnc 5900、mysql 3306、postgres 5432、redis 6379、mssql 1433、k8s 6443） |
-| `credential_id` | int\|null | 共用憑證編號（憑證主鍵）；null＝待配憑證，建出零掛載資產 |
+| `credential_id` | int\|null | 登入帳號的共用憑證編號。未填時仍為待配憑證，即使已設定專用帳號 |
+| `executor_credential_id` | int\|null | 選填，僅限 `ssh`。以既有共用憑證設定堡壘機專用帳號，省略或 `null` 時不設定 |
 | `tags` | string | 逗號分隔；先依全庫既有寫法、再依同批第一次出現的寫法歸一，最後套標籤上限 |
 | `node_ids` | int[] | 節點 id |
 | `node_paths` | string[] | 選填；以全路徑（層級以 ` / ` 分隔）指定節點，須完全比對唯一的既有節點。與 `node_ids` 同時帶時以路徑為準，且解析結果須與 `node_ids` 一致 |
@@ -2582,8 +2605,13 @@ POST /api/v1/assets/import           （整批建立）
 批次刻意從嚴——試算表裡非適用欄出現值多半是整列錯欄或協定填錯，靜默忽略會讓使用者以為設了其實沒生效。
 
 **不收秘密**：CSV 表頭或 JSON 列帶 `password`、`private_key`、`passphrase`、`secret`、`token`、`username`、`credential`
-（或欄名含這些片段者）即整份 400 `VALIDATION_ASSET_IMPORT_SECRET_FIELD`，`params.column` 為欄名、不回顯值，不寫任何資料。
+以及欄名含 `password`、`passwd`、`private_key`、`privatekey`、`passphrase`、`secret` 或 `token` 的欄位，整份回 400 `VALIDATION_ASSET_IMPORT_SECRET_FIELD`，`params.column` 為欄名、不回顯值，不寫任何資料。
 帳號名一律取自所指的共用憑證。
+
+**專用帳號**：兩個憑證欄位可各自留空。`executor_credential_id` 須為 1 至 4294967295 的整數，指向 SSH 共用憑證，支援密碼與金鑰。這筆憑證不能已用於登入帳號，也不能在同一批的任何一列用作登入憑證。同一列的登入帳號與專用帳號不可同名。匯入只在平台設定掛載，不會連到主機建立帳號、測試登入或發起盤點。
+
+- 預檢與寫入只要有一列填了此欄，另需 `asset:executor-manage` 與 `credential:bind`。每列分別判定這兩項權限。每項受節點限制的權限都須涵蓋該列至少一個目的節點，留空也視為未涵蓋。兩項均不受限時可不指定節點。節點欄已有錯誤的列先回列錯誤，修正後再判定範圍。`asset:create` 的節點條件仍適用。
+- 缺少專用帳號管理權限或目的節點不在管理範圍內時，整批回 403 `AUTH_PERMISSION_DENIED`，回應頂層帶 `"field":"executor_credential_id"`。缺少掛載權限或目的節點不在掛載範圍內時，同回 403，不帶欄名、列號、憑證或台數。兩項權限都缺或兩項範圍都未涵蓋時，優先提示專用帳號欄。
 
 **預檢回應** (200，唯讀，只留一筆請求稽核):
 ```json
@@ -2603,29 +2631,59 @@ POST /api/v1/assets/import           （整批建立）
   ]
 }
 ```
-- `values`：型別化後的值。埠留空時已代入協定預設埠，並以 `resolved.port_defaulted=true` 標示；CSV 中無法轉型的格（非整數的埠或憑證編號）在 `values` 為 null、原文放 `raw`。
+- `values`：型別化後的值。埠留空時已代入協定預設埠，並以 `resolved.port_defaulted=true` 標示；CSV 中無法轉型的格（非整數的埠或憑證編號）在 `values` 為 null 或省略（`executor_credential_id`）、原文放 `raw`。
 - `resolved`：系統將如何解讀這一列——`credential`（所指憑證的 `id`／`name`／`username`，不含秘密；憑證存在且通過下述範圍判定時才有）、`node_paths`（節點解析後的全路徑，只含判定通過的節點）、`tags`（實際會落庫的寫法）。
-- 同列多錯全部列出；`errors[].field` 為欄名（節點錯誤為 `nodes`），`code` 為機器碼、`params` 依碼而定（如同批重名帶 `other_line`、節點路徑帶 `path`、長度帶 `max`）。
+- `resolved.executor`：專用帳號欄通過驗證時帶 `{credential_id, name, username, deployable, deploy_block_reason}`，部署資格見「帳號憑證庫 API」。沒有可用公鑰、帳號名不符合主機建立規則或使用密碼，都可只做掛載。
+- `executor_totals`：整批 `ok=true` 且有設定專用帳號時，回應頂層帶這個物件，以憑證編號為鍵、匯入完成後的專用帳號總台數為值。每筆計現有掛載、其他工作已排定但尚未掛載的資產（見「堡壘機專用帳號」），再加本批使用該筆憑證作為專用帳號的新資產。
+- 同列可以有多個錯誤，`executor_credential_id` 只列該欄第一個錯誤；`errors[].field` 為欄名（節點錯誤為 `nodes`），`code` 為機器碼、`params` 依碼而定（如同批重名帶 `other_line`、節點路徑帶 `path`、長度帶 `max`）。
 - `summary.credential_pending` 計 `credential_id` 為 null 的列數（不論該列是否有錯）。
 
-**寫入請求**：只收 `application/json`，形狀同預檢。以預檢回應每列的 `values` 送回，節點同時帶 `node_ids` 與 `node_paths`
+**寫入請求**：只收 `application/json`，有專用帳號時，另在頂層用 `confirmed_executor_totals` 帶回確認過的整份 `executor_totals`。沒有專用帳號時可省略。以預檢回應每列的 `values` 送回，節點同時帶 `node_ids` 與 `node_paths`
 （以選擇器指定節點的列，`node_paths` 取 `resolved.node_paths`）：帶路徑的列在交易內以當下全路徑重算比對，
 預檢後節點被改名或搬移即整批不建立。
 
-**範圍化主體的逐列判定**：節點與憑證各依自己的能力判定，節點看 `asset:create`，憑證看 `credential:bind`。該能力有任一全系統來源（或為超級管理者）者，該項照上述規則，回應不變；只經節點範圍持有者，預檢與寫入都另做下列判定：
+例如，憑證 41 目前已掛兩台、另有一台排定，這批新增一台使用它。預檢回 `"executor_totals":{"41":4}`，確認後送出：
+
+```json
+{
+  "source": "form",
+  "rows": [
+    {"name":"app-01","protocol":"ssh","host":"192.0.2.10","executor_credential_id":41},
+    {"name":"app-02","protocol":"ssh","host":"192.0.2.11"}
+  ],
+  "confirmed_executor_totals": {"41":4}
+}
+```
+
+成功回應（201）：
+
+```json
+{
+  "created": 2, "credential_pending": 2, "asset_ids": [101,102],
+  "executors": [
+    {"credential_id":41,"name":"Ops","username":"ops","deployable":false,"deploy_block_reason":"password"},
+    null
+  ]
+}
+```
+
+`executors` 與 `asset_ids` 順序一致，元素形狀同 `resolved.executor`，未設定的列為 `null`。整批都未設定時省略 `executors`。
+
+**範圍化主體的逐列判定**：除上述專用帳號的整批權限檢查外，節點看 `asset:create`，憑證看 `credential:bind`。該能力有任一全系統來源（或為超級管理者）者，該項照上述規則，回應不變；只經節點範圍持有者，預檢與寫入都另做下列判定：
 - 節點：以 `node_paths` 指定而節點在範圍外者，與查無路徑同回列錯誤 `NOTFOUND_ASSET_IMPORT_NODE_PATH`，`params.path` 只帶該列填的路徑；以 `node_ids` 指定者，範圍外與不存在同回 `NOTFOUND_ASSET_NODE`。列未指定任何節點回 `RULE_ASSET_NODE_REQUIRED`（全系統持有者留空照舊建立未分組資產）。
-- 憑證：所指憑證的歸屬不在範圍內（歸屬為全域也算）與憑證不存在同回 `NOTFOUND_CREDENTIAL`，且排在專用、協定族、改密中、未收斂四項檢查之前；此時該列不帶 `resolved.credential`。歸屬在範圍內的憑證照上述規則逐項檢查。
-- 寫入時重判兩次。交易外逐列重驗（交易語義第 1 步）就發現不在範圍內的列，與其他列錯誤一樣回 400 `VALIDATION_ASSET_IMPORT_ROWS_INVALID`；通過交易外重驗、到交易內重算（第 2 步）才發現不在範圍內的列，整批回 409 `CONFLICT_ASSET_IMPORT_STATE_CHANGED`，該列不帶預檢時解析出的憑證名稱與節點路徑。
+- 憑證：所指憑證的歸屬不在範圍內（歸屬為全域也算）與憑證不存在同回 `NOTFOUND_CREDENTIAL`，且排在專用、協定族、改密中、未收斂四項檢查之前；此時該欄不帶 `resolved.credential` 或 `resolved.executor`。歸屬在範圍內的憑證照上述規則逐項檢查。
+- 以下為節點與憑證的列錯誤。交易外逐列重驗（交易語義第 1 步）就發現不在範圍內的列，與其他列錯誤一樣回 400 `VALIDATION_ASSET_IMPORT_ROWS_INVALID`；通過交易外重驗、到交易內重算（第 2 步）才發現不在範圍內的列，整批回 409 `CONFLICT_ASSET_IMPORT_STATE_CHANGED`，該列不帶預檢時解析出的憑證名稱與節點路徑。
 - 建立成功時，每台資產的節點掛載稽核附 `topology_coverage`，與單筆建立相同。
 
 **交易語義**（無半成功）:
 1. 交易外逐列完整重驗（與預檢同一函式）。預檢後才出現的同名資產等狀態變更若在此被發現，與其他列錯誤一樣回 400 `VALIDATION_ASSET_IMPORT_ROWS_INVALID`，回應另帶 `summary` 與 `rows`（與預檢同形的逐列報告），不開交易、零寫入。
-2. 依固定順序持資產名稱鎖（與單筆建立、改名共用）與節點樹結構鎖，開**單一交易**；交易的第一個動作是取拓撲序列化鎖（與其他拓撲相關寫入共用同一把），之後重判欄位能力，並以交易當下的指派與節點樹重算下述逐列範圍判定，不採信預檢結果；再依憑證 id 遞增鎖定所指憑證列，逐列重驗名稱唯一、節點存在與路徑、憑證（存在、共用範圍、協定族相容、未在改密、上一輪已收斂），再寫入資產、預設掛載、帳號稽核、節點掛載與節點稽核。
-3. 交易內重驗遇到競態 → 整筆回滾，409 `CONFLICT_ASSET_IMPORT_STATE_CHANGED`，`rows` 只含出事的列（列形狀同預檢，`errors` 標原因）。兩種回應皆零寫入；畫面皆回「檢查」步驟並標示錯誤列，供修正後重新檢查。
+2. 依固定順序持資產名稱鎖（與單筆建立、改名共用）與節點樹結構鎖，開**單一交易**；交易的第一個動作是取拓撲序列化鎖（與其他拓撲相關寫入共用同一把），之後重判欄位能力，並以交易當下的指派與節點樹重算下述逐列範圍判定，不採信預檢結果；再合併兩欄的憑證編號，去重後依編號遞增鎖定所指憑證列，逐列重驗名稱唯一、節點存在與路徑、憑證（存在、共用範圍、協定族相容、未在改密、上一輪已收斂），重算及比對確認台數後，再寫入資產、預設掛載、專用帳號掛載、帳號稽核、節點掛載與節點稽核。
+3. 交易內重驗不符時整批回滾，回 409 `CONFLICT_ASSET_IMPORT_STATE_CHANGED`。列資料變動時附 `rows`，只列出有問題的列。台數確認缺漏、多帶編號或數字不同時，改附頂層 `executor_totals`，不帶 `rows`。例如 `{"code":"CONFLICT_ASSET_IMPORT_STATE_CHANGED","executor_totals":{"41":5}}`。請依最新台數重新確認後再送出。
 4. 成功 → 201 `{"created": 37, "credential_pending": 12, "asset_ids": [101, 102, …]}`。
 
-**稽核**：每台資產各一筆建立稽核、掛共用憑證者另有帳號建立稽核、有節點者另有節點掛載稽核——與單筆建立同形，操作者為呼叫者；
+**稽核**：每台資產各一筆建立稽核、掛共用登入憑證者另有帳號建立稽核、有節點者另有節點掛載稽核——與單筆建立同形，操作者為呼叫者；
 整批請求列另帶 `import_source`（`csv`／`form`）與 `import_count`（建立台數，失敗為 0）。失敗（400／409）只留請求列。
+每台設定專用帳號的資產另有一筆 `create`／`asset`，`details.operation` 為 `executor_set`。`source` 為 `shared`，`executor_source` 為 `import`，`import_id` 等於這一批的 `correlation_id`。這些逐台紀錄的 `import_count` 是本批有設定專用帳號的列數，跨憑證合計；`host_count` 是該筆憑證確認過的總台數。以建立兩台的範例而言，請求列的 `import_count` 為 2，逐台設定紀錄的 `import_count` 為 1、`host_count` 為 4。
 
 **錯誤碼**:
 | 碼 | HTTP | 層級 | 說明 |
@@ -2634,19 +2692,24 @@ POST /api/v1/assets/import           （整批建立）
 | `VALIDATION_ASSET_IMPORT_TOO_LARGE` | 400 | 檔案 | 本文超過 1 MiB |
 | `VALIDATION_ASSET_IMPORT_TOO_MANY_ROWS` | 400 | 檔案 | 超過 500 列（`params.max`） |
 | `VALIDATION_ASSET_IMPORT_EMPTY` | 400 | 檔案 | 沒有資料列 |
-| `VALIDATION_ASSET_IMPORT_CSV_MALFORMED` | 400 | 檔案 | 引號不成對等（`params.line`） |
+| `VALIDATION_ASSET_IMPORT_CSV_MALFORMED` | 400 | 檔案 | 引號不成對等。`params.line` 為該筆起始列號，計入空白列，儲存格內換行不另計 |
 | `VALIDATION_ASSET_IMPORT_HEADER` | 400 | 檔案 | 表頭欄位無法使用（`params.column`；原因 `unknown`／`duplicate`／`missing` 在回應頂層 `reason`） |
 | `VALIDATION_ASSET_IMPORT_SECRET_FIELD` | 400 | 檔案 | 帶秘密或帳號名欄（`params.column`） |
 | `VALIDATION_BAD_REQUEST` | 400 | 檔案 | JSON 格式錯誤、未知的非秘密欄、`source` 值域外、或寫入端點非 JSON |
 | `VALIDATION_ASSET_IMPORT_ROWS_INVALID` | 400 | 寫入 | 有列未通過，附逐列報告 |
-| `CONFLICT_ASSET_IMPORT_STATE_CHANGED` | 409 | 寫入 | 交易內重驗失敗，已整筆回滾，附出事的列 |
+| `CONFLICT_ASSET_IMPORT_STATE_CHANGED` | 409 | 寫入 | 交易內重驗失敗，已整筆回滾，附 `rows` 或最新的 `executor_totals` |
+| `AUTH_PERMISSION_DENIED` | 403 | 整批 | 欄位所需能力不足，或專用帳號的管理或掛載範圍未涵蓋目的節點 |
 | `VALIDATION_ASSET_IMPORT_FIELD_REQUIRED` | — | 列 | 必填欄空白 |
 | `VALIDATION_ASSET_IMPORT_FIELD_TOO_LONG` | — | 列 | 超過長度（`params.max`） |
 | `VALIDATION_ASSET_IMPORT_PORT` | — | 列 | 埠非整數或不在 1–65535 |
-| `VALIDATION_ASSET_IMPORT_FIELD_FORMAT` | — | 列 | 含控制字元，或 `credential_id` 不是正整數 |
+| `VALIDATION_ASSET_IMPORT_FIELD_FORMAT` | — | 列 | 含控制字元，或憑證編號格式或範圍不符 |
 | `VALIDATION_ASSET_IMPORT_FIELD_NOT_APPLICABLE` | — | 列 | 欄位不適用該協定 |
 | `CONFLICT_ASSET_IMPORT_NAME_IN_BATCH` | — | 列 | 同批重名，兩列都標（`params.other_line`） |
 | `NOTFOUND_ASSET_IMPORT_NODE_PATH` | — | 列 | 節點路徑查無、不唯一、與 `node_ids` 不符，或對範圍化主體在範圍外（`params.path`） |
+| `NOTFOUND_CREDENTIAL` | — | 列 | 專用帳號欄指向不存在、掛載範圍外或非共用的憑證 |
+| `CONFLICT_ACCOUNT_USERNAME` | — | 列 | 同列兩欄指向同一憑證，或兩筆共用憑證的帳號同名；`params.account` 為帳號名 |
+| `RULE_CREDENTIAL_PURPOSE_MISMATCH` | — | 列 | 同一憑證跨列混用時，已用作專用帳號的憑證只標登入欄，尚未掛載的憑證標專用帳號欄。已用作登入帳號的憑證也不能填入專用帳號欄 |
+| `RULE_EXECUTOR_SECRET_TYPE_UNSUPPORTED` | — | 列 | 專用帳號欄的憑證不是密碼或 SSH 金鑰 |
 
 列層級另沿用單筆建立的既有碼：`CONFLICT_ASSET_NAME`、`VALIDATION_ASSET_PROTOCOL`、`VALIDATION_ASSET_ACCESS_POLICY`、
 `VALIDATION_ASSET_RDP_SECURITY`、`VALIDATION_ASSET_DB_TLS_MODE`、`VALIDATION_ASSET_MSSQL_HOST_COMMA`、`VALIDATION_ASSET_K8S_NAMESPACE_REQUIRED`、
@@ -2836,11 +2899,24 @@ POST   /api/v1/assets/:id/executor/login-check （asset:executor-manage；發起
 GET    /api/v1/assets/:id/executor/login-check （asset:executor-manage；最近一次結果）
 ```
 
-**權限**：四條路由都需 `asset:executor-manage`，在服務層以路徑上的資產為目標判定；不持有回 403
-`AUTH_PERMISSION_DENIED`（單一形狀），範圍外與資產不存在同形 404 `NOTFOUND_ASSET`。這個權限點不在內建
+**權限**：六條路由都需 `asset:executor-manage`，以路徑上的資產為目標判定；不持有回 403
+`AUTH_PERMISSION_DENIED`（單一形狀），範圍外與資產不存在同形 404 `NOTFOUND_ASSET`。六條都另外要看得到這台資產，看不到時同樣回 404，
+見下方「資產可視判定」。
+登入工作階段與個人 API token 都可以呼叫；設定、清除與測試登入需要讀寫層級的角色。這個權限點不在內建
 資產管理員範本內，由超級管理者或自訂角色給予。`PUT` 另依來源要求憑證語義能力：`generate`、`inline`
 需 `credential:create`，`shared` 需 `credential:bind`，`convert` 需 `credential:update`；只持
 `credential:manage` 不算滿足。
+
+**資產可視判定**：與資產詳情 `GET /assets/:id` 相同，有連線授權，或資產檢視的節點範圍涵蓋這台資產。全系統指派的資產檢視不使其看到連線授權以外的資產；
+超級管理者與稽核員不受此限。以個人 API token 呼叫時，以 token 計入的角色判定。
+
+| 操作 | 是否要看得到資產 |
+|---|---|
+| 專用帳號的讀取、設定、清除、公鑰匯出與測試登入 | 是，看不到時回 404 |
+| 主機帳號盤點的讀取、發起、忽略與重新開啟 | 是，看不到時回 404；全域清單只列看得到的資產 |
+| 專用帳號主機工作的預檢、送出與重試 | 是，看不到的計入無法使用的台數 |
+| 專用帳號主機工作的清單、摘要、逐台項目與取消 | 否，依專用帳號的管理範圍 |
+| 資產連線測試、改密 | 否，各依自己的權限與範圍（例如 `asset:test`、`changesecret:manage`） |
 
 **讀取**：未設定時回 `{"configured": false}`。已設定時回 `configured`、`account_id`、`username`、
 `secret_type`；金鑰型且就位版本有公鑰、所引用憑證又在讀取者的憑證可見集合內時，另回
@@ -2866,7 +2942,8 @@ GET    /api/v1/assets/:id/executor/login-check （asset:executor-manage；最近
 
 不論有沒有設定都回 `latest_host_item`：這台還沒結束的主機工作項目；沒有的話，為最近一次以失敗或中斷結束的項目。
 最近一次成功，或專用帳號之後已清除、更換或另行設定時為 `null`。欄位同「專用帳號主機工作 API」的逐台項目，
-另加 `action`、`source_mode`、`source_unknown_mode`、`run_inventory`、`adopt`。
+另加 `action`、`source_mode`、`source_unknown_mode`、`run_inventory`、`adopt`。以個人 API token 讀取時，`diagnostic` 一律為 `""`、
+`diagnostic_expired` 一律為 `false`；停在哪一步與原因碼照常提供。
 
 **設定與更換**（`PUT`）：本文帶 `source` 與 `expected_account_id`（必帶；`0` 表示送出者認為目前沒有專用帳號，
 非零為要換掉的那一筆的 `account_id`，與當下不符回 409 `RULE_EXECUTOR_STATE_CHANGED`）。四種來源：
@@ -2885,6 +2962,7 @@ GET    /api/v1/assets/:id/executor/login-check （asset:executor-manage；最近
 - `shared`：選用一筆共用憑證。`acknowledged_host_count` 為設定後這組秘密作為專用帳號的總台數（含本台；
   以同一筆共用憑證更換時不加一），缺漏或不符回 409 `RULE_EXECUTOR_SHARED_HOST_COUNT`，參數只有 `count`
   （當下應確認的台數）。這筆憑證已掛在任何資產作為登入帳號時回 409 `RULE_CREDENTIAL_PURPOSE_MISMATCH`。
+  自 1.30.0 起，總台數也包含其他 `provision` 或 `attach` 工作排定使用這筆憑證、項目仍為 `queued` 或 `running`、目前還沒有專用帳號的資產。已掛載、排定與本次設定的同一台只算一次。
 - `convert`：把這台既有的登入帳號就地轉為專用帳號。預設帳號不可轉（400 `RULE_ACCOUNT_DEFAULT_REQUIRED`）；
   引用共用憑證者不可轉（409 `RULE_CREDENTIAL_PURPOSE_MISMATCH`）；有未驗證候選秘密時回 409
   `RULE_EXECUTOR_CONVERT_CANDIDATE_PENDING`。轉換後這個帳號不能再拿來連線，進行中的連線不中斷。
@@ -2892,6 +2970,10 @@ GET    /api/v1/assets/:id/executor/login-check （asset:executor-manage；最近
 更換時舊的專用帳號掛載移除，隨之不再被引用的專用憑證一併回收；所引用的憑證正在輪替時回 409
 `RULE_CREDENTIAL_ROTATION_ACTIVE`。成功回 200，本文含 `configured`、`account_id`、`username`、`secret_type`；
 不帶讀取回應的 `has_public_key` 與 `fingerprint`，需要時另以讀取端點取得。
+
+以個人 API token 設定或更換時，依秘密的來源產生系統告警：`generate` 不產生；`shared` 引用的共用憑證目前的秘密由平台產生時為
+`api_token_credential_attached`，更換成同一筆共用憑證時不產生；`inline`、`convert` 與其他共用憑證為 `api_token_executor_own_secret`。
+告警寫不進去時，設定不生效。
 
 **清除**（`DELETE`）：選填查詢參數 `expected_account_id`，與 `PUT` 同語義：缺漏不比對；`0` 表示送出者認為目前沒有
 專用帳號，此時已有專用帳號回 409 `RULE_EXECUTOR_STATE_CHANGED`；非零與當下不符同樣 409。沒有專用帳號回 404
@@ -2916,8 +2998,14 @@ ssh 資產，其餘回 422 `RULE_EXECUTOR_CHECK_PLATFORM_UNSUPPORTED`（不撥�
   `tested` 與 `stale` 皆為 false；有結果但專用帳號的掛載、憑證或就位的秘密版本已與測試當時不同時 `stale` 為 true、
   不帶結果內容（舊結果不當作現況）；其餘 `tested` 為 true。
 - 同一專用帳號與改密、盤點互斥：等不到互斥（5 秒）回 409 `CONFLICT_EXECUTOR_CHECK_BUSY`；等候互斥後、連線前檢查發現專用帳號已被清除、
-  更換或改名，回 409 `RULE_EXECUTOR_STATE_CHANGED`。每操作者、每資產與全域各設有上限（同時數或頻率），另有與專用帳號盤點共用的
-  目標身分上限，超過回 429 `RULE_EXECUTOR_CHECK_RATE_LIMITED`；429 與其他錯誤都不帶 `Retry-After` 與任何數值。
+  更換或改名，回 409 `RULE_EXECUTOR_STATE_CHANGED`。
+- 等到互斥之後、取用憑證之前，重新確認發起者：以 API token 發起的，token 仍可使用，而且它當下授權的讀寫角色仍有
+  專用帳號管理並涵蓋這台資產；由人發起的，帳號仍啟用，當下的授權仍涵蓋這台資產。不成立時不取用憑證、不連線、
+  不更新最近一次的結果，回應與那時才送出的請求相同：token 已失效回 401 `AUTH_TOKEN_INVALID`（不說明原因），
+  不再有這項權限回 403 `AUTH_PERMISSION_DENIED`，資產已不在範圍內回與不存在同形的 404。讀不到而無法確認時回
+  500 `INTERNAL_EXECUTOR_CHECK`，同樣不連線。由專用帳號主機工作執行的測試登入依該工作的規則，不在這裡重新確認。
+- 每操作者、每資產與全域各設有上限（同時數或頻率），另有與專用帳號盤點共用的
+  目標身分上限，超過回 429 `RULE_EXECUTOR_CHECK_RATE_LIMITED`。操作者以帳號計算，本人與其名下的個人 API token 共用同一個額度；多台資產請用專用帳號主機工作，由工作執行的測試登入不計入操作者、資產與全域的上限，仍受目標身分上限限制。429 與其他錯誤都不帶 `Retry-After` 與任何數值。
   內部錯誤回 500 `INTERNAL_EXECUTOR_CHECK`。回應與審計都不含遠端輸出、指紋或任何秘密。
 - 撥號走主機金鑰的背景路徑（`path` 為 `executor_login_check`）：指紋與記錄不符時不送出憑證。時限：撥號 15 秒、
   整體 40 秒。
@@ -2942,6 +3030,9 @@ HTTP 錯誤碼：`RULE_EXECUTOR_CHECK_PLATFORM_UNSUPPORTED`(422)、`RULE_EXECUTO
 
 **稽核**：每次 `POST` 記一對審計，動作 `executor_login_check`（開始，與前置檢查同交易）與 `executor_login_check_done`
 （結束，結果為成功、結果碼或 `busy`、`state_changed`、`interrupted`、`persist_failed`），資源為 `asset_executor`；
+連線之前重新確認發起者而不成立時，結束的結果為原因碼，與專用帳號主機工作相同：`EXECUTOR_HOST_TOKEN_REVOKED`、
+`EXECUTOR_HOST_TOKEN_EXPIRED`、`EXECUTOR_HOST_TOKEN_OWNER_DISABLED`、`EXECUTOR_HOST_TOKEN_RESTORED`、
+`EXECUTOR_HOST_TOKEN_SCOPE_LOST`，由人發起的為 `EXECUTOR_HOST_AUTHORIZATION_REVOKED`；
 details 不含任何秘密、指紋或遠端輸出。`GET` 不另記專屬審計。
 
 **既有端點對專用帳號的處理**：`GET /assets/:id/accounts` 只列登入帳號。帳號修改、刪除、設預設、更換掛載憑證
@@ -3146,6 +3237,13 @@ GET  /api/v1/assets/:id/k8s/download    （已認證；資料面裁決；query: 
 **公鑰指紋 `private_key_fingerprint`**：現行版本私鑰對應公鑰的 SHA-256 指紋，格式與 `ssh-keygen -lf` 相同（`SHA256:` 加不帶補位的 base64），可用來比對目標主機 `authorized_keys` 中的是哪一把鑰。三種狀態：沒有私鑰時 `has_private_key` 為 `false`、不帶此欄；有私鑰且公鑰已知時帶此欄；有私鑰但公鑰未知時 `has_private_key` 為 `true`、不帶此欄。公鑰在寫入私鑰的當下保存，升級前寫入、之後未再更換的私鑰其公鑰未知，重新設定一次私鑰即可取得。DSA 私鑰照常接受，但其公鑰無法由私鑰本體確定，不保存公鑰、不帶此欄。列表與詳情對同一筆憑證回報相同的值。`POST /credentials`、`PUT /credentials/:id`、`POST /credentials/:id/secret`、`POST /credentials/:id/scope` 的成功回應，只在呼叫者能以詳情讀取這筆憑證時（`credential:view` 且憑證在其檢視範圍內）帶此欄；只有修改能力者不帶。指紋不寫入審計紀錄、告警與應用程式日誌；正式部署模式的資料庫日誌只記錯誤，且不帶語句的參數值。
 
 **用途 `purpose`**：同一筆憑證的未刪除掛載用途一致（見「堡壘機專用帳號」），所以憑證層是單值：`login` 為人員連線用的帳號，`executor` 為堡壘機專用帳號。用途是憑證屬性，與掛載是否在檢視範圍內無關，範圍化檢視者的回應照帶，不因此多出範圍外資產的識別或台數；沒有任何未刪除掛載的憑證不帶此欄。
+
+**專用帳號的部署資格**：可用 `GET /api/v1/credentials?scope=shared&protocol=ssh` 查詢。列表中，SSH 共用憑證的 `purpose` 為 `executor`，或未指定用途且 `binding_count=0`，並且 `actions.bind.allowed` 未明示為 `false` 時，另帶下列兩欄。其餘列省略兩欄。這些欄位說明能否在主機部署帳號，不保證登入成功；能不能掛載仍以預檢與送出時的判定為準。
+
+| 欄位 | 說明 |
+|---|---|
+| `deployable` | bool，能否由平台在主機部署帳號 |
+| `deploy_block_reason` | 可以部署時為 `null`。否則依序取第一個符合者：`password`（密碼型）、`missing_public_key`（沒有可用的公鑰）、`invalid_account_name`（帳號名不符合建立規則） |
 
 **管理歸屬 `ownership`**（所有主體的回應都帶）回答「誰能管理這筆憑證」，與 `scope`（共用／專用）是兩件事：
 `kind` 為 `global`（只有不受範圍限制的主體能管理與掛載）、`node`（另帶 `node_id`；節點本身或其祖先在主體指派範圍內者可管理）或
@@ -3490,6 +3588,10 @@ SSH 首連記錄 host key（SSH 終端、SFTP、SSH 直連測試、改密與輪�
 - 互動路徑越過主機金鑰檢查、實際嘗試認證後，另寫一筆同 `correlation_id` 的 `host_key_cred_sent` 審計，記下登入憑證已送出與認證結果；允許繼續的連線都會留下這筆，不論認證成功與否。
 - 留痕任一步寫不進去、或讀不到記錄時，連線以 `RULE_SSH_HOST_KEY_CHECK_FAILED` 中止，憑證未送出。
 - 記錄不自動覆蓋：維持原指紋，直到超級管理者採用一個觀察到的指紋（下表 `POST .../adopt`）或重置後由下一次連線重新記錄；兩者都在同一交易產生系統安全告警 `host_key_record_changed`（預設 medium），採用另寫 `host_key_adopt` 審計。採用或重置只改這台資產的指紋記錄，不等於承接舊工作：因主機身分異動而停止的改密候選或輪替成員仍須各自經人工確認（見改密候選重試與輪替成員補跑的 `confirm_host_identity`）。
+- **首次信任的留痕**：連線由個人 API token 觸發，或資產的連線位址是由個人 API token 設定時，在記錄金鑰的同一交易寫入下列留痕；其他連線不寫。任何一步寫不進去，記錄不成立，連線在送出憑證之前中止（`RULE_SSH_HOST_KEY_CHECK_FAILED`）。
+  - 首次記錄（含重置後重新記錄）：一筆 `host_key_first_trust` 審計，以及系統安全告警 `api_token_host_key_first_trust`（位址與傳輸安全組，預設 high）。單次連線每次一則，目標為資產。專用帳號主機工作合成一則，目標為工作；送出之後才成為首次連線的主機另合成一則。
+  - 沿用同位址既有的記錄：一筆 `host_key_reused` 審計，不產生告警。
+  - 兩種審計的 `details` 一定有 `host`、`port`、`algorithm`、`fingerprint`、`path`、`account_id`、`correlation_id`；有值時才出現的有 `asset_name`、`connection_ref`、`executor_host_job_id`、`after_submit`（送出之後才成為首次連線），以及設定位址的 token：`address_token_id`、`address_token_name`、`address_token_owner`、`address_set_at`。觸發連線的 token 在審計列的 `api_token_id`、`api_token_name`。
 
 互動連線放行代表目標被冒充時憑證仍會送出；審計與告警只供事後追查，不能防止中間人攻擊。拒絕且不送出憑證的情境是代理終端與背景作業（改密、輪替）。
 
@@ -3502,7 +3604,7 @@ SSH 首連記錄 host key（SSH 終端、SFTP、SSH 直連測試、改密與輪�
 
 ## 專用帳號主機工作 API
 
-以工作的形式，在多台 Linux 主機上建立、重新部署或移除堡壘機專用帳號，或只做測試登入與盤點。平台以資產上既有的登入帳號連到主機執行。
+主機工作可在多台主機上建立、重新部署或移除堡壘機專用帳號，也可只做測試登入與盤點，或將既有共用憑證掛為專用帳號。建立、重新部署與移除時，平台使用資產上既有的登入帳號執行主機步驟。
 一個工作只有一種動作，含 1 到 500 個資產，每個資產是一個項目，由背景逐台執行。
 
 | 方法 | 路徑 | 說明 |
@@ -3515,21 +3617,24 @@ SSH 首連記錄 host key（SSH 終端、SFTP、SSH 直連測試、改密與輪�
 | POST | `/executor-host-jobs/:id/cancel` | 取消排隊中的項目 |
 | POST | `/executor-host-jobs/:id/retry` | 把沒有成功的項目開成新工作 → 202 |
 
-**權限**：七條都需要 `asset:executor-manage`，沒有時回 403 `AUTH_PERMISSION_DENIED`。個人 API token 與自動化帳號不能使用。
+**權限**：七條都需要 `asset:executor-manage`，沒有時回 403 `AUTH_PERMISSION_DENIED`。個人 API token 可以使用：送出、取消與重試需要讀寫層級的角色，預檢與讀取不需要。自動化帳號不能使用。
+- 預檢、送出與重試另外要看得到資產，判定見「堡壘機專用帳號」的「資產可視判定」。看不到的與範圍外、不存在的合計為一個台數，不分開說明。
 - 可以看到的工作：自己發起的，以及至少有一台在自己管理範圍內的。對全系統持有 `asset:executor-manage` 的使用者看得到全部。看不到的工作與不存在的工作都回 404 `NOTFOUND_EXECUTOR_HOST_JOB`。
-- 範圍外的主機不列出，只在 `out_of_scope_asset_count` 給台數；其他數字、分組與提示都只算範圍內的。`can_cancel` 與取消的回應例外，算的是整份工作。
-- 取消與重試限發起者，或對全系統持有 `asset:executor-manage` 的使用者；看得到但沒有資格時回 403。兩者都不限於看得到的主機，見「取消」與「重試」。
-- 每一台開始前，會以發起者當時的權限再判定一次。
+- 範圍外的主機不列出，只在 `out_of_scope_asset_count` 給台數；其他數字、分組與提示都只算範圍內的。`stop_reason`、`can_cancel` 與取消的回應例外，算的是整份工作。
+- 這裡的範圍是 `asset:executor-manage` 的管理範圍。讀取工作不判斷看不看得到資產：看不到某台資產、但仍在管理範圍內的人，逐台項目照樣列出它的名稱、位址與測試登入結果。
+- 取消與重試限發起者，或對全系統持有 `asset:executor-manage` 的使用者；看得到但沒有資格時回 403。兩者都不限於範圍內的主機，見「取消」與「重試」。
+- 每一台開始前，會以發起者當時的權限再判定一次。以個人 API token 送出的，改以那把 token 當時的狀態與授權判定，見「API token 失效時」。
+- 發起者以帳號計算。同一帳號的另一把 token 也看得到這個工作的清單列與摘要，但逐台項目與台數仍只算那把 token 範圍內的；取消、重試與 `confirmed_total` 另看 token 的範圍。
 
 **共通格式**：
 - 成功的回應包在 `data` 裡；清單另有同層的 `total`、`page`、`page_size`。
-- 時間為 RFC 3339。沒有值的時間、識別與物件為 `null`，沒有值的字串為 `""`，欄位不省略。
+- 時間為 RFC 3339。沒有值的時間、識別與物件為 `null`，沒有值的字串為 `""`，除另有說明外欄位不省略。
 - 回應不含秘密、公鑰、主機上的 uid 與家目錄，來源位址只給項數。
 - `reason_code` 是每一台的結果，不是 HTTP 錯誤碼，值見「原因碼」。
 
 | 名稱 | 值 |
 |---|---|
-| `action` | `provision`（建立）、`redeploy`（重新部署）、`remove`（在主機上移除）、`verify`（只做測試登入與盤點） |
+| `action` | `provision`（建立）、`redeploy`（重新部署）、`remove`（在主機上移除）、`verify`（只做測試登入與盤點）、`attach`（掛上共用憑證） |
 | 工作 `status` | `running`、`completed`、`cancelled`（有人取消，而且沒有執行中的項目） |
 | 項目 `status` | `queued`、`running`、`succeeded`、`failed`、`skipped`、`cancelled`、`interrupted` |
 | 步驟 `step` | `register`、`connect`、`host`、`record`、`login_check`、`inventory`、`clear` |
@@ -3538,6 +3643,7 @@ SSH 首連記錄 host key（SSH 終端、SFTP、SSH 直連測試、改密與輪�
 
 各動作的步驟：`provision` 為 register、connect、host、record、login_check、inventory；`redeploy` 為 connect、host、record、login_check；
 `remove` 為 connect、host、clear；`verify` 為 login_check、inventory。`run_inventory` 為 `false` 時沒有 inventory。
+`attach` 先在平台登錄（`register`），預設接著用掛上的帳號測試登入（`login_check`），通過後發起盤點（`inventory`）。`run_login_check=false` 時只做 `register`，不連主機。掛載不會在主機上建立帳號、寫入金鑰或建立部署紀錄。
 
 共用的物件：
 
@@ -3560,9 +3666,9 @@ POST /api/v1/executor-host-jobs/precheck
 |---|---|---|
 | `action` | string | 必填 |
 | `asset_ids` | uint[] | 必填，去重後 1 到 500 個 |
-| `login_account_id` | uint | 選填，指定登入帳號；只有一台時可帶，`verify` 不可帶。不帶時各台用自己的預設帳號 |
+| `login_account_id` | uint | 選填，指定登入帳號；只有一台時可帶，`verify`、`attach` 不可帶。不帶時各台用自己的預設帳號 |
 | `key_source` | string | `provision` 必填，其他動作不可帶：`generate`（每台各自產生）、`generate_shared`（產生一把供這批共用）、`shared`（選用既有的共用憑證） |
-| `shared_credential_id` | uint | `shared` 必填，其他情形不可帶 |
+| `shared_credential_id` | uint | `action=attach` 或 `key_source=shared` 時必填，其他情形不可帶 |
 | `account_name` | string | `generate` 與 `generate_shared` 必填，須符合 `^[a-z_][a-z0-9_-]{0,31}$`；其他情形不可帶，`shared` 的名稱取自憑證 |
 | `shared_credential_name` | string | 選填，只用於 `generate_shared`；不帶時為 `<account_name>-job-<工作編號>` |
 | `shared_credential_ownership` | object | 只用於 `generate_shared`，形狀與規則同新增共用憑證的歸屬 |
@@ -3570,10 +3676,19 @@ POST /api/v1/executor-host-jobs/precheck
 | `source_mode` | string | `provision` 與 `redeploy` 必填，其他動作不可帶：`keep`（維持各台目前的設定，只限 `redeploy`）、`apply`（套用安全政策 `executor_source_addresses` 現在的清單）、`none`（不限定） |
 | `source_unknown_mode` | string | 選填，只用於 `source_mode=keep`，決定不知道目前設定的主機怎麼處理：`skip`（預設，這次不做）、`apply`、`none` |
 | `run_inventory` | bool | 預設 `true`，完成後是否盤點；只用於 `provision` 與 `verify` |
-| `confirmed_total` | int | 使用共用金鑰時確認的總台數，見「送出」；沒有用到共用金鑰時不可帶 |
+| `run_login_check` | bool | 僅 `attach` 可帶，預設 `true`。設定後是否接著測試登入與盤點 |
+| `confirmed_total` | int | 共用憑證的確認總台數（含 `attach` 的密碼型憑證），見「送出」。未使用共用憑證時不可帶 |
 | `confirmed_remove` | object | 移除時確認的內容，見「移除的確認值」；其他動作不可帶 |
 
 `generate` 另需 `credential:create`，`shared` 另需 `credential:bind`，`generate_shared` 兩者都要。
+
+**掛上共用憑證**：`attach` 另需 `credential:bind`，指定一筆 SSH 共用憑證，須為密碼或金鑰，不能已用於登入帳號。預檢範例：
+
+```json
+{"action":"attach","asset_ids":[101,102],"shared_credential_id":41,"run_login_check":false}
+```
+
+只收上例四欄及 `confirmed_total`。通過權限檢查後，憑證不是共用、協定族不是 SSH 或秘密型別不支援時，回 400 `VALIDATION_EXECUTOR_HOST_JOB_FIELD`，`params.field` 為 `shared_credential_id`。不使用資產的登入帳號，也不收 `key_source`、`account_name`、`adopt`、`source_mode`、`run_inventory` 等其他動作的欄位，即使帶 `false`、空字串或 `null` 也不適用。`run_login_check` 可以省略，不可為 `null`。
 
 **回應** (200)：
 
@@ -3581,9 +3696,9 @@ POST /api/v1/executor-host-jobs/precheck
 |---|---|
 | `selected_count` | 去重後的台數，等於下面三個數字相加 |
 | `run_count`、`skip_count` | 會執行與會略過的台數 |
-| `unavailable_count` | 範圍外或不存在的台數，不指出是哪幾台；大於 0 時送出會被拒 |
-| `first_contact_count` | 會執行的主機中，還沒有主機指紋紀錄的台數 |
-| `shared_key_total` | 這批完成後，這把共用金鑰作為專用帳號的總台數，含其他還沒結束的工作；沒有需要確認的總台數時為 `null` |
+| `unavailable_count` | 範圍外、看不到或不存在的台數，不指出是哪幾台；大於 0 時送出會被拒 |
+| `first_contact_count` | 會執行而且會連到主機的那些台中，還沒有主機指紋紀錄的台數。移除工作裡主機上已移除、只剩清除平台設定的不連主機，不計入。`attach` 不測試時為 `null` |
+| `shared_key_total` | 這批完成後，這筆共用憑證（含密碼）作為專用帳號的總台數，含其他還沒結束的工作；沒有需要確認的總台數時為 `null` |
 | `source_list_count` | 安全政策現在的來源位址項數；為 0 時不能選 `apply` |
 | `source` | 只在 `source_mode=keep` 有值：`restricted`（目前有限定）、`restricted_outdated`（其中與安全政策現在的清單不同）、`unrestricted`、`unknown` 各幾台 |
 | `remove` | 只在 `remove` 有值：`created`、`adopted`、`confirmation`，見「移除的確認值」 |
@@ -3594,14 +3709,24 @@ POST /api/v1/executor-host-jobs/precheck
 
 | 欄位 | 說明 |
 |---|---|
-| `asset`、`login_account`、`login_account_available` | 見上方共用的物件；`verify` 不用登入帳號 |
+| `asset`、`login_account`、`login_account_available` | 見上方共用的物件；`verify`、`attach` 不用登入帳號 |
 | `result`、`reason_code` | `run` 或 `skip`；略過時帶原因碼，同時符合多個時只給一個 |
 | `executor_username` | 這台現在的專用帳號名，沒有時為 `""` |
-| `first_contact` | 還沒有主機指紋紀錄 |
+| `first_contact` | 還沒有主機指紋紀錄；會執行但不連主機的為 `false` |
 | `pending_host_decision` | 要連上主機才能判定：重新部署一台沒有部署紀錄的主機，而且沒有指定接管 |
 | `source_state` | 目前的來源限定：`restricted`、`unrestricted`、`unknown`；`source_mode` 不是 `keep` 時為 `""` |
 | `source_count`、`source_outdated` | 目前限定幾項，以及是否與安全政策現在的清單不同 |
 | `source_applied` | 這次的處理：`keep`、`apply`、`none`；略過時為 `""` |
+
+`attach` 依序檢查平台是否支援 POSIX SSH、是否另有未結束項目、是否已有專用帳號、是否已有同名帳號，以及憑證是否正在改密或尚未收斂。略過碼依序為 `EXECUTOR_HOST_SKIP_` 加上 `PLATFORM_UNSUPPORTED`、`ITEM_ACTIVE`、`EXECUTOR_EXISTS`、`ACCOUNT_NAME_TAKEN`、`CREDENTIAL_ROTATING`。不因缺少登入帳號、公鑰或不符合建立帳號的名稱規則而略過。
+
+例如上例有一台已有專用帳號，另一台可掛載，這筆憑證加計新掛後共四台。預檢回應節錄如下，兩台的 `first_contact` 均為 `false`。
+
+```json
+{"data":{"selected_count":2,"run_count":1,"skip_count":1,"unavailable_count":0,
+  "first_contact_count":null,"shared_key_total":4,
+  "skip_reasons":[{"reason_code":"EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS","count":1}]}}
+```
 
 ### 送出
 
@@ -3611,6 +3736,11 @@ POST /api/v1/executor-host-jobs
 
 請求同預檢。送出時會以當下的狀態重新判定，不沿用預檢的結果。
 
+上例確認四台後送出：
+```json
+{"action":"attach","asset_ids":[101,102],"shared_credential_id":41,"run_login_check":false,"confirmed_total":4}
+```
+
 **回應** (202)：
 ```json
 {"data": {"id": 1296, "status": "running", "item_count": 486,
@@ -3619,11 +3749,13 @@ POST /api/v1/executor-host-jobs
 ```
 
 - 不適用的主機記為略過，不算錯誤。全部略過時仍回 202，`status` 直接是 `completed`。
-- 清單含範圍外或不存在的資產時，回 404 `NOTFOUND_BATCH_ITEMS_UNAVAILABLE`，不建立工作。
-- 使用共用金鑰時，`confirmed_total` 要等於預檢的 `shared_key_total`。沒有帶或不符時回 409 `RULE_EXECUTOR_SHARED_HOST_COUNT`，`params.count` 為現在的台數，不建立工作。
+- 清單含範圍外、看不到或不存在的資產時，回 404 `NOTFOUND_BATCH_ITEMS_UNAVAILABLE`，`params.count` 為台數，不建立工作。
+- 預檢的 `shared_key_total` 有值時（含 0），`confirmed_total` 要等於預檢的 `shared_key_total`。沒有帶或不符時回 409 `RULE_EXECUTOR_SHARED_HOST_COUNT`，`params.count` 為現在的台數，不建立工作。
 - 接續未完成的建立：會執行的每一台都已在平台登錄同一種金鑰、但主機還沒確認完成時，沿用已登錄的金鑰，不產生也不更換。
   這時 `shared_key_total` 為 `null`，不檢查 `confirmed_total`；沒有指定 `shared_credential_id` 時，也不需要上述的憑證權限。
   指定的憑證或帳號名與已登錄的不同時，那一台略過，原因碼 `EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS`。
+- `attach` 的總數只把本批會新掛的資產加進去，其餘計算同單台設定。預檢、送出與尚未掛上的項目開始時都會判定憑證掛載權限，實際登錄時再判定。排隊期間已有專用帳號時略過，不覆寫；登錄時正在改密或尚未收斂時記 `EXECUTOR_HOST_ACCOUNT_BUSY`，帳號名被佔用等登錄失敗記 `EXECUTOR_HOST_REGISTER_FAILED`。
+- 登錄完成後，測試登入未通過或盤點未受理都保留掛載，分別記 `EXECUTOR_HOST_LOGIN_CHECK_FAILED` 或 `EXECUTOR_HOST_INVENTORY_NOT_ACCEPTED`。
 
 ### 移除的確認值
 
@@ -3676,6 +3808,8 @@ POST /api/v1/executor-host-jobs
 | `provision`，送出時已有專用帳號（接續未完成的建立，或重試時只剩測試登入與盤點） | 同 `redeploy`；換成的那一個有沒有部署紀錄都一樣 | 同 `redeploy` |
 | `provision`，送出時沒有、執行時登錄成功 | 從登錄起記下是哪一個與它的帳號名，之後同 `redeploy` | 同 `redeploy`；登錄已撤回的（`register` 為 `reverted`）照下一列 |
 | `provision`，還沒登錄過 | 不核對；之後另外設定了的記為略過，原因碼 `EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS` | 以重試當下的狀態重新判定 |
+| `attach`，還沒掛上 | 之後另行設定時略過，原因碼 `EXECUTOR_HOST_SKIP_EXECUTOR_EXISTS` | 略過的項目不重試 |
+| `attach`，重試先前已掛上的項目 | 重試排隊期間原掛載被更換或帳號改名，記 `EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED` | 不在替換後的帳號上接續 |
 
 - 送出時已有專用帳號，或建立時已登錄過，之後被清除而沒有再設定的，記為略過，原因碼 `EXECUTOR_HOST_SKIP_NO_EXECUTOR`，各動作相同。`provision` 也不會重新登錄；要重新建立請重新送出。重試送出之前就已清除的，在送出時就略過。
 - 已經開始處理這一台、還在等其他工作放開帳號時才被清除的，結果為失敗，原因碼 `EXECUTOR_HOST_PROVISION_ORIGIN_CHANGED`，各動作相同。
@@ -3695,12 +3829,15 @@ GET /api/v1/executor-host-jobs?page=1&page_size=20
 | 欄位 | 說明 |
 |---|---|
 | `id`、`action`、`status` | 工作編號、動作、狀態 |
-| `stop_reason` | 連續多台驗證被拒而自動停下時為 `EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES`，其他為 `""`；自動停下的工作 `status` 為 `completed`，見下 |
+| `run_login_check` | `attach` 為送出時選定的布林值，省略時為 `true`；其他動作為 `null` |
+| `stop_reason` | 連續多台驗證被拒而自動停下時為 `EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES`；因 API token 失效而停下時為 `EXECUTOR_HOST_TOKEN_REVOKED`、`EXECUTOR_HOST_TOKEN_EXPIRED`、`EXECUTOR_HOST_TOKEN_OWNER_DISABLED` 或 `EXECUTOR_HOST_TOKEN_RESTORED`；其他為 `""`。停下的工作沒有人取消過時，`status` 為 `completed`，見下 |
 | `item_count`、`out_of_scope_asset_count` | 範圍內與範圍外的台數 |
 | `counts` | 各狀態台數 |
 | `single_asset` | 工作只有一台而且在範圍內時為該資產，否則為 `null` |
 | `retry_of_job_id` | 由重試開出時的原工作；看不到原工作時為 `null` |
+| `retry_of_api_token` | 原工作由 API token 送出時，那一把的 `{id, name}`，否則為 `null`。看不到原工作的人也讀得到 |
 | `initiated_by`、`initiated_by_name` | 發起者 |
+| `api_token` | 送出這個工作的 API token `{id, name}`，`name` 為送出當時的名稱；由人送出時為 `null` |
 | `created_at`、`ended_at` | 送出與全部結束的時間 |
 
 **自動停下**：最近完成的五台都是驗證失敗時，工作會自動停下。
@@ -3708,6 +3845,20 @@ GET /api/v1/executor-host-jobs?page=1&page_size=20
 - 計入：登入被拒、sudo 拒絕密碼，以及以密碼測試登入被拒。以金鑰測試登入被拒不計入。
 - 停下時只取消還在排隊的主機，另外可能有至多兩台正在進行。
 - 從第一台起就都被拒時，最多會連到七台。前面有成功的主機時，總台數會更多。
+
+**API token 失效時**：以 token 送出的工作，每一台開始前先看那把 token 是否仍可使用，再看它當下的授權（只計讀寫層級的角色）是否仍涵蓋這一台。
+
+| 情形 | 結果 | 原因碼 |
+|---|---|---|
+| token 已撤銷 | 整個工作停下 | `EXECUTOR_HOST_TOKEN_REVOKED` |
+| token 已到期 | 整個工作停下 | `EXECUTOR_HOST_TOKEN_EXPIRED` |
+| 所屬帳號已停用或刪除 | 整個工作停下 | `EXECUTOR_HOST_TOKEN_OWNER_DISABLED` |
+| 備份還原使 token 失效 | 整個工作停下 | `EXECUTOR_HOST_TOKEN_RESTORED` |
+| token 仍有效，但授權不再涵蓋這台的專用帳號管理，或不再具有建立或掛載時所需的憑證權限 | 只取消這一台，其餘照常 | `EXECUTOR_HOST_TOKEN_SCOPE_LOST` |
+
+- 整個工作停下時，排隊中的項目全部改為已取消，不連線；正在執行的會做完。送出大量主機之前，請確認 token 的到期時間足夠。
+- 執行中的項目帶起的盤點在連線之前另外重驗一次，不成立時盤點取消，項目的結果不變，見 `inventory_cancelled`。
+- 因這些原因取消的項目，工作結束後可以重試，類別為 `not_started`。
 
 ### 工作摘要
 
@@ -3719,21 +3870,59 @@ GET /api/v1/executor-host-jobs/:id
 
 | 欄位 | 說明 |
 |---|---|
-| `key_source`、`adopt`、`source_mode`、`source_unknown_mode`、`run_inventory` | 送出時的選項 |
+| `key_source`、`adopt`、`source_mode`、`source_unknown_mode`、`run_inventory` | 送出時的選項；`attach` 的 `run_inventory` 與 `run_login_check` 同值 |
 | `account_name` | 專用帳號名；取自共用憑證而呼叫者看不到該憑證時為 `""` |
 | `shared_credential` | 共用憑證 `{id, name}`；沒有使用或看不到時為 `null` |
 | `shared_credential_hidden` | 有使用共用憑證，但呼叫者看不到 |
-| `confirmed_total` | 確認過的總台數，只給可以取消與重試這個工作的人 |
+| `attach_credential` | `attach` 的共用憑證仍存在且可見時為 `{secret_type, deployable, deploy_block_reason}`，否則為 `null`。此處 `secret_type` 為 `password` 或 `private_key`（憑證列表用 `ssh_key`），部署資格同憑證列表 |
+| `attach_counts` | 下表十種結果的台數，包含 0，合計為範圍內的 `item_count` |
+| `attach_login_failures` | 以 `login_check.code` 為鍵的台數，合計為 `attach_counts.login_failed`，沒有時為 `{}` |
+| `attach_assets` | `login_failed`、`untested` 各自的範圍內資產編號陣列，不受逐台項目的分頁影響，沒有時為空陣列 |
+| `attach_interrupted`、`inventory_interrupted` | 分別為 `attach_failed`、`inventory_started` 中項目狀態為 `interrupted` 的台數，已包含在上述計數內 |
+| `confirmed_total` | 確認過的總台數，只給發起者與對全系統持有 `asset:executor-manage` 的使用者。以 API token 讀取時，還要這個工作的每一台都在 token 的範圍內，否則為 `null` |
 | `login_account_origin` | 範圍內有任何一台使用預設登入帳號，或範圍內沒有主機時為 `default`，否則為 `specified` |
 | `source_count` | 送出當下來源位址清單的項數；`source_mode` 與 `source_unknown_mode` 都不是 `apply` 時為 0 |
 | `cancelled_by_name`、`cancelled_at` | 取消者與取消時間 |
-| `can_cancel`、`can_retry` | 呼叫者現在能不能取消、重試。`can_cancel` 看整份工作有沒有排隊中的主機，所以範圍內的 `counts.queued` 為 0 時也可能是 `true` |
+| `can_cancel`、`can_retry` | 呼叫者現在能不能取消、重試。`can_cancel` 看整份工作有沒有排隊中的主機，所以範圍內的 `counts.queued` 為 0 時也可能是 `true`；以 API token 讀取時，另依「取消」的 token 範圍判定。`can_retry` 不看 token 的範圍與層級，也不看資產是否看得到，為 `true` 時送出仍可能被拒，見「重試」 |
 | `reasons[]` | `{status, reason_code, count}`，只列有原因碼的 |
-| `auto_stop` | 自動停下時為 `{at, threshold, cancelled_count, in_flight_count, in_flight_failed}`：時間、連續幾台才停下、取消幾台、停下時正在執行的台數，以及其中失敗的台數；其他為 `null` |
+| `auto_stop` | 自動停下時為 `{at, threshold, cancelled_count, in_flight_count, in_flight_failed, in_flight_passed}`：時間、連續幾台才停下、取消幾台、停下時正在執行的台數，以及其中失敗、測試登入通過的台數。`in_flight_passed` 僅 `attach` 有值，其他動作為 `null`。只計範圍內當時正在執行且有通過結果的項目，盤點未受理仍算通過。沒有自動停下的紀錄時，`auto_stop` 為 `null` |
+| `token_stop` | 因 API token 失效而停下時為 `{reason_code, at, cancelled_count, in_flight_count, in_flight_failed}`：原因碼、時間、取消幾台、停下時正在執行的台數，以及其中失敗的台數；其他為 `null`。台數只算範圍內的，範圍內沒有因此取消的項目時也是 `null`，此時 `stop_reason` 仍有值 |
+| `first_trust` | 送出時沒有主機金鑰記錄的那些主機後來的結果，見下；`attach` 只掛載不測試時、沒有這項資料的舊工作為 `null` |
 | `notices.rule_restore_failed` | sudo 規則檔沒有還原成功的 `count` 與前 5 台 `assets` |
 | `notices.rule_file_kept` | 移除後規則檔仍留在主機上的 `count` 與前 5 台 `assets` |
 | `notices.not_ready` | 已設定專用帳號但現在還不能用的 `count`，以及三種原因 `host_failed`、`interrupted`、`login_check_failed` 各幾台。以現在的狀態計算；測試登入沒有實際連上主機的不算 |
 | `retry_groups[]` | 重試分組，見「重試」；工作還沒結束時為 `[]` |
+
+**掛載結果**：上述 `attach_counts`、`attach_login_failures`、`attach_assets` 與兩個中斷台數在其他動作均為 `null`。`attach` 的每一台依下表由上往下取第一個符合的結果。已掛上以 `register` 步驟成功為準，包含重試時保留的成功步驟。
+
+| `attach_counts` 的鍵／`attach_result` | 判定 |
+|---|---|
+| `pending` | 還在排隊或執行中 |
+| `precheck_skipped` | 未掛上，送出時即略過 |
+| `runtime_skipped` | 未掛上，開始執行後略過 |
+| `cancelled` | 未掛上就取消 |
+| `attach_failed` | 其餘未掛上的項目，含登錄前中斷 |
+| `inventory_cancelled` | 已掛上，盤點已受理，後來取消 |
+| `inventory_started` | 已掛上，盤點已受理且未取消，包含項目結案前中斷 |
+| `inventory_not_accepted` | 已掛上，測試登入通過，沒有盤點受理紀錄 |
+| `login_failed` | 已掛上，有測試登入結果且未通過 |
+| `untested` | 已掛上，尚無測試登入結果，包含只掛載、測試前中斷或帳號忙碌 |
+
+例如重試時只差盤點的項目在排隊中取消，`status` 是 `cancelled`，`attach_result` 仍是 `inventory_not_accepted`。
+
+`first_trust` 的欄位，除 `out_of_scope_asset_count` 外都只算範圍內的：
+
+| 欄位 | 說明 |
+|---|---|
+| `no_record` | 送出時沒有主機金鑰記錄、而且會連線的台數，等於下面六類相加 |
+| `first` | 平台直接記下了主機出示的金鑰 |
+| `mismatch` | 執行時已有記錄而主機出示的不同，沒有記下 |
+| `reused` | 沿用同位址既有的記錄，或別的連線已先記下，核對相符 |
+| `pending` | 排隊中或執行中，還沒有結果 |
+| `no_key` | 已開始連線，沒有取得金鑰就結束 |
+| `not_contacted` | 沒有開始連線就結束 |
+| `late` | 送出時已有記錄、之後才成為首次連線（例如金鑰被重置）而記下的台數，不計入 `no_record` |
+| `out_of_scope_asset_count` | 範圍外由平台直接記下金鑰的台數 |
 
 ### 逐台項目
 
@@ -3748,13 +3937,15 @@ GET /api/v1/executor-host-jobs/:id/items
 | `reason_code` | 原因碼；不認得的值回空清單 |
 | `category` | 重試類別；工作還沒結束時不生效 |
 | `asset_id` | 只看一台；範圍外、不存在與不在這個工作裡的，都回空清單 |
+| `first_trust` | 布林；`true` 時只列由平台直接記下主機金鑰的項目 |
 
-`status` 或 `category` 不在值域內，或 `asset_id` 不是正整數時，回 400 `VALIDATION_BAD_PARAMS`。
-排序為執行中、失敗與中斷、成功、排隊中、略過、已取消，同組依結束時間新到舊。
+`status` 或 `category` 不在值域內，`asset_id` 不是正整數，或 `first_trust` 不是布林值時，回 400 `VALIDATION_BAD_PARAMS`。
+排序為執行中、失敗與中斷、成功、排隊中、略過、已取消，同組依結束時間新到舊。`first_trust=true` 時改為位址由 API token 設定的在前，同組依記下的先後。
 
 | 欄位 | 說明 |
 |---|---|
 | `id`、`job_id`、`asset`、`status` | 項目、所屬工作、資產、狀態 |
+| `attach_result` | `attach` 的逐台結果，見工作摘要的「掛載結果」；其他動作省略 |
 | `login_account`、`login_account_available` | 見上方共用的物件 |
 | `current_default_username` | 原因碼為 `EXECUTOR_HOST_DEFAULT_ACCOUNT_CHANGED`，而且呼叫者能檢視這台的帳號時，現在的預設帳號名；其他為 `""` |
 | `executor_username` | 這台的專用帳號名；看不到時為 `""` |
@@ -3769,8 +3960,10 @@ GET /api/v1/executor-host-jobs/:id/items
 | `login_check` | 這個項目的測試登入 `{code, method, inventory_read, checked_at, correlation_id}`，值域同單台的測試登入，`code` 為 `""` 即通過；沒有結果時為 `null` |
 | `source_restricted`、`source_count` | 這台要寫入的公鑰是否限定來源、限定幾項 |
 | `inventory_scan_id` | 發起的盤點編號。`inventory` 步驟成功只代表已受理，結果看盤點紀錄；受理之後服務重新啟動時，沒做完的盤點會中斷，重試工作不會再發起，要另外盤點一次 |
-| `diagnostic` | 主機回報的訊息，純文字，在項目結束後保留 30 天；沒有時為 `""`。可有多列，合計最多 4,000 字元；超過時截斷，最後一列為 `[truncated]`，計入上限。內容是主機上工具的原文，可能出現公鑰與家目錄路徑 |
-| `diagnostic_expired` | 曾有訊息，但保留期已過 |
+| `inventory_cancelled` | 這一台帶起的盤點因 API token 失效或授權不再涵蓋而取消時為 `{reason_code, at}`，`reason_code` 為五個 `EXECUTOR_HOST_TOKEN_*` 之一；其他為 `null`。項目的狀態與步驟不變，盤點沒有連線 |
+| `first_trust` | 這一台由平台直接記下主機金鑰時為 `{host, port, algorithm, fingerprint, at, after_submit, address_token_id, address_token_name}`，其他為 `null`。`after_submit` 表示送出之後才成為首次連線；後兩欄是當時設定連線位址的 API token，不是由 token 設定時為 `null`。之後改位址或重置金鑰，這裡的值不變 |
+| `diagnostic` | 主機回報的訊息，純文字，在項目結束後保留 30 天；沒有時為 `""`。可有多列，合計最多 4,000 字元；超過時截斷，最後一列為 `[truncated]`，計入上限。內容是主機上工具的原文，可能出現公鑰與家目錄路徑。以 API token 讀取時一律為 `""` |
+| `diagnostic_expired` | 曾有訊息，但保留期已過；以 API token 讀取時一律為 `false` |
 | `retry_category` | 可以重試時所屬的類別；其他為 `""` |
 | `started_at`、`ended_at` | 開始執行（不含排隊）與結束的時間 |
 
@@ -3781,6 +3974,8 @@ POST /api/v1/executor-host-jobs/:id/cancel
 ```
 
 沒有請求本文。排隊中的項目改為已取消，執行中的會做完。取消的是整份工作，包含呼叫者管理範圍以外、清單上看不到的主機。
+
+以個人 API token 取消時，除了上述的資格，token 當下的範圍（只計讀寫層級的角色）還要涵蓋排隊中的全部項目。不涵蓋時回 404 `NOTFOUND_EXECUTOR_HOST_JOB`，與工作不存在相同，一個項目都不取消。已經開始或結束的項目不必在範圍內。由人操作時不變。
 
 **回應** (200)：`{"data": {"id": 1296, "status": "running", "cancelled_count": 373, "running_count": 3}}`
 
@@ -3794,8 +3989,8 @@ POST /api/v1/executor-host-jobs/:id/retry
 
 工作結束後才能重試。重試會開一個新工作，沿用原工作的選項，並以當下的狀態重新判定；主機上已完成的步驟通常不重做。成功與略過的項目不能重試。
 
-分組的數字只算範圍內的，但選定一組後，會納入整份工作裡屬於這一組的全部主機。其中有任何一台不在呼叫者的管理範圍內或資產已刪除時，
-整個請求回 404 `NOTFOUND_BATCH_ITEMS_UNAVAILABLE`，不建立工作。
+分組的數字只算範圍內的，但選定一組後，會納入整份工作裡屬於這一組的全部主機。其中有任何一台不在呼叫者的管理範圍內、看不到或資產已刪除時，
+整個請求回 404 `NOTFOUND_BATCH_ITEMS_UNAVAILABLE`，`params.count` 為台數，不建立工作。以 API token 重試時，範圍與可視都以那把 token 計算；新工作記的是這次重試的 token，由人重試時沒有 token。
 
 摘要的 `retry_groups[]` 把可以重試的項目依類別與原因碼分組：
 
@@ -3806,23 +4001,34 @@ POST /api/v1/executor-host-jobs/:id/retry
 | `host_check` | 主機上的 sudo 規則檔沒有還原成功；請先到主機上確認 | `false` |
 | `not_started` | 還沒開始就取消 | `false` |
 
+`attach` 的 `EXECUTOR_HOST_LOGIN_CHECK_FAILED` 項目合為一組。整份工作有任何一台以密碼測試登入被拒，這組就是 `credential_check`，不預選；否則為 `ready`，預選。只看得到部分項目時也用同一判定，台數只列範圍內的。逐台的 `category` 篩選與重試選組使用相同分類。
+
 | 分組欄位 | 說明 |
 |---|---|
 | `category`、`reason_code`、`count`、`default_selected` | 類別、原因碼、台數、不指定分組時是否納入 |
 | `host_write_count` | 重試時會執行主機步驟的台數 |
-| `check_only_count` | 只重做測試登入或盤點的台數 |
-| `clear_only_count` | 主機上已移除，只剩清除平台設定的台數；與前兩個數字相加等於 `count` |
+| `check_only_count` | `attach` 為從測試登入接續的台數；其他動作為只重做測試登入或盤點的台數 |
+| `clear_only_count` | 主機上已移除，只剩清除平台設定的台數；`attach` 以外的動作，與前兩個數字相加等於 `count` |
+| `attach_count` | 未能沿用登錄步驟的台數 |
+| `inventory_only_count` | 已通過測試登入，只需重新發起盤點的台數 |
+| `already_accepted_count` | 已受理盤點，不再發起的台數 |
 | `login_rejected_rewrite_count` | `host_write_count` 之中，因測試登入被拒而要以現在的來源位址清單重寫的台數 |
 | `not_ready_count` | 已設定專用帳號但現在還不能用的台數 |
 | `remove` | 只在移除的工作有值，見「移除的確認值」 |
+
+`attach` 各組的 `attach_count`、`check_only_count`、`inventory_only_count`、`already_accepted_count` 相加等於 `count`，`host_write_count`、`clear_only_count` 都為 0。其他動作的 `attach_count`、`inventory_only_count`、`already_accepted_count` 都為 0。
+
+重試沿用 `run_login_check`。原掛載與帳號名相同時，已掛上的不再掛，測試登入已通過的不再測，盤點已受理的不再連線。選到的項目全部沿用已登錄的帳號時，不要求新增掛載的權限或台數確認。只要有一台還沒掛上，整批重判 `credential:bind`。
 
 **請求**：
 
 | 欄位 | 說明 |
 |---|---|
 | `groups` | 選填，`[{"category": "ready", "reason_code": "EXECUTOR_HOST_TIMEOUT"}]`，取自 `retry_groups`。不帶時納入全部 `default_selected` 的組；空陣列或現在沒有的組回 400 |
-| `confirmed_total` | 使用共用金鑰，而且重算的總台數超過原工作確認的數字時必填 |
+| `confirmed_total` | 使用共用憑證，而且重算的總台數超過原工作確認的數字時必填 |
 | `confirmed_remove` | 移除的工作必填，其他動作不可帶 |
+
+重試可先不帶 `confirmed_total`。需要新掛且重算台數不超過原確認值時沿用原值。超過時回 409 `RULE_EXECUTOR_SHARED_HOST_COUNT`，不建立工作。確認 `params.count` 後，以相同的分組重送並帶回該數字；明送的確認值須與重算台數相同。
 
 **回應** (202)：同「送出」，另有 `retry_of_job_id`。
 
@@ -3857,6 +4063,7 @@ POST /api/v1/executor-host-jobs/:id/retry
 | 參數與主機輸出 | `PARAM_INVALID`、`OUTPUT_MALFORMED`、`OUTPUT_LIMIT`、`HOST_VALUE_INVALID` |
 | 平台步驟 | `REGISTER_FAILED`、`LOGIN_CHECK_FAILED`、`INVENTORY_NOT_ACCEPTED`、`CLEAR_FAILED` |
 | 執行前重新判定 | `AUTHORIZATION_REVOKED`、`DEFAULT_ACCOUNT_CHANGED`、`LOGIN_ACCOUNT_ROTATING`、`ACCOUNT_BUSY`、`PROVISION_ORIGIN_CHANGED` |
+| API token | `TOKEN_REVOKED`、`TOKEN_EXPIRED`、`TOKEN_OWNER_DISABLED`、`TOKEN_RESTORED`、`TOKEN_SCOPE_LOST`，見「API token 失效時」 |
 | 停止與其他 | `CONSECUTIVE_AUTH_FAILURES`、`CANCELLED_BY_USER`、`INTERRUPTED`、`UNEXPECTED` |
 
 `EXECUTOR_HOST_AUTHORIZATION_REVOKED` 出現在已取消的項目時，沒有連線；出現在失敗的移除項目時，主機已連過，移除可能只完成一部分。
@@ -3874,14 +4081,14 @@ POST /api/v1/executor-host-jobs/:id/retry
 | 400 | `VALIDATION_INVALID_ID` | 路徑上的工作編號不是數字 |
 | 400 | `VALIDATION_BAD_PARAMS` | 逐台項目的篩選條件不合法 |
 | 403 | `AUTH_PERMISSION_DENIED` | 沒有需要的權限，或沒有資格取消、重試這個工作 |
-| 404 | `NOTFOUND_EXECUTOR_HOST_JOB` | 工作不存在或看不到 |
-| 404 | `NOTFOUND_BATCH_ITEMS_UNAVAILABLE` | 送出或重試的資產有範圍外或不存在的；`params.count` 為台數 |
+| 404 | `NOTFOUND_EXECUTOR_HOST_JOB` | 工作不存在或看不到；以 API token 取消而範圍不涵蓋排隊中的全部項目 |
+| 404 | `NOTFOUND_BATCH_ITEMS_UNAVAILABLE` | 送出或重試的資產有範圍外、看不到或不存在的；`params.count` 為台數 |
 | 404 | `NOTFOUND_CREDENTIAL` | 共用憑證不存在或看不到 |
 | 404 | `NOTFOUND_ASSET_NODE` | `shared_credential_ownership` 指定的節點不存在 |
 | 409 | `RULE_CREDENTIAL_PURPOSE_MISMATCH` | 共用憑證已用於登入帳號 |
 | 409 | `CONFLICT_CREDENTIAL_NAME` | `shared_credential_name` 與既有的共用憑證同名 |
 | 409 | `RULE_EXECUTOR_HOST_SOURCE_LIST_EMPTY` | 選了 `apply`，但安全政策的來源位址清單是空的 |
-| 409 | `RULE_EXECUTOR_SHARED_HOST_COUNT` | 共用金鑰的總台數沒有確認或不符；`params.count` 為現在的台數 |
+| 409 | `RULE_EXECUTOR_SHARED_HOST_COUNT` | 共用憑證的總台數沒有確認或不符；`params.count` 為現在的台數 |
 | 409 | `RULE_EXECUTOR_HOST_REMOVE_COUNT` | 要移除的內容與確認時不同；`params` 為現在的 `created` 與 `adopted` |
 | 409 | `RULE_EXECUTOR_HOST_JOB_NOTHING_QUEUED` | 沒有排隊中的項目可以取消 |
 | 409 | `RULE_EXECUTOR_HOST_JOB_NOT_ENDED` | 工作還沒結束，不能重試 |
@@ -3893,19 +4100,26 @@ POST /api/v1/executor-host-jobs/:id/retry
 | 事件 | `action`／`resource` | `details` 的 `operation` |
 |---|---|---|
 | 送出（含重試） | `create`／`executor_host_job` | `executor_host_job_submit` |
+| 每台掛上共用憑證 | `create`／`asset` | `executor_set` |
 | 取消 | `update`／`executor_host_job` | `executor_host_job_cancel` |
+| 工作自動停下（連續驗證被拒或 API token 失效） | `update`／`executor_host_job` | `executor_host_job_stop` |
 | 每台開始主機動作 | `update`／`asset` | `executor_host_start` |
-| 每台結束主機動作 | `update`／`asset` | `executor_host_done` |
+| 每台結束主機動作，含沒有連線就結束的 | `update`／`asset` | `executor_host_done` |
 
 - 送出的 `details` 有 `job_id`、`action`、`item_count`、`queued`、`skipped`，以及有值時才出現的 `asset_name`（只有一台時）、`key_source`、`account_name`、`shared_credential_id`、
   `confirmed_total`、`adopt`、`source_mode`、`source_unknown_mode`、`source_count`、`run_inventory`、`retry_of_job_id`。
+  以 API token 送出、使用既有的共用憑證而且有新掛上的主機時，另有 `correlation_id`，與這次產生的系統告警相同。
+- `attach` 的送出紀錄帶 `action=attach`、`shared_credential_id`、`confirmed_total` 與 `run_login_check`，即使選擇不測試也會記錄 `false`。只掛載成功時，沒有主機連線的開始與結束紀錄。逐台 `executor_set` 以 `executor_source=attach` 標示工作來源，`source=shared` 表示引用共用憑證，另帶 `executor_host_job_id`、`account_id`、`account_username`、`credential_id`、`credential_scope` 與 `host_count`（送出時確認的總台數）。
 - 取消的 `details` 有 `job_id`、`action`、`cancelled_count`，只有一台時另有 `asset_name`。
-- 開始與結束的 `details` 一定有 `account_id`、`account_username`、`executor_host_job_id`、`correlation_id` 與 `host_action`；`asset_name`、`credential_id`、`credential_scope`、`source` 有值時才出現。兩筆的 `correlation_id` 相同。
+- 自動停下的 `details` 有 `job_id`、`action`、`reason_code`、`cancelled_count`（取消幾台）與 `running_count`（停下時仍在執行、會做完的台數），`reason_code` 的值同 `stop_reason`。真的取消了項目才寫，一次停下一筆。
+- 沒有連線就以失敗、略過或中斷結束的項目，只有一筆結束的紀錄，沒有開始的紀錄，`status` 為 `failure`；`host_action` 另有 `not_connected` 為 `true` 與 `item_status`（項目的狀態）。因 `EXECUTOR_HOST_TOKEN_SCOPE_LOST` 取消的也寫這一筆，`status` 為 `denied`。送出時就略過的，以及因其他原因取消的（由人取消、隨整個工作停下、發起者失去授權），不逐台寫。
+- 以 API token 送出的工作，上述各筆與背景執行時寫下的紀錄都帶 `api_token_id` 與 `api_token_name`；取消的那一筆以執行取消的人或 token 為準。
+- 寫過開始紀錄的項目，開始與結束的 `details` 一定有 `account_id`、`account_username`、`executor_host_job_id`、`correlation_id` 與 `host_action`；`asset_name`、`credential_id`、`credential_scope`、`source` 有值時才出現。兩筆的 `correlation_id` 相同。
 - `host_action` 一定有 `action` 與 `adopt`；`login_account_id`、`login_username` 有值時才出現。
   `source_restricted` 在建立與重新部署時出現，移除時沒有；`source_count` 只在 `source_restricted` 為 `true` 時出現。沒有成功的結束另有 `step` 與 `reason_code`。
 - 由工作執行的專用帳號設定與清除、測試登入與盤點，各自的紀錄也帶 `executor_host_job_id`。
 
-結束的 `status` 為 `success`、`failure` 或 `unknown`。`unknown` 是結果不確定：已開始處理這台，但沒有取得可確認的主機結果，例如逾時、斷線、輸出無法判讀，或執行中服務重新啟動。
+寫過開始紀錄的項目，結束的 `status` 為 `success`、`failure` 或 `unknown`。`unknown` 是結果不確定：已開始處理這台，但沒有取得可確認的主機結果，例如逾時、斷線、輸出無法判讀，或執行中服務重新啟動。
 開始的紀錄在連線之前寫入，所以不能從 `unknown` 推斷內容有沒有送到主機、主機上有沒有改動，也不能當成成功或失敗。操作日誌列表可以用 `status=unknown` 篩選。
 開始與結束只涵蓋主機上的動作；之後的測試登入與盤點看各自的紀錄。
 
@@ -3917,19 +4131,21 @@ POST /api/v1/executor-host-jobs/:id/retry
 
 撥號走主機金鑰的背景路徑：指紋與記錄不符時拒絕、不送出憑證，盤點以 `INVENTORY_HOST_KEY_MISMATCH` 結束，`host_key_mismatch` 審計與告警的 `path` 為 `account_inventory`。未記錄過金鑰的位址照首次信任規則記錄。
 
+五條路由都可以用個人 API token 呼叫，發起、忽略與重新開啟需要讀寫層級的角色。以 token 發起時，登入身分的決定方式相同：資產沒有專用帳號時，使用預設帳號的憑證。連線之前會重新確認 token 仍可使用，而且仍具有發起所需的權限（直接發起的為 `account:discover`，由專用帳號主機工作帶起的為 `asset:executor-manage`）；不成立時盤點以 `cancelled` 結束，不連線。
+
 | 方法 | 路徑 | 說明 | 權限 |
 |---|---|---|---|
-| POST | `/assets/:id/account-inventory/scans` | 發起一次盤點，202 回盤點紀錄（`status=queued`）。背景執行，同一資產同時只能有一筆未結束的盤點 | `account:discover`（範圍判定資產） |
-| GET | `/assets/:id/account-inventory` | 最近一次盤點與結果：`{scan, next_identity, coverage, fixed_notes, findings, total, page, page_size}`；查詢參數 `privileged`、`managed`、`present`、`actionable`（布林；`actionable=true` 排除系統預設帳號，見下）、`status`（`open`／`ignored`）、`page`、`page_size`（預設 50，上限 200）。尚未盤點過時 `scan` 為 null；`next_identity` 為 `{mode, username}`，是現在發起會用誰登入：`mode` 為 `executor` 或 `default_account`，`executor` 時 `username` 恆為空字串（專用帳號名只經專用帳號自己的讀取端點呈現），資產不支援盤點或兩種身分都沒有時為 null | `asset:view`（可視判定與資產詳情 `GET /assets/:id` 相同：有連線授權或在資產管理範圍內才看得到） |
-| POST | `/assets/:id/account-inventory/findings/:findingId/ignore` | 忽略一筆結果：請求 `{"reason": "..."}`（去除首尾空白後 1 至 500 字元、不含控制字元）。記下忽略當下的特權理由快照；回 `{id, asset_id, username, status}` | `account:discover`（範圍判定資產） |
-| POST | `/assets/:id/account-inventory/findings/:findingId/reopen` | 重新開啟已忽略的結果；回同上 | `account:discover`（範圍判定資產） |
+| POST | `/assets/:id/account-inventory/scans` | 發起一次盤點，202 回盤點紀錄（`status=queued`）。背景執行，同一資產同時只能有一筆未結束的盤點 | `account:discover`（範圍判定資產），另要看得到資產 |
+| GET | `/assets/:id/account-inventory` | 最近一次盤點與結果：`{scan, next_identity, coverage, fixed_notes, findings, total, page, page_size}`；查詢參數 `privileged`、`managed`、`present`、`actionable`（布林；`actionable=true` 排除系統預設帳號，見下）、`status`（`open`／`ignored`）、`page`、`page_size`（預設 50，上限 200）。尚未盤點過時 `scan` 為 null；`next_identity` 為 `{mode, username}`，是現在發起會用誰登入：`mode` 為 `executor` 或 `default_account`，`executor` 時 `username` 恆為空字串（專用帳號名只經專用帳號自己的讀取端點呈現），資產不支援盤點或兩種身分都沒有時為 null | `asset:view`，另要看得到資產（可視判定與資產詳情 `GET /assets/:id` 相同，見「堡壘機專用帳號」的「資產可視判定」） |
+| POST | `/assets/:id/account-inventory/findings/:findingId/ignore` | 忽略一筆結果：請求 `{"reason": "..."}`（去除首尾空白後 1 至 500 字元、不含控制字元）。記下忽略當下的特權理由快照；回 `{id, asset_id, username, status}` | `account:discover`（範圍判定資產），另要看得到資產 |
+| POST | `/assets/:id/account-inventory/findings/:findingId/reopen` | 重新開啟已忽略的結果；回同上 | `account:discover`（範圍判定資產），另要看得到資產 |
 | GET | `/account-inventory/findings` | 全域清單：開啟中、特權、仍存在於主機、未納管、不是系統預設帳號，且資產未刪除的結果，只含呼叫者在資產列表看得到的資產；`{findings, total, page, page_size}` | `asset:view`（清單投影到資產列表的可見集合） |
 
-資產不存在、或不在呼叫者範圍內時，帶資產路徑的四條路由回相同的 404（不區分兩者）。結果不屬於路徑上的資產時回 404 `NOTFOUND_INVENTORY_FINDING`。
+資產不存在、不在呼叫者範圍內或看不到時，帶資產路徑的四條路由回相同的 404（不區分兩者）。結果不屬於路徑上的資產時回 404 `NOTFOUND_INVENTORY_FINDING`。
 
-**盤點紀錄（`scan`）**：`status` 為 `queued`、`running`、`succeeded`、`partial`、`failed`、`interrupted`；`identity_mode` 為 `default_account` 或 `executor`；讀取回應另帶 `identity_username`：`default_account` 時為發起當下預設帳號的名稱（查不到為空字串），`executor` 時恆為空字串；`privileged_groups` 是開始時的特權群組政策快照；另有帳號數、特權數、未納管特權數、本次自動重新開啟數與起訖時間。失敗或中斷的盤點不改動既有結果。
+**盤點紀錄（`scan`）**：`status` 為 `queued`、`running`、`succeeded`、`partial`、`failed`、`interrupted`、`cancelled`（以 API token 發起、連線之前 token 已失效或授權不再涵蓋，沒有連線）；`identity_mode` 為 `default_account` 或 `executor`；讀取回應另帶 `identity_username`：`default_account` 時為發起當下預設帳號的名稱（查不到為空字串），`executor` 時恆為空字串，以及 `api_token`：發起的 API token `{id, name}`，`name` 為發起當時的名稱，由人發起時為 `null`（發起的 202 回應不含這兩欄）；`privileged_groups` 是開始時的特權群組政策快照；另有帳號數、特權數、未納管特權數、本次自動重新開啟數與起訖時間。失敗、中斷或取消的盤點不改動既有結果。`started_at` 有值不代表已連線：盤點先記為開始，再等候專用帳號的互斥。
 
-**結束原因碼（`scan.failure_reason`，16 個）**：
+**結束原因碼（`scan.failure_reason`，21 個）**：
 
 | 碼 | 意義 |
 |---|---|
@@ -3949,6 +4165,11 @@ POST /api/v1/executor-host-jobs/:id/retry
 | `INVENTORY_EXECUTOR_CHANGED` | 以專用帳號發起的盤點，執行開始時專用帳號已被清除、更換或改名，不撥號、不改用預設帳號 |
 | `INVENTORY_EXECUTOR_BUSY` | 執行開始時專用帳號的憑證正在整組輪替、掛載有未驗證候選，或等不到輪替互斥（30 秒），不撥號 |
 | `INVENTORY_EXECUTOR_UNAVAILABLE` | 執行開始時專用帳號沒有可用的秘密、無法解封，或帳號名或秘密含不允許的字元，不撥號 |
+| `EXECUTOR_HOST_TOKEN_REVOKED` | `cancelled`：發起的 API token 已撤銷 |
+| `EXECUTOR_HOST_TOKEN_EXPIRED` | `cancelled`：發起的 API token 已到期 |
+| `EXECUTOR_HOST_TOKEN_OWNER_DISABLED` | `cancelled`：token 的所屬帳號已停用或刪除 |
+| `EXECUTOR_HOST_TOKEN_RESTORED` | `cancelled`：備份還原使 token 失效 |
+| `EXECUTOR_HOST_TOKEN_SCOPE_LOST` | `cancelled`：token 不再具有發起這次盤點所需的權限或範圍 |
 
 **檢查範圍（`coverage`）**：陣列，每項 `{check, state, reason?, count, duplicate_rows?}`。`check` 為 `accounts`、`groups`、`sudoers_main`、`sudoers_dir`、`sudoers_unresolved`；`state` 為 `checked`、`partial`、`unreadable`、`absent`、`failed`、`undetermined`（只用於 `sudoers_unresolved`：主規則檔為 `unreadable` 或 `failed` 時規則沒有讀到，無從判斷）；`reason` 為 `permission_denied`、`nondefault_location`（sudo 存在但主規則檔不在預設位置）、`not_included`（主規則檔沒有引入規則目錄，目錄內規則不計）、`invalid_rows`、`command_failed`、`via_escalation`（以專用帳號登入、該項內容經提權讀取取得；若提權讀取後仍有檔案讀不到，與「部分完成」「無法讀取」並列出現）、`escalation_denied`（原本讀不到，提權讀取也被拒）；`duplicate_rows` 為同名多列的列數；`sudoers_unresolved` 的 `count` 是無法解析的規則數。帳號或群組清單為 `failed` 時盤點失敗（`INVENTORY_COMMAND_FAILED`）；其餘任一項為 `partial`、`unreadable` 或 `failed` 時盤點為部分完成；sudo 主規則檔或規則目錄不完整時，該次所有結果帶 `incomplete=true`（sudo 授權的特權可能被低估）。`fixed_notes` 恆附本能力不檢查的範圍：`other_escalation_tools`、`unenumerated_directory_accounts`、`replaced_noninteractive_shell`。
 
@@ -4657,11 +4878,41 @@ POST /api/v1/command-alerts/batch-review
 
 系統安全告警（`kind=system_security`）由系統在高風險設定與授權變更、連線時主機金鑰不符、服務啟動時偵測到其他實例的同一交易內產生，
 **不能刪除、不能停用，只能調整分級**；告警記錄只隨告警保留期限（`retention_alert_days`）清除。類型由後端登錄表產生，目錄 API 與介面都讀同一份登錄，
-登錄共 25 種，分五組：位址與傳輸安全、密碼、身分與權限、系統安全設定、通知。每一種都有對應的產生路徑；
+登錄共 27 種，分五組：位址與傳輸安全、密碼、身分與權限、系統安全設定、通知。每一種都有對應的產生路徑；
 `concurrent_instance_detected`（系統安全設定組，預設 high，操作者為系統）在服務啟動時偵測到可能有其他實例同時運行時產生，
 參數為 `signal`（`overridden`／`peers`）、`peers_query`（`ok`／`failed`），並依情形帶 `peers`、`confirm_source`（`env`／`page`）、`confirmed_by`。
 `shared_drive_low_space`（系統安全設定組，預設 high，操作者為系統）在 Shared 所在磁碟的可用空間低於設定值時產生，每次進入這個狀態一則，
 恢復時不產生；參數為 `free_bytes`、`min_free_bytes`、`resume_bytes`（恢復上傳所需的可用空間）。它在系統檢查磁碟空間時產生，沒有對應的操作日誌。
+
+`api_token_executor_own_secret`（身分與權限組，預設 high）在以個人 API token 設定專用帳號、而秘密不是由平台產生時產生，參數：
+
+| 參數 | 說明 |
+|---|---|
+| `scenario` | `inline`（直接輸入秘密）、`convert`（由登入帳號轉換）、`shared_credential`（引用共用憑證）、`host_job`（經專用帳號主機工作引用共用憑證）、`import`（匯入資產時設定專用帳號） |
+| `source` | `inline`、`convert`、`shared_credential`；`scenario` 為 `host_job` 或 `import` 時為 `shared_credential` |
+| `token_name`、`secret_type` | token 名稱；`private_key` 或 `password`，`import` 不帶 `secret_type` |
+| `change` | `set`（原本沒有專用帳號）、`replace`（更換）或 `import`（匯入）；`host_job` 沒有 |
+| `asset_name` | 前三種情形的資產名稱 |
+| `account_name` | `convert` 時，被轉換的帳號名 |
+| `credential_name` | `shared_credential` 與 `host_job` 時，共用憑證的名稱 |
+| `job_id`、`action` | `host_job` 時，工作編號與動作 |
+| `asset_count` | `host_job` 為送出時排定新掛的台數；`import` 為本批使用非平台產生的專用帳號憑證的資產數 |
+| `credential_count` | `import` 時，上述專用帳號憑證去重後的筆數 |
+
+目標在前三種情形為資產，`host_job` 為工作（`target.kind` 為 `executor_host_job`），`import` 為操作者（`user`）。匯入時不帶資產、帳號或憑證名稱。平台產生的共用憑證，之後由平台改密的仍算平台產生；同時存有密碼與私鑰、而只由平台改過其中一種的不算。
+
+`api_token_host_key_first_trust`（位址與傳輸安全組，預設 high）在平台沒有主機金鑰記錄而直接記下時產生，條件見「Host Key API」的「首次信任的留痕」，參數：
+
+| 參數 | 說明 |
+|---|---|
+| `scenario` | 單次連線：`token_call`（由 token 觸發）、`address_setter`（由人或排程觸發，位址由 token 設定）。工作：`token_job`、`user_job`、`user_job_many`（由人送出，位址由多把 token 設定）；送出之後才成為首次連線的另一則為 `token_job_late`、`user_job_late` |
+| `token_id`、`token_name` | 觸發連線的 token；由人觸發時沒有 |
+| `path`、`asset_name` | `path` 為連線的用途，值域同 `host_key_mismatch`，只有單次連線有；`asset_name` 只在兩種 `_late` 情形有，單次連線的資產看告警的目標 |
+| `job_id`、`action`、`item_count`、`after_submit`、`job_submitted_at` | 只有工作有：編號、動作、總台數、是否送出之後才成為首次連線、送出時間（RFC 3339，UTC） |
+| `asset_count` | 工作送出時沒有主機金鑰記錄、而且會連線的台數；兩種 `_late` 情形沒有 |
+| `address_asset_count`、`address_token_count` | 上述台數中，位址由 token 設定的台數，以及設定的 token 有幾把；沒有時不帶 |
+| `address_token_id`、`address_token_name`、`address_token_owner` | 設定位址的 token 與其所屬帳號；工作涉及多把時不帶 |
+| `address_set_at` | 位址設定的時間；只在單次連線與兩種 `_late` 情形有 |
 
 | 方法 | 路徑 | 權限 | 說明 |
 |---|---|---|---|
@@ -5457,7 +5708,7 @@ TokenView：`{id, user_id, name, status, granted_roles, access, privileged, crea
 - 受保護帳號（持有超級管理者或系統安全管理員角色）的 token 只有超級管理者能撤銷；本人一律可撤銷自己的 token。列表的 `can_revoke` 即此判定。
 - 重複撤銷回成功、不改原撤銷時間與原因、不另寫稽核。
 - 建立與撤銷各寫一筆稽核（資源 `api_token`，建立為 `create`、撤銷為 `api_token_revoked`），與建立、撤銷同交易提交，不受稽核開關影響；細節含名稱、所屬帳號、授權角色、到期與撤銷原因。建立的細節中每個授權角色帶 `level`，另帶彙總 `access`；撤銷的細節不含授權角色，撤銷當時的層級由同一把 token 的建立稽核查得（層級建立後不能修改）。
-- 每個授權角色皆為唯讀的 token 呼叫寫入端點被拒（403 `AUTH_API_TOKEN_READ_ONLY`）時，留痕方式與端點不開放的拒絕（403 `AUTH_API_TOKEN_FORBIDDEN_ROUTE`）相同：該次請求在操作日誌落地一列，狀態為 `denied`，帶 token 識別與名稱。兩種拒絕的 `details` 帶 `denial` 為 `api_token`、`basis` 為 `read_only`（全唯讀）或 `forbidden_route`（端點不開放、未登錄或查無），操作日誌列表與詳情的 `reason_code` 分別為 `authz_api_token_read_only`、`authz_api_token_forbidden_route`。細節不含 token 明文或雜湊。
+- 每個授權角色皆為唯讀的 token 呼叫寫入端點被拒（403 `AUTH_API_TOKEN_READ_ONLY`）時，留痕方式與端點不開放的拒絕（403 `AUTH_API_TOKEN_FORBIDDEN_ROUTE`）相同：該次請求在操作日誌落地一列，狀態為 `denied`，帶 token 識別與名稱。兩種拒絕的 `details` 帶 `denial` 為 `api_token`、`basis` 為 `read_only`（全唯讀）或 `forbidden_route`（端點不開放、未登錄或查無），操作日誌列表與詳情的 `reason_code` 分別為 `authz_api_token_read_only`、`authz_api_token_forbidden_route`。細節不含 token 明文或雜湊。來源不符的拒絕（403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`）留痕方式不同，見「個人 API token」的「來源不符」。
 
 ## 用戶 API
 
@@ -5679,6 +5930,7 @@ GET /api/v1/users/:id/permission-overview/assets/:asset_id    查一台資產：
 
 限制某個帳號**可以從哪些來源位址使用系統**。清單為空＝不限來源。
 它限制的是可用來源，**不是**帳號憑證的強度，也不取代密碼政策、鎖定或多因素。
+清單也套用到該帳號的個人 API token：有效的 token 從清單外的來源呼叫時，回 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`。
 
 **回應三欄**（Create／Update／Get／List 皆有）：
 
@@ -7107,7 +7359,7 @@ GET /api/v1/audit-logs
 | 參數 | 類型 | 說明 |
 |------|------|------|
 | `user_id` | uint | 操作者 ID |
-| `action` | string | create/read/update/delete/execute/login/logout/unlock/file_list/file_upload/file_download/file_mkdir/file_delete/recording_failed/approve/reject/cancel/expire/revoke/review |
+| `action` | string | create/read/update/delete/execute/login/logout/unlock/file_list/file_upload/file_download/file_mkdir/file_delete/recording_failed/approve/reject/cancel/expire/revoke/review 等。主機金鑰用 `host_key_mismatch`、`host_key_adopt`、`host_key_cred_sent`、`host_key_first_trust`、`host_key_reused`；盤點用 `inventory_scan`、`inventory_scan_done`、`inventory_ignore`、`inventory_reopen`；測試登入用 `executor_login_check`、`executor_login_check_done`。工作送出與專用帳號設定均用 `create`，以 `resource` 與 `details.operation` 區分 |
 | `resource` | string | asset/session/recording/user/user_group/auth/file/security_policy/command_alert/audit_export/access_review/retention/daily_review/syslog_setting/audit_log/command/key_management/transmission/access_request/approver_scope/change_secret_plan/authorization/audit_timeline/clipboard_event/audit_checkpoint/audit_failure/audit_integrity/alert_rule/notify_channel/oidc_provider/ldap_directory/asset_group/snippet/role/unclassified/agent_token/agent_tool_call/api_token/compliance_map/credential/executor_host_job/instance_guard/keystroke_record/offsite_storage/policy_group/rotation_report/schedule/system_alert_type/user_group_role/user_role（共 50，權威來源為 `backend/internal/model/audit_log.go` 的 `Resource*` 常數；前後端值域由雙向守衛釘住） |
 | `status` | string | success/failure/denied/unknown（結果不確定） |
 | `client_ip` | string | 客戶端 IP |
@@ -7187,7 +7439,10 @@ GET /api/v1/audit/timeline
 
 **回應** (200): `{"events": [...], "spans": [...], "coverage": [...], "counts": {...}, "next_cursor": "...", "truncated": false}`
 
-**事件欄（`events[]`）**：`id`、`ts`、`type`、`summary_code`、`params`、`counterpart`、`refs`、`severity`，
+**事件欄（`events[]`）**：`id`、`ts`、`type`、`summary_code`、`params`、`counterpart`、`refs`、`severity`。
+
+資產的操作日誌事件若為設定或清除堡壘機專用帳號，分別在 `timeline.audit_log.create`、`timeline.audit_log.delete` 的 `params.operation` 帶 `executor_set`、`executor_clear`。一般新增、刪除資產不帶此欄。時間軸不回傳原始稽核明細。
+
 另有來源位址三欄：
 
 - **`client_ip`**：`string | null`。**三樞紐皆帶，刻意不設 `omitempty`**——無位址時輸出**顯式 `null`**

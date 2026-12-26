@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/custodexa/backend/config"
 	"github.com/custodexa/backend/internal/modules/audit"
 	"github.com/custodexa/backend/internal/modules/authz"
 	"github.com/custodexa/backend/internal/modules/identity"
@@ -48,6 +49,31 @@ func abortUnauthenticated(c *gin.Context, code apierror.ErrCode, auditReason ...
 	}
 	c.Set(authRejectionContextKey, reason)
 	apierror.Respond(c, http.StatusUnauthorized, code, nil)
+	c.Abort()
+}
+
+// blockedAPITokenContextKey 來源被擋的 API token。只供拒絕留痕記下是哪一把，不是通過認證的身分。
+const blockedAPITokenContextKey = "auth_rejection_api_token"
+
+// blockedAPIToken 來源被擋的 token 與所屬帳號。
+type blockedAPIToken struct {
+	tokenID   uint
+	tokenName string
+	userID    uint
+	username  string
+}
+
+// abortAPITokenSourceBlocked token 與所屬帳號各項檢查都通過、只有來源位址不符時的出口：回 403 與平台看到的來源位址，
+// 不帶允許的網段。留下與未認證出口相同的拒絕標記，另記是哪一把 token；不設定任何身分。
+func abortAPITokenSourceBlocked(c *gin.Context, id *identity.APITokenIdentity, ip, reason string) {
+	c.Set(authRejectionContextKey, reason)
+	c.Set(blockedAPITokenContextKey, blockedAPIToken{tokenID: id.TokenID, tokenName: id.TokenName, userID: id.UserID, username: id.Username})
+	basis := apierror.SourceIPBasisDirect
+	if config.LoadSeal().TrustedProxyConfigured() {
+		basis = apierror.SourceIPBasisTrustedProxy
+	}
+	apierror.Respond(c, http.StatusForbidden, apierror.CodeAuthAPITokenSourceNotAllowed,
+		map[string]any{"source_ip": ip, "source_ip_basis": basis})
 	c.Abort()
 }
 
@@ -360,15 +386,21 @@ func apiTokenHasReadWriteRole(c *gin.Context) bool {
 // 計入的授權角色依路由性質決定（verdict 與閘門的開放判定是同一次查登錄的結果）：性質恰為讀時為全部授權角色；
 // 其他一律只含層級為讀寫的角色。之後的能力、範圍、內建身分與交易內重解都由這個限定算出，不再知道層級。
 //
-// 任何失敗都經唯一的未認證出口回同一個錯誤碼，真實原因只進稽核；全部步驟成功之前不在 gin 脈絡或
-// request context 留下任何身分（含已撤銷的 token），失敗請求因此走匿名留痕的有限流分支。
+// 只差來源位址的 token 回 403 與專屬錯誤碼（abortAPITokenSourceBlocked）；其餘失敗都經唯一的未認證出口回同一個
+// 錯誤碼，真實原因只進稽核。全部步驟成功之前不在 gin 脈絡或 request context 留下任何身分（含已撤銷與來源被擋的
+// token），失敗請求因此都走有限流的拒絕留痕分支。
 // 計入的角色即使為空集合也以非 nil 的限定傳入：限定為無與未限定是兩種不同的輸入。
 func authenticateAPIToken(c *gin.Context, auth *identity.AuthService, token string, verdict APITokenRouteVerdict) bool {
 	if auth == nil {
 		abortUnauthenticated(c, apierror.CodeTokenInvalid, "api_token_auth_unavailable")
 		return false
 	}
-	id, reason := auth.ValidateAPIToken(token, sourceip.Of(c))
+	ip := sourceip.Of(c)
+	id, reason, blocked := auth.ValidateAPIToken(token, ip)
+	if blocked != nil {
+		abortAPITokenSourceBlocked(c, blocked, ip, reason)
+		return false
+	}
 	if id == nil {
 		abortUnauthenticated(c, apierror.CodeTokenInvalid, reason)
 		return false

@@ -301,8 +301,8 @@ func TestInstanceGuardStartupPeerAlert(t *testing.T) {
 		db := startupAlertDB(t)
 		sink := audit.NewSystemAlertSink(nil)
 		cat := audit.SystemAlertCatalog()
-		if len(cat) != 25 {
-			t.Fatalf("目錄應 25 型，實有 %d", len(cat))
+		if len(cat) != 27 {
+			t.Fatalf("目錄應 27 型，實有 %d", len(cat))
 		}
 		rejected := 0
 		for _, def := range cat {
@@ -339,13 +339,13 @@ func TestInstanceGuardStartupPeerAlert(t *testing.T) {
 				t.Errorf("%s 不帶旗標，以系統主體產生應回錯", def.Type)
 			}
 		}
-		if rejected != 22 {
-			t.Errorf("應有 22 型拒絕系統主體，實有 %d", rejected)
+		if rejected != 24 {
+			t.Errorf("應有 24 型拒絕系統主體，實有 %d", rejected)
 		}
 		var n int64
 		db.Model(&model.CommandAlert{}).Count(&n)
 		if n != 3 {
-			t.Errorf("只有帶旗標的三型各寫入一列，其餘 22 型不寫任何列；告警列實有 %d", n)
+			t.Errorf("只有帶旗標的三型各寫入一列，其餘 24 型不寫任何列；告警列實有 %d", n)
 		}
 		db.Model(&model.SystemAlertDetail{}).Count(&n)
 		if n != 3 {

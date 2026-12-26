@@ -1,3 +1,4 @@
+import { isWindowsFamily } from '@/constants/assetExecutor'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
@@ -344,22 +345,28 @@ describe('ExecutorLoginCheck 按下測試', () => {
 })
 
 describe('ExecutorLoginCheck 停用條件與指紋提示', () => {
-  it('RDP：按鈕停用、說明文字在、不發任何測試登入請求', async () => {
+  it.each([['rdp'], ['ssh', 'windows_ssh'], ['ssh', 'windows_winrm']])('%s %s 停用且不發測試請求', async (protocol, rotation_channel) => {
     getMock.mockResolvedValue(generated({ secret_type: 'password', source: 'inline', has_public_key: false }))
-    const w = mountSection({ protocol: 'rdp' })
+    const w = mountSection({ protocol, windowsFamily: isWindowsFamily({ protocol, rotation_channel }) })
     await flushPromises()
     expect(btn(w).attributes('disabled')).toBeDefined()
-    expect(w.get('[data-test="login-check-unsupported"]').text()).toBe('這類主機目前不支援測試登入')
+    const box = w.get('[data-test="login-check-box"]')
+    expect(box.classes()).toContain('is-neutral')
+    expect(box.text()).toContain('Windows 主機不支援測試登入')
+    expect(box.text()).toContain('每個帳號以自己的密碼登入來改密')
+    expect(w.text()).not.toMatch(/sudo|尚未確認能登入|這類主機目前不支援/)
     expect(getCheckMock).not.toHaveBeenCalled()
     await btn(w).trigger('click')
     expect(runCheckMock).not.toHaveBeenCalled()
   })
 
-  it('Windows 族（windows_ssh）同樣停用', async () => {
-    const w = mountSection({ windowsFamily: true })
+  it.each(['posix_ssh', 'none'])('一般 SSH %s 保留未確認提示', async (rotation_channel) => {
+    getMock.mockResolvedValue(generated({ secret_type: 'password', source: 'inline', has_public_key: false }))
+    const w = mountSection({ windowsFamily: isWindowsFamily({ protocol: 'ssh', rotation_channel }) })
     await flushPromises()
-    expect(btn(w).attributes('disabled')).toBeDefined()
-    expect(w.find('[data-test="login-check-unsupported"]').exists()).toBe(true)
+    expect(btn(w).attributes('disabled')).toBeUndefined()
+    expect(w.text()).toContain('尚未確認能登入')
+    expect(w.text()).toContain('到主機設定 sudo 規則後')
   })
 
   it('沒有記錄過主機指紋：按鈕下一行提示；有記錄時沒有', async () => {

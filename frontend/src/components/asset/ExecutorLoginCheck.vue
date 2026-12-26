@@ -156,13 +156,6 @@
       </div>
     </div>
     <p
-      v-if="unsupported"
-      class="lc-note"
-      data-test="login-check-unsupported"
-    >
-      {{ t('assetExecutor.loginCheck.unsupported') }}
-    </p>
-    <p
       v-if="httpError"
       class="lc-note lc-error"
       role="alert"
@@ -183,7 +176,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CircleCheck, CircleX, ExternalLink, KeyRound, LoaderCircle, PlugZap, TriangleAlert } from 'lucide-vue-next'
+import { CircleCheck, CircleX, ExternalLink, Info, KeyRound, LoaderCircle, PlugZap, TriangleAlert } from 'lucide-vue-next'
 import { getExecutorLoginCheck, runExecutorLoginCheck } from '@/api/assetExecutor'
 import { loginCheckResultView } from '@/constants/assetExecutor'
 import { resolveApiError } from '@/api/error'
@@ -281,6 +274,9 @@ const FIX_LABELS = {
 
 const view = computed(() => {
   const L = 'assetExecutor.loginCheck'
+  if (unsupported.value) {
+    return { state: 'unsupported', tone: 'neutral', icon: Info, head: t(`${L}.windows.head`), body: t(`${L}.windows.body`) }
+  }
   const a = { account: account.value }
   switch (state.value) {
     case 'testing':
@@ -340,7 +336,7 @@ const bodyParts = computed(() => {
 
 const buttonLabel = computed(() => {
   if (busy.value) return t('assetExecutor.loginCheck.testingButton')
-  return t(view.value.state === 'untested' ? 'assetExecutor.loginCheck.button' : 'assetExecutor.loginCheck.retry')
+  return t(unsupported.value || view.value.state === 'untested' ? 'assetExecutor.loginCheck.button' : 'assetExecutor.loginCheck.retry')
 })
 
 // 沒有記錄過主機指紋時，這次登入會記下目前的指紋；判斷來源是插槽參數，不讀抽屜表單

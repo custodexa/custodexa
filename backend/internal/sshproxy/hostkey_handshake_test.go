@@ -486,3 +486,35 @@ func TestHostKeyMismatchHandshake(t *testing.T) {
 		}
 	})
 }
+
+// TestHostKeyFirstTrustTerminalCarriesSetter 終端撥號帶著載入當下的位址設定者：之後標記被清空，首次記下仍有告警。
+func TestHostKeyFirstTrustTerminalCarriesSetter(t *testing.T) {
+	e := newHandshakeEnv(t)
+	e.hostKeys.SetAPITokenOwnerLookup(func(*gorm.DB, uint) (string, error) { return "owner", nil })
+	mark := func(id, name, at any) error {
+		return e.db.Model(&model.Asset{}).Where("id = ?", 1).
+			Updates(map[string]any{"address_token_id": id, "address_token_name": name, "address_token_at": at}).Error
+	}
+	if err := mark(22, "setter-22", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var cleared atomic.Bool
+	if err := e.db.Callback().Query().Before("gorm:query").Register("clear_setter", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Model.(*model.AssetHostKey); ok && cleared.CompareAndSwap(false, true) {
+			if err := mark(nil, nil, nil); err != nil {
+				t.Errorf("清空位址設定者: %v", err)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if msgs := e.redeemWS(t, 1); len(msgs) != 1 || msgs[0].Type != MsgConnected {
+		t.Fatalf("應連上: %+v", msgs)
+	}
+	if !cleared.Load() || len(e.alerts.events) != 1 {
+		t.Fatalf("標記已清空 %v；告警應 1 則，實有 %d", cleared.Load(), len(e.alerts.events))
+	}
+	if p := e.alerts.events[0].Params; p["path"] != string(asset.HostKeyPathTerminal) || p["address_token_id"] != "22" {
+		t.Fatalf("告警參數: %v", p)
+	}
+}

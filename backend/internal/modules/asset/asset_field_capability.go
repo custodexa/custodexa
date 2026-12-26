@@ -95,6 +95,7 @@ const (
 	FieldCapCredentialBind FieldCapClass = "credential_bind"
 	// FieldCapAccessPolicy 存取政策覆寫欄位：以存取政策權限點承擔（路由登錄宣告 access_policy 欄位條件）。
 	FieldCapAccessPolicy FieldCapClass = "access_policy"
+	FieldCapExecutor     FieldCapClass = "executor"
 )
 
 // UpdateRequestFieldCaps 更新請求每個 JSON 欄位的歸類；測試以反射比對請求結構，零落差。
@@ -133,7 +134,8 @@ var CreateRequestFieldCaps = map[string]FieldCapClass{
 
 // ImportRowFieldCaps 匯入列每個 JSON 欄位的歸類；只有掛載既有憑證（掛載能力）與存取政策需要額外能力。
 var ImportRowFieldCaps = map[string]FieldCapClass{
-	"line": FieldCapNone, "name": FieldCapNone, "protocol": FieldCapNone, "host": FieldCapNone, "port": FieldCapNone,
+	importFieldExecutor: FieldCapExecutor,
+	"line":              FieldCapNone, "name": FieldCapNone, "protocol": FieldCapNone, "host": FieldCapNone, "port": FieldCapNone,
 	"credential_id": FieldCapCredentialBind, "tags": FieldCapNone, "node_ids": FieldCapNone, "node_paths": FieldCapNone,
 	"description": FieldCapNone, "access_policy": FieldCapAccessPolicy, "db_name": FieldCapNone,
 	"k8s_namespace": FieldCapNone, "rdp_security": FieldCapNone, "db_tls_mode": FieldCapNone,
@@ -283,21 +285,20 @@ func importCredentialIDs(rows []ImportRow) []uint {
 	var ids []uint
 	for _, r := range rows {
 		// 非正值與超出識別碼範圍者不指向任何憑證，由逐列驗證回報為列錯誤
-		if r.CredentialID == nil {
-			continue
-		}
-		if id := *r.CredentialID; id > 0 && id <= math.MaxUint32 {
-			ids = append(ids, uint(id))
+		for _, id := range []*int64{r.CredentialID, r.ExecutorCredentialID} {
+			if id != nil && *id > 0 && *id <= math.MaxUint32 {
+				ids = append(ids, uint(*id))
+			}
 		}
 	}
 	return nonZeroIDs(ids...)
 }
 
-// importRestrictedFields 匯入批次中需要額外能力的欄位：任一列帶非零 credential_id，或任一列 access_policy 非空。
+// importRestrictedFields 匯入批次中需要額外能力的欄位：任一憑證欄需掛載能力，連線政策覆寫另判。
 func importRestrictedFields(rows []ImportRow) []string {
 	var out []string
 	for _, r := range rows {
-		if r.CredentialID != nil && *r.CredentialID != 0 {
+		if r.ExecutorCredentialID != nil || r.CredentialID != nil && *r.CredentialID != 0 {
 			out = append(out, "credential_id")
 			break
 		}

@@ -304,9 +304,10 @@ load 高於核心數數倍即為過載。可參考的量級：load 達核心數�
     import 別名（`import crand "crypto/rand"`）、間接 helper、中性名稱。
     正解是加一條**與名稱無關的來源軸**（每一處直接取用 rand 的函式都須具名登記），
     並把宣稱降級為「名稱層回歸守衛」而非完整證明。
-20. **AST 守衛掃 `cmd/` 時要跳過 `testdata`**（測試會在其中建刪臨時目錄，
-    與守衛並行即 ENOENT，製造非確定性失敗）；但 `scripts/` 不該跳過
-    （維運工具的盲區與被禁行為型態重疊）。
+20. **測試不得在原始碼樹內建刪臨時目錄**（包括 `testdata`）：其他套件的守衛同時走訪整棵樹，
+    讀到剛刪掉的目錄就會失敗。需要型別檢查的樣本放 `t.TempDir()`，並複製 `go.mod`、`go.sum`
+    （見 `cmd/server/routes_guard_test.go` 的 `sampleDir`）。AST 守衛可以跳過 `testdata`，
+    但 `scripts/` 不該跳過（維運工具的盲區與被禁行為型態重疊）。
 21. **hash／列印失敗路徑要 fail-closed**：退成假 hash 會同長度碰撞靜默放行。
 
 ### 5.1 同源 oracle 對照表：哪些守衛是「相關失效」

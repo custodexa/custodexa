@@ -19,7 +19,7 @@ import (
 	"github.com/custodexa/backend/internal/modules/authz"
 )
 
-// 專用帳號測試登入兩條路由的授權射程：只有 asset:executor-manage 通過登錄閘；
+// 專用帳號測試登入兩條路由的授權射程：只有 asset:executor-manage 通過登錄閘，而且要看得到該資產；
 // 持有資產檢視、連線測試、帳號盤點三者之一都不夠；範圍外與不存在同形 404；
 // 資產沒有專用帳號回 404（以服務層的哨兵錯誤代替，不撥號）。被拒的請求不得到達服務，
 // 也就沒有任何撥號與測試登入審計。
@@ -49,7 +49,7 @@ func (s *execCheckScopeSvc) State(uint) (*asset.ExecutorLoginCheckState, error) 
 
 func (s *execCheckScopeSvc) calls() int { return s.runs + s.states }
 
-// execCheckRouter 以正式宣告表的登錄閘掛兩條測試登入路由；每個請求自資料庫重解主體。
+// execCheckRouter 以正式宣告表的登錄閘、經 handler 自己的掛載函式掛兩條測試登入路由；每個請求自資料庫重解主體。
 func execCheckRouter(e *saEnv, uid uint, svc *execCheckScopeSvc) *gin.Engine {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
@@ -61,11 +61,8 @@ func execCheckRouter(e *saEnv, uid uint, svc *execCheckScopeSvc) *gin.Engine {
 		c.Next()
 	})
 	gate := middleware.NewScopeGate(e.db, e.eval, authz.RouteScopeDeclarations())
-	h := api.NewExecutorLoginCheckHandler(svc, gate)
-	reg := middleware.EnforceRegistry(gate)
-	g := r.Group("/api/v1/assets/:id/executor/login-check")
-	g.POST("", reg, h.Run)
-	g.GET("", reg, h.Get)
+	h := api.NewExecutorLoginCheckHandler(svc, e.authzSvc, authz.NewAssetScopeReader(e.eval, e.db), gate)
+	h.MountRoutes(r.Group("/api/v1"))
 	return r
 }
 
@@ -99,7 +96,12 @@ func TestExecutorLoginCheckRouteScope(t *testing.T) {
 	discoverOnly := e.user("zz-sa-chk-discover")
 	e.grantGlobal(discoverOnly, e.role(authz.PermAccountDiscover))
 	manager := e.user("zz-sa-chk-manager")
-	e.grantNodes(manager, e.role(authz.PermAssetExecutorManage), "zz-sa-chk-in")
+	e.grantNodes(manager, e.role(authz.PermAssetView, authz.PermAssetExecutorManage), "zz-sa-chk-in")
+	// 有權限點、檢視不到資產：分別為節點範圍與全域指派
+	blind := e.user("zz-sa-chk-blind")
+	e.grantNodes(blind, e.role(authz.PermAssetExecutorManage), "zz-sa-chk-in")
+	blindGlobal := e.user("zz-sa-chk-blind-global")
+	e.grantGlobal(blindGlobal, e.role(authz.PermAssetExecutorManage))
 
 	path := func(id uint) string { return fmt.Sprintf("/api/v1/assets/%d/executor/login-check", id) }
 	methods := []string{"POST", "GET"}
@@ -135,7 +137,23 @@ func TestExecutorLoginCheckRouteScope(t *testing.T) {
 		})
 	}
 
-	// 範圍內：放行並到達服務
+	// 有專用帳號管理、檢視不到該資產：與不存在同形 404，不到達服務（不撥號）
+	for name, uid := range map[string]uint{"scoped": blind, "global": blindGlobal} {
+		for _, m := range methods {
+			t.Run("manage_without_view_"+name+"_"+strings.ToLower(m)+"_404_like_missing", func(t *testing.T) {
+				svcIn, svcMissing := &execCheckScopeSvc{}, &execCheckScopeSvc{}
+				codeIn, rawIn := execCheckDo(e, uid, svcIn, m, path(aIn))
+				codeMissing, rawMissing := execCheckDo(e, uid, svcMissing, m,
+					strings.Replace(path(aIn), fmt.Sprintf("/%d/", aIn), "/"+saMissing+"/", 1))
+				assert.Equal(t, http.StatusNotFound, codeIn, rawIn)
+				assert.Equal(t, codeMissing, codeIn)
+				assert.JSONEq(t, rawMissing, rawIn, "看不到的資產與不存在必須同形")
+				assert.Zero(t, svcIn.calls()+svcMissing.calls())
+			})
+		}
+	}
+
+	// 範圍內且看得到：放行並到達服務
 	t.Run("scoped_manager_in_scope_post_200", func(t *testing.T) {
 		svc := &execCheckScopeSvc{}
 		code, raw := execCheckDo(e, manager, svc, "POST", path(aIn))

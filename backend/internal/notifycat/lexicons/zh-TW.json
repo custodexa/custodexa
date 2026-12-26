@@ -12,6 +12,7 @@
     "recording_file_missing": "錄影檔缺失（寫入失敗或錄製未啟動）",
     "session_record_create_failed": "會話記錄建立失敗，連線已拒",
     "host_key_mismatch_record_failed": "主機金鑰不符的留痕寫入失敗，連線已在送出憑證前中止",
+    "host_key_first_trust_record_failed": "首次記下主機金鑰的留痕寫入失敗，連線已在送出憑證前中止",
     "audit_write_fallback_file": "稽核批次寫入失敗，已降級至檔案",
     "audit_write_batch_dropped": "稽核批次寫入失敗，檔案降級已關閉、批次丟棄",
     "audit_write_sync_refused": "同步稽核寫入失敗，該次操作已拒絕",
@@ -366,7 +367,14 @@
     "account_create": "建立資產帳號時引用",
     "bind": "掛到資產",
     "rebind": "更換憑證",
-    "import": "匯入資產"
+    "import": "匯入資產",
+    "executor_set": "設定堡壘機專用帳號",
+    "executor_rebind": "更換堡壘機專用帳號",
+    "host_job": "堡壘機專用帳號部署工作"
+  },
+  "executor_secret_type": {
+    "private_key": "這把私鑰",
+    "password": "這組密碼"
   },
   "api_token_level": {
     "read": "唯讀",

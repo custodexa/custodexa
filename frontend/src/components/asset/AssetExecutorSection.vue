@@ -157,7 +157,7 @@
         class="muted"
         data-test="executor-unconfigured"
       >
-        {{ t('assetExecutor.unconfiguredHint') }}
+        {{ t(windowsFamily ? 'assetExecutor.windows.unconfiguredHint' : 'assetExecutor.unconfiguredHint') }}
       </p>
       <HostSingleStatus
         v-if="!queuedInBatch"
@@ -326,6 +326,7 @@
     >
       <ExecutorSetupHelp
         expanded
+        :windows-family="windowsFamily"
         :hide-first="isConfigured"
       >
         <template
@@ -357,6 +358,7 @@
         </h4>
         <ExecutorSetupHelp
           expanded
+          :windows-family="windowsFamily"
           :hide-first="isConfigured"
         >
           <template

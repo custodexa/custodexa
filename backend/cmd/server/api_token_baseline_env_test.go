@@ -169,6 +169,7 @@ var cmpActorKeys = map[string]bool{
 	"actor_id": true, "operator_id": true, "requester_id": true, "creator_id": true, "assigned_by": true,
 	"reviewed_by": true, "confirmed_by": true, "initiator_id": true, "actor_user_id": true, "owner_user_id": true,
 	"changed_by": true, "decided_by": true, "acknowledged_by": true, "pinned_by": true, "set_by": true,
+	"initiated_by": true,
 }
 
 // cmpRun 以 subj 送出一次請求，收集結果並把資料庫、檔案與行程內狀態還原回範本。
@@ -339,7 +340,16 @@ func cmpDiff(a, b cmpRecord) string {
 	if bytes.Equal(ja, jb) {
 		return ""
 	}
-	return fmt.Sprintf("\n  token: %s\n  human: %s", clipCmp(string(ja)), clipCmp(string(jb)))
+	// 內容長時從第一個不同處之前一小段開始印，否則差異會落在截斷之後
+	at := 0
+	for at < len(ja) && at < len(jb) && ja[at] == jb[at] {
+		at++
+	}
+	from := 0
+	if at > 1000 {
+		from = at - 300
+	}
+	return fmt.Sprintf("\n  token: %s\n  human: %s", clipCmp(string(ja[from:])), clipCmp(string(jb[from:])))
 }
 
 func clipCmp(s string) string {

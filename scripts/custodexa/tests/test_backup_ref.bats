@@ -140,6 +140,7 @@ own_setup() {
   . "$SRC/lib/backup_ref.sh"
   export CX_ROOT=$ROOT
   docker_says container_inspect 'false 2026-09-30T02:16:13.123456789Z'
+  backup_exit "0 false"
   cx_br_set_stop 2026-09-30T02:16:13.123456789Z
 }
 
@@ -396,10 +397,10 @@ own_flags() { # <expected status> <ref> <time> <restore>
   own_flags 1 snap '2026-09-30 02:10' /doc || return 1
   [[ $output == *"The snapshot time 02:10 is before the stop time 02:16:13"* ]] || return 1
   own_flags 1 snap '2026-09-30 01:59' /doc || return 1
-  docker_says logs '稽核佇列排空逾時：3 列未確認落地（已降級寫檔 3 列、worker 持有中未回報 0 列、確定遺失 0 列）'
+  backend_stderr logs '稽核佇列排空逾時：3 列未確認落地（已降級寫檔 3 列、worker 持有中未回報 0 列、確定遺失 0 列）'
   own_flags 1 snap '2026-09-30 02:18' /doc || return 1
   [[ $output == *"did not drain"* ]] || return 1
-  rm -f "$FAKE_DOCKER_REPLAY/logs.out"
+  rm -f "$FAKE_DOCKER_REPLAY/logs.err"
   own_flags 0 vm-snap-custodexa-20260930-0218 '2026-09-30 02:18' /doc || return 1
   [ "$output" = "[WARN] Using your backup vm-snap-custodexa-20260930-0218 (02:18, after the stop at 02:16:13);
        the script makes none." ] || { echo "$output"; return 1; }
@@ -459,4 +460,86 @@ typed_cmds() { printf '%s\n' "$output" | grep '^    ' | sed 's/^    //; s/^sudo 
   (eval "$(typed_cmds | head -n 3)") || { typed_cmds; return 1; }
   grep -qxF "$(printf 'ARGS\tcompose -p custodexa --project-directory %s -f %s/current/compose.yml up -d\tIMG_BACKEND=ghcr.io/custodexa/backend:1.13.0' "$ROOT" "$ROOT")" \
     "$FAKE_DOCKER_LOG" || { cat "$FAKE_DOCKER_LOG"; return 1; }
+}
+
+@test "own backup accepts only confirmed zero drain counts across the log" {
+  own_setup
+  local zero='稽核佇列排空逾時：0 列未確認落地（已降級寫檔 0 列、worker 持有中未回報 0 列、確定遺失 0 列）'
+  backend_stderr logs "$zero"
+  own_flags 0 snap '2026-09-30 02:18' /doc || return 1
+  backend_stderr logs "${zero/回報 0/回報 1}"$'\n'"$zero"
+  own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+  backend_stderr logs "${zero/：0/：?}"
+  own_flags 1 snap '2026-09-30 02:18' /doc
+}
+
+@test "old backend: own backup matches worker failures to the same shutdown only" {
+  own_setup
+  local begin='2026/12/25 19:08:50 收到關閉訊號，開始優雅關閉...'
+  local zero='2026/12/25 19:08:55 警告: 稽核佇列排空逾時：0 列未確認落地（已降級寫檔 0 列、worker 持有中未回報 0 列、確定遺失 0 列）'
+  local failed='2026/12/25 19:08:52 Worker 0: 排空期限已到，停止取列（本輪已排空 10 列；手上 3 列未寫庫，其中 3 列已降級寫檔）'
+  backend_stderr logs_--since "$zero"
+  backend_stderr logs "$(printf '%s\n' "$begin" "$failed" "$zero" "$begin" "$zero")"
+  own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+  backend_stderr logs "$(printf '%s\n' "$begin" "$failed" "$begin" "$zero")"
+  own_flags 0 snap '2026-09-30 02:18' /doc
+}
+
+backend_stderr() { printf '%s\n' "$2" >"$FAKE_DOCKER_REPLAY/$1.err"; }
+
+backup_exit() {
+  docker_says 'container_inspect_--format_{{.State.ExitCode}}-{{.State.OOMKilled}}-{{.State.StartedAt}}-{{.State.Running}}' "$1 2026-09-30T01:00:00Z false"
+}
+
+@test "shutdown evidence: own backup checks only latest exit, writes and log readability" {
+  own_setup
+  local begin='收到關閉訊號，開始優雅關閉...' failed='警告: 稽核日誌 channel 滿載，降級至檔案備份'
+  backend_stderr logs "$begin"$'\n'"$failed"$'\n''伺服器關閉過程有未完成項目，以非零碼結束'
+  backend_stderr logs_--since "$begin"
+  own_flags 0 snap '2026-09-30 02:18' /doc || return 1
+  backup_exit '137 false'
+  own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+  [[ $output == *"Stopping the services failed"* ]] || return 1
+  backup_exit '1 false'
+  own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+  backup_exit '0 false'
+  backend_stderr logs_--since "$begin"$'\n'"$failed"
+  own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+  backend_stderr logs_--since "$begin"
+  docker_rc logs_--since 1
+  own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+  [[ $output == *'backend log could not be read'* ]]
+}
+
+@test "request text: own backup ignores request fields but retains shutdown failures" {
+  own_setup
+  local begin='2026/12/25 19:08:50 收到關閉訊號，開始優雅關閉...'
+  local audit='2026/12/25 19:08:51 [Audit] Worker 1 接收日誌：demo /example/'
+  local gin='[GIN] 2026/12/25 - 19:08:51 | 200 | 1ms | 192.0.2.1 | GET "/example/"'
+  local started='Custodexa 後端服務啟動成功' ended='伺服器關閉過程有未完成項目，以非零碼結束'
+  local failed='2026/12/25 19:08:53 警告: 稽核日誌 channel 滿載，降級至檔案備份' prefix
+  for prefix in "$audit" "$gin"; do
+    backup_exit '0 false'
+    backend_stderr logs "$begin"$'\n'"${prefix}稽核日誌 channel 滿載"
+    own_flags 0 snap '2026-09-30 02:18' /doc || return 1
+    backend_stderr logs "$begin"$'\n'"$prefix$started"$'\n'"$failed"
+    own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+    backup_exit '1 false'
+    backend_stderr logs "$begin"$'\n'"$prefix$ended"
+    own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+  done
+  backup_exit '0 false'
+  backend_stderr logs "$begin"$'\n'"$audit"$'\n'"2026/12/25 19:08:52 $started"$'\n'"$failed"
+  own_flags 1 snap '2026-09-30 02:18' /doc
+}
+
+@test "own backup: history ignores stdout and rejects partial stderr reads" {
+  own_setup
+  docker_says logs '稽核佇列排空逾時：3 列未確認落地（已降級寫檔 3 列、worker 持有中未回報 0 列、確定遺失 0 列）'
+  backend_stderr logs_--since '伺服器已優雅關閉'
+  own_flags 0 snap '2026-09-30 02:18' /doc || return 1
+  backend_stderr logs '伺服器已優雅關閉'
+  docker_rc logs 1
+  own_flags 1 snap '2026-09-30 02:18' /doc || return 1
+  [[ $output == *'backend log could not be read'* ]]
 }

@@ -281,13 +281,13 @@ A personal API token belongs to one account and is checked again on every reques
 
 | Action | Existing API tokens of the account |
 |---|---|
-| Revoking a token | That token is refused from the next request. A revoked token cannot be brought back. |
-| A token reaches its expiry | That token is refused. |
-| Disabling the account | Refused while the account is disabled. Enabling the account again brings back every token that has not expired and was not revoked. |
+| Revoking a token | That token is refused from the next request. A revoked token cannot be brought back. In the deployment jobs and inventories it started, whatever has not started yet is canceled, and hosts in progress are normally finished; see [After revoking an API token: what to check](#after-revoking-an-api-token-what-to-check). |
+| A token reaches its expiry | That token is refused. Its jobs and inventories stop as for revoking. |
+| Disabling the account | Refused while the account is disabled. Enabling the account again brings back every token that has not expired and was not revoked. Jobs and inventories stop as for revoking, with [one exception for removals](#after-revoking-an-api-token-what-to-check), and what was canceled does not resume. |
 | Automatic disabling by the security policy "Inactive account auto-disable days" | As for disabling. Only interactive sign-ins count as activity, calls with API tokens do not, so an account used only through its tokens is disabled once the period passes. Mark such an account "Inactivity Exempt", or have its owner sign in within the period. |
-| Deleting the account | Refused, and marked as revoked together with the deletion. |
+| Deleting the account | Refused, and marked as revoked together with the deletion. Jobs and inventories stop as for disabling. |
 | Restoring a backup with the management script | Refused ([Backup and Restore §5](./backup-and-restore.md#restoring-with-restore)). |
-| Narrowing the account's allowed source ranges | Requests from outside the new ranges are refused. |
+| Narrowing the account's allowed source ranges | Requests from outside the new ranges are refused with 403. Jobs and inventories that a token already started go on; revoke the token to stop them. |
 | Removing from the account every role granted to a token | The token is still accepted but can do nothing. It can act again once one of those roles is assigned to the account again. |
 | Changing or resetting the password, a lock after failed sign-ins, a password change or multi-factor enrollment required at the next sign-in, signing out, switching the account to external sign-in only | No effect. These act on interactive sign-in only. |
 
@@ -297,6 +297,71 @@ Resetting the password leaves the account's API tokens working, and so does a lo
 
 1. Open the account under Users, go to the API token tab and use "Revoke all API tokens". To stop one token, use Revoke on its row. For an account that holds the super administrator or system security administrator role, only a super administrator can revoke its tokens, the same rule as for disabling such an account.
 2. To stop sign-in at the same time, disable the account. Revoke the tokens before you enable it again, because enabling it brings back every token that was neither revoked nor expired.
+
+Disabling the account or taking away its inventory permission does not cancel the host account inventories that the person started and that are already queued. An inventory started with an API token is checked again before it connects, and is canceled if the account is disabled or the permission it needs is gone. An inventory started directly needs the permission to inventory host accounts. One that a deployment job starts needs the permission to manage bastion service accounts instead, so taking away only the inventory permission does not stop it.
+
+### What a read-write token can make the platform do
+
+From 1.30.0, API tokens can set and replace bastion service accounts, start test sign-ins and host account inventories, and pre-check, submit, retry and cancel deployment jobs. The granted role needs the permission to manage bastion service accounts or, for an inventory, the one to inventory host accounts. It has to be set to **Read and write**, except for the pre-check and for reading results. All of these, except canceling a job, also need the token to be able to view the asset. Setting a bastion service account needs the permissions for the credential used as well. To cancel a job, the token's read-write roles must cover every host still waiting in it.
+
+**Treat such a token as able to send stored credentials to a host.** Its granted roles can also allow it to set the address of an asset and to attach a stored credential. The platform then signs in to that address with the credential. A deployment job also creates or removes accounts on hosts as root.
+
+- Set the account's allowed source ranges to where your automation runs. They apply to the whole account, its owner's sign-in included.
+- Choose an expiry that is as short as your process allows.
+- Use an account and a role made for this work, with only the permissions it needs, assigned only for the nodes it handles.
+- **Before a large job, check when the token expires.** When it expires, the hosts that are still waiting are canceled.
+- **For many hosts, submit one job** instead of calling the test sign-in for each asset. Each account, with all its tokens, can start five test sign-ins at once and then one every 12 seconds, and four run at a time in the whole system.
+- **An inventory of an asset without a bastion service account signs in with the asset's default account**, and sends that account's password or key.
+
+### Which alerts to expect when a token connects a new asset
+
+The platform does not stop the first connection to a new host. It raises these [system security alerts](#system-security-alerts-and-notification-channels). The table shows which channels get them, by their **Alerts to push** setting, with the default severities:
+
+| What was done with the token | Alert | Severity | All alerts | Medium and high | High only |
+|---|---|---|---|---|---|
+| Created an asset | None | | | | |
+| Changed the address of an asset | Asset address changed | High | Yes | Yes | Yes |
+| Attached a stored credential to an asset, or set a bastion service account with a shared credential the platform generated | API token attached a stored credential | Medium | Yes | Yes | No |
+| Set a bastion service account with a key or password from the caller, from an existing sign-in account, or from a shared credential the platform did not generate | Bastion service account secret supplied via API token | High | Yes | Yes | Yes |
+| Connected to a host that has no recorded host key | Host key first recorded via API token | High | Yes | Yes | Yes |
+
+- **The last alert is also raised when someone else connects first**, if the address of the asset was last set by a token. It does not cover connections without an SSH host key, such as WinRM and databases.
+- **A job raises it at most twice**: once for all the hosts that had no record when the job was submitted, and once if a host lost its record or got another address after that. Open the job and compare each address and fingerprint you can see with the real host. For hosts outside your range, the job shows only their number. Have someone who manages those hosts check them before you treat the job as confirmed.
+- **If the platform already knew the key from another asset with the same address**, there is no alert, only an entry in the operation log.
+- If you lower the severity of these alerts, channels with a higher threshold no longer get them. They stay on the Alerts page.
+
+### After revoking an API token: what to check
+
+Revoking a token stops what has not started yet. It does not undo what was done.
+
+| At the moment of revoking | What happens |
+|---|---|
+| Hosts still waiting in a job | Canceled. The platform does not connect to them. |
+| Hosts in progress | Normally finished, so that no host is left half done. This includes the test sign-in after an account was created, and the second connection of a removal. An attach job checks once more right before it sets the service account, but only the account and the permissions of the token's roles. Revoking the token at that point does not stop the host. It is canceled if the account is disabled or deleted, or if a permission is gone. Read the result of each host to see where the credential was attached. |
+| A test sign-in started for a single asset | Refused if it is still waiting for its turn: the platform checks again before it uses the credential, and does not connect. Finished if that check has already passed. |
+| An inventory that has not connected yet, also one that a job would start next | Canceled |
+| An inventory that is already connected | Finished |
+
+The same happens when the token expires. It also happens when its account is disabled or deleted, with one exception: the removal of an account that was taken over then stops before its second connection, and one of the platform's public keys can stay on the host. When only the permissions of the token no longer cover a host, only that host is canceled.
+
+Then check what is left:
+
+1. **Jobs.** In **Account deployment**, look for the jobs that show the token under **Started by**. Open each one, wait until no host is in progress, and note the hosts where something was created, redeployed or removed.
+2. **Host keys.** On the same job pages, go through the list of host keys recorded for the first time. Compare the address and fingerprint with the real host. If the page also reports hosts outside your range, have someone who manages them check those. If one is wrong, correct the address of the asset, reset its host key, and change the credential that was sent.
+3. **Bastion service accounts the token set.** On the Alerts page, look for "Bastion service account secret supplied via API token" first, because someone else can hold that key, and then for "API token attached a stored credential". Where you do not trust a key, remove the account from the host or replace the key on the host. **Clear** alone leaves the key working there.
+4. **Assets and addresses the token created or changed.** In the operation log, the entries made with a token show its name. For the complete list, call `GET /api/v1/audit-logs?api_token_id=<token ID>` with your sign-in.
+5. **Password change plans the token created or changed.** They stay and run on schedule with the permissions of the account that owns the token. Disable or delete the ones you do not want.
+
+To continue a job that stopped, someone with the permission chooses **Retry…** on the job page, or you submit it again with another token.
+
+### When an API token is refused because of its source address
+
+A token that is valid, but is used from outside the account's allowed source ranges, gets 403 with the code `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`. Every other token that fails authentication gets 401 without the reason. A token that passes can still get 403 with another code, for example when it is read-only or lacks a permission. With the source address code, `params.source_ip` in the response is the address the platform sees, and `params.source_ip_basis` shows how it was found:
+
+- `trusted_proxy`: determined with `TRUSTED_PROXIES`. If this is where your automation runs, add it to the allowed source ranges.
+- `direct_connection`: `TRUSTED_PROXIES` is not set, so this is the other end of the connection. **If a reverse proxy or load balancer sits in front of the platform, it is the address of that proxy. Do not add it**, because that allows everyone who comes through the proxy. Set `TRUSTED_PROXIES` first; see [First decide how the "source address" is determined](#first-decide-how-the-source-address-is-determined).
+
+The operation log records the refusal with the name of the token and its owner. Repeated refusals are combined into summary entries. When the space for entries by source address is used up, another 1,024 places are kept for one entry per token. Only when those are used up too do further refusals go into a shared entry, which shows the reason, the count and the first and last time, but not the token or its owner. If the address is not yours, the token may have leaked: revoke it and go through the checks above.
 
 ## System security alerts and notification channels
 
@@ -586,6 +651,8 @@ When the list is non-empty and the source does not fall within it, the following
 - Three administrator endpoints (**resetting another user's password**, **unlocking another user's account**, and **clearing another user's multi-factor**), evaluated against **the operator's own** list.
 
 A blocked response **says only "this source is not allowed"; it does not echo the address and does not list the ranges**. The address and a snapshot of the matched list are written only to the audit record. Connection-type denials additionally carry the machine field `reason=source_not_allowed`, from which the interface shows "your current source is outside the allowed range" instead of opening a request dialog.
+
+**A request with a valid API token is the exception.** Its response is 403 and holds the address the platform sees, but still not the ranges; see [When an API token is refused because of its source address](#when-an-api-token-is-refused-because-of-its-source-address). When the list cannot be read, the token gets the same 401 as any other refused token.
 
 **When the list cannot be read or its content is corrupt the action is always denied** (it is not treated as an empty list and permitted), and the outward response is exactly the same as for a source mismatch; diverging would tell the caller "this account's policy is broken." Such a case opens a `source_policy` event on the Failure Events tab of the Operation Logs page in the admin interface, with the cause classified as either unreadable or a corrupt string; the system closes it out by itself once the data is fixed.
 

@@ -21,7 +21,7 @@
         :label="nameOf(item)"
         :value="item.id"
       >
-        {{ t('executorHost.key.shared.option', { name: nameOf(item), account: item.username, n: item.binding_count || 0 }) }}
+        {{ t('executorHost.key.shared.option', { name: nameOf(item), account: item.username, n: item.binding_count || 0 }, item.binding_count || 0) }}
       </el-option>
     </el-select>
     <p
@@ -51,7 +51,7 @@
       class="hint"
       data-test="shared-key-meta"
     >
-      {{ t('executorHost.key.shared.meta', { account: modelValue.username, n: modelValue.binding_count || 0 }) }}
+      {{ t('executorHost.key.shared.meta', { account: modelValue.username, n: modelValue.binding_count || 0 }, modelValue.binding_count || 0) }}
     </p>
   </div>
 </template>

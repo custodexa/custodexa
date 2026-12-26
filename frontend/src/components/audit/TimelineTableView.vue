@@ -115,6 +115,10 @@
         >
           <template #default="{ row }">
             <span>{{ summaryText(row) }}</span>
+            <TokenAuditDetail
+              v-if="row.api_token_id && canEnter(ENTRY_RULES['/audit-logs'])"
+              :event="row"
+            />
             <span
               v-if="detailText(row)"
               class="detail"
@@ -167,6 +171,8 @@
 </template>
 
 <script setup>
+import TokenAuditDetail from './TokenAuditDetail.vue'
+import { canEnter, ENTRY_RULES } from '@/router/entryRules'
 import { useI18n } from 'vue-i18n'
 import SourceAddressCell from './SourceAddressCell.vue'
 import { buildAddressPivotLink } from './timelineQuery'

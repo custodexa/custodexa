@@ -9,7 +9,7 @@ var (
 		ZhFallback: "有一項內容沒有填、值無效，或不適用於這個動作，所以沒有送出。請重新整理頁面後再選一次。",
 		Params: []ParamSpec{{Key: "field", Kind: ParamEnum, WireOnly: true,
 			ZhLabels: identityLabels("action", "asset_ids", "login_account_id", "key_source", "shared_credential_id", "account_name",
-				"shared_credential_name", "adopt", "source_mode", "source_unknown_mode", "run_inventory", "shared_credential_ownership",
+				"shared_credential_name", "adopt", "source_mode", "source_unknown_mode", "run_inventory", "run_login_check", "shared_credential_ownership",
 				"confirmed_total", "confirmed_remove", "groups")}},
 	})
 	CodeExecutorHostJobSize = register("VALIDATION_EXECUTOR_HOST_JOB_SIZE", Descriptor{

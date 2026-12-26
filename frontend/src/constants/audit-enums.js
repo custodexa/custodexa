@@ -32,7 +32,10 @@ const ACTION_TAG_TYPES = {
   recording_failed: 'danger',
   // 帳號自從未見過的來源位址完成 web 登入的標記列（無告警、無推送）
   new_source_ip: 'warning',
+  inventory_scan_done: 'info',
   // 主機金鑰與記錄不符（互動連線放行並留痕、背景作業拒絕）；採用觀察到的指紋為記錄
+  host_key_first_trust: 'warning',
+  host_key_reused: 'info',
   host_key_mismatch: 'danger',
   host_key_cred_sent: 'danger',
   host_key_adopt: 'warning',
@@ -247,6 +250,7 @@ export const AUDIT_CAUSE_VALUES = [
   'recording_file_missing',
   'session_record_create_failed',
   // 主機金鑰不符的留痕（審計、觀察紀錄、告警）寫不進去：連線在送出憑證前中止
+  'host_key_first_trust_record_failed',
   'host_key_mismatch_record_failed',
   'audit_write_fallback_file',
   'audit_write_batch_dropped',

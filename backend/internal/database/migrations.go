@@ -560,6 +560,21 @@ var migrations = []Migration{
 		Up:      applyExecutorHostItemProvisionRef,
 		Down:    rollbackExecutorHostItemProvisionRef,
 	},
+	{
+		// 以 API token 使用專用帳號：盤點紀錄、資產、主機動作的工作與項目加 token 與首次信任的欄位，
+		// 盤點狀態值域加入 cancelled；既有列一律為空值。
+		// **不提供 Down**：回退只走還原升級前備份。
+		Version: "20261225_executor_token_access",
+		Name:    "executor_token_access",
+		Up:      applyExecutorTokenAccess,
+		Down:    rollbackExecutorTokenAccess,
+	},
+	{
+		Version: "20261226_executor_bulk_operations",
+		Name:    "executor_bulk_operations",
+		Up:      applyExecutorBulkOperations,
+		Down:    rollbackExecutorBulkOperations,
+	},
 }
 
 const systemAlertSkippedChannelsDDL = "ALTER TABLE system_alert_details ADD COLUMN skipped_channels text"
@@ -647,7 +662,9 @@ func schemaDDLStatements() []string {
 	out = append(out, executorHostSourceModeDDL()...)
 	out = append(out, executorHostItemAccountOriginDDL()...)
 	out = append(out, executorHostItemProvisionOriginDDL()...)
-	return append(out, executorHostItemProvisionRefDDL)
+	out = append(out, executorHostItemProvisionRefDDL)
+	out = append(out, executorTokenAccessDDL()...)
+	return append(out, executorBulkOperationsDDL()...)
 }
 
 // applyMigrationsAfterBaseline 依序執行 baseline 之後的全部增量（pg parity

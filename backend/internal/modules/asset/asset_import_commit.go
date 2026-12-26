@@ -14,6 +14,7 @@ package asset
 import (
 	"context"
 	"errors"
+	"maps"
 	"sort"
 
 	"github.com/custodexa/backend/internal/apierror"
@@ -24,8 +25,9 @@ import (
 
 // importTxRowError 交易內某一列失敗（帶列索引，供回報與回滾判定）
 type importTxRowError struct {
-	index int
-	err   error
+	executor bool
+	index    int
+	err      error
 	// path 節點路徑比對失敗時的那一段路徑
 	path string
 }
@@ -58,7 +60,7 @@ func (s *AssetService) ImportAssets(ctx context.Context, batch *ImportBatch,
 	}
 	ctx = operatorContext(ctx, createdBy, createdByName)
 	// 欄位級能力：提交時重判，不以預檢結果為授權票；任一列缺能力即整批拒絕
-	if _, err := requireFieldCapabilities(ctx, importRestrictedFields(batch.Rows)); err != nil {
+	if err := requireImportFields(ctx, batch); err != nil {
 		return nil, err
 	}
 	// 掛既有憑證的列需掛載能力（與單筆建立同一判定）；任一列缺能力即整批拒絕，範圍拒絕逐列回報
@@ -83,18 +85,35 @@ func (s *AssetService) ImportAssets(ctx context.Context, batch *ImportBatch,
 	treeStructMu.Lock()
 	defer treeStructMu.Unlock()
 
-	// 以 API token 匯入且有列引用既有憑證：那些列的帳號建立稽核帶同一個關聯識別，整批一則告警
+	return s.commitImport(ctx, batch, createdBy, createdByName, preview, prepared)
+}
+
+// 呼叫端已持有名稱與樹結構鎖。跨行程的寫入順序由交易內的拓撲鎖與憑證列鎖保障。
+func (s *AssetService) commitImport(ctx context.Context, batch *ImportBatch, createdBy uint, createdByName string, preview *ImportPreview, prepared []*preparedAsset) (*ImportResult, error) {
 	attach, err := newCredentialAttachRequest(ctx)
 	if err != nil {
 		return nil, err
 	}
+	batchRef := executorJobRef{correlationID: attach.auditCorrelation()}
 	for _, p := range prepared {
+		if p.executorCredentialID != 0 {
+			batchRef.importCount++
+		}
 		if p.sharedCredentialID != 0 {
 			p.attachCorrelationID = attach.auditCorrelation()
 		}
 	}
 
 	result := &ImportResult{AssetIDs: make([]uint, 0, len(prepared))}
+	if batchRef.importCount > 0 {
+		if batchRef.correlationID == "" {
+			batchRef.correlationID, err = newAssetCorrelationID()
+			if err != nil {
+				return nil, err
+			}
+		}
+		result.Executors = make([]*ImportExecutorRef, len(prepared))
+	}
 	err = database.DB.WithContext(model.AuditAttributionContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		if s.importTxStartHook != nil {
 			s.importTxStartHook(tx)
@@ -104,7 +123,7 @@ func (s *AssetService) ImportAssets(ctx context.Context, batch *ImportBatch,
 			return err
 		}
 		// 交易內再判一次（寫入之前）
-		if _, err := requireFieldCapabilities(ctx, importRestrictedFields(batch.Rows)); err != nil {
+		if err := requireImportFields(ctx, batch); err != nil {
 			return err
 		}
 		// 鎖後以交易內視圖重算逐列範圍（節點、憑證掛載），早於憑證列鎖；不採信預檢結果
@@ -114,6 +133,32 @@ func (s *AssetService) ImportAssets(ctx context.Context, batch *ImportBatch,
 		creds, lerr := lockImportCredentials(tx, prepared)
 		if lerr != nil {
 			return lerr
+		}
+		if result.Executors != nil {
+			// 登入欄的憑證也可能在取得列鎖前變更，先重驗才可回覆整批台數。
+			lk := &importLookups{credentials: creds}
+			for i := range preview.Rows {
+				r := &preview.Rows[i]
+				r.Resolved.Credential = nil
+				validateImportCredential(&r.Values, r, lk, model.ProtocolType(r.Values.Protocol), true, func(fe ImportFieldError) { r.Errors = append(r.Errors, fe) }, false)
+			}
+			if err := validateImportExecutors(tx, preview.Rows, creds, &importScope{}); err != nil {
+				return err
+			}
+			for i, r := range preview.Rows {
+				if len(r.Errors) > 0 {
+					r.Resolved = ImportResolved{}
+					return &ImportStateChangedError{Rows: []ImportRowReport{r}}
+				}
+				result.Executors[i] = r.Resolved.Executor
+			}
+		}
+		totals, err := importExecutorTotals(tx, prepared)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(totals, batch.ConfirmedExecutorTotals) {
+			return &ImportStateChangedError{ExecutorTotals: totals}
 		}
 		// 整批只推進一次，且只在有任何一台掛到節點時才需要
 		anyMounted := false
@@ -130,7 +175,7 @@ func (s *AssetService) ImportAssets(ctx context.Context, batch *ImportBatch,
 		}
 		var currentPaths map[uint]string
 		// 實際引用既有憑證的列數與涉及的憑證（只計引用，內嵌秘密與不帶憑證的列不算）
-		attachedRows, attachedCreds := 0, map[uint]bool{}
+		alerts := newImportAlerts()
 		for i, p := range prepared {
 			if paths := preview.Rows[i].Values.NodePaths; len(paths) > 0 {
 				if currentPaths == nil {
@@ -150,12 +195,18 @@ func (s *AssetService) ImportAssets(ctx context.Context, batch *ImportBatch,
 			if !created.accountCreated {
 				result.CredentialPending++
 			}
-			if created.attached != nil {
-				attachedRows++
-				attachedCreds[created.attached.ID] = true
+			if id := p.executorCredentialID; id != 0 {
+				if err := s.importExecutorTx(ctx, tx, p, totals[id], batchRef); err != nil {
+					return err
+				}
+			}
+			if attach.active {
+				if err := alerts.add(tx, created.attached, creds[p.executorCredentialID]); err != nil {
+					return err
+				}
 			}
 		}
-		if err := attach.raiseImport(s.alerts, tx, createdBy, createdByName, attachedRows, len(attachedCreds)); err != nil {
+		if err := alerts.raise(attach, s.alerts, tx, createdBy, createdByName); err != nil {
 			return err
 		}
 		if anyMounted {
@@ -173,6 +224,7 @@ func (s *AssetService) ImportAssets(ctx context.Context, batch *ImportBatch,
 					// 已不在範圍內：不回預檢時解析出的憑證名稱與節點路徑；回顯值自使用者原始輸入重建，
 					// 不帶由路徑解析出的節點識別
 					rep.Resolved.Credential = nil
+					rep.Resolved.Executor = nil
 					rep.Resolved.NodePaths = []string{}
 					rep.Values = normalizeImportRow(batch.Rows[rowErr.index])
 				}
@@ -190,7 +242,7 @@ func (s *AssetService) ImportAssets(ctx context.Context, batch *ImportBatch,
 func preparedCredentialIDs(prepared []*preparedAsset) []uint {
 	ids := make([]uint, 0, len(prepared))
 	for _, p := range prepared {
-		ids = append(ids, p.sharedCredentialID)
+		ids = append(ids, p.sharedCredentialID, p.executorCredentialID)
 	}
 	return nonZeroIDs(ids...)
 }
@@ -198,14 +250,7 @@ func preparedCredentialIDs(prepared []*preparedAsset) []uint {
 // lockImportCredentials 依憑證 id 遞增取全部所指憑證的列鎖。已不存在的憑證不在
 // 結果內，交給該列的重驗回報「憑證不存在」（而不是讓整批以無列號的錯誤失敗）
 func lockImportCredentials(tx *gorm.DB, prepared []*preparedAsset) (map[uint]*model.Credential, error) {
-	seen := map[uint]bool{}
-	ids := make([]uint, 0, len(prepared))
-	for _, p := range prepared {
-		if p.sharedCredentialID != 0 && !seen[p.sharedCredentialID] {
-			seen[p.sharedCredentialID] = true
-			ids = append(ids, p.sharedCredentialID)
-		}
-	}
+	ids := preparedCredentialIDs(prepared)
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	out := make(map[uint]*model.Credential, len(ids))
 	for _, id := range ids {
@@ -266,6 +311,9 @@ func importTxFieldError(e *importTxRowError) (ImportFieldError, bool) {
 		return fieldErr(importFieldNodes, apierror.CodeAssetNodeRequired), true
 	}
 	if errors.Is(e.err, errImportCredentialUnavailable) {
+		if e.executor {
+			return fieldErr(importFieldExecutor, apierror.CodeCredentialNotFound), true
+		}
 		return fieldErr(importFieldCredentialID, apierror.CodeCredentialNotFound), true
 	}
 	if _, isTag := tagValidationCodeOf(e.err); isTag {

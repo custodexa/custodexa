@@ -58,19 +58,10 @@ for tag in "${tags[@]}"; do
   fi
 done
 
-# current_digest REF: prints the digest REF resolves to, or nothing when the tag does not exist.
-# Any other registry error is fatal.
+source "$(dirname "$0")/mirror-read.sh"
+
 current_digest() {
-  local out
-  if out="$("$CRANE" digest "$1" 2>&1)"; then
-    printf '%s\n' "$out"
-    return 0
-  fi
-  case "$out" in
-    *MANIFEST_UNKNOWN*|*NAME_UNKNOWN*|*"404 Not Found"*|*"status code 404"*) return 0 ;;
-  esac
-  echo "mirror-image: cannot read ${1}: ${out}" >&2
-  return 1
+  mirror_read "${2:-required}" "$CRANE" digest "$1"
 }
 
 got="$(current_digest "${src}@${digest}")" || exit 1
@@ -79,14 +70,14 @@ got="$(current_digest "${src}@${digest}")" || exit 1
 # Pre-check every full version tag before any write.
 for tag in "${tags[@]}"; do
   [[ "$tag" =~ $full_re ]] || continue
-  existing="$(current_digest "${dst}:${tag}")" || exit 1
+  existing="$(current_digest "${dst}:${tag}" optional)" || exit 1
   if [ -n "$existing" ] && [ "$existing" != "$digest" ]; then
     die "${dst}:${tag} already exists with digest ${existing}; released versions are never overwritten (wanted ${digest})"
   fi
 done
 
 for tag in "${tags[@]}"; do
-  existing="$(current_digest "${dst}:${tag}")" || exit 1
+  existing="$(current_digest "${dst}:${tag}" optional)" || exit 1
   if [ "$existing" = "$digest" ]; then
     echo "  ok: ${dst}:${tag} already at ${digest}"
     continue

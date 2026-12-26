@@ -157,11 +157,11 @@ func TestAPITokenValidateCarriesLevels(t *testing.T) {
 	ida, sec := e.roles["identity_admin"], e.roles["security_admin"]
 	got := e.createLeveled(t, owner, "mixed", APITokenRoleGrant{ida, model.APITokenLevelReadWrite}, APITokenRoleGrant{sec, model.APITokenLevelRead})
 	auth := e.auth
-	id, reason := auth.ValidateAPIToken(got.Token, "192.0.2.1")
+	id, reason, _ := auth.ValidateAPIToken(got.Token, "192.0.2.1")
 	require.NotNil(t, id, reason)
 	assert.ElementsMatch(t, []APITokenGrantedRole{{ida, model.APITokenLevelReadWrite}, {sec, model.APITokenLevelRead}}, id.GrantedRoles)
 	require.NoError(t, e.db.Model(&model.APITokenRole{}).Where("api_token_id = ? AND role_id = ?", got.View.ID, ida).Update("level", "superuser").Error)
-	id, _ = auth.ValidateAPIToken(got.Token, "192.0.2.1")
+	id, _, _ = auth.ValidateAPIToken(got.Token, "192.0.2.1")
 	require.NotNil(t, id)
 	assert.False(t, id.HasReadWriteRole(), "不認得的保存值不提供寫入能力")
 }

@@ -112,6 +112,18 @@ type HostKeyDialContext struct {
 	AccountID     uint
 	ClientIP      string
 	ConnectionRef string
+	// APIToken 觸發這次撥號的 API token（親自操作、排程與不經 token 的背景撥號為零值），供稽核歸因
+	APIToken model.APITokenRef
+	// AddressSetter 撥號時載入的資產上，設定連線位址的 API token；不是由 token 設定的為 nil。寫入當下資產列上的
+	// 設定者也會看，任一個成立就留痕
+	AddressSetter *HostKeyAddressSetter
+	// HostItemID 發起這次撥號的主機動作工作的項目；不是工作發起的為 0。工作由項目列推得
+	HostItemID uint
+}
+
+// requestMeta 稽核列的請求欄位：來源位址與觸發撥號的 API token。
+func (dc HostKeyDialContext) requestMeta() gatewayapi.RequestMeta {
+	return gatewayapi.RequestMeta{ClientIP: dc.ClientIP}.WithAPIToken(dc.APIToken.ID, dc.APIToken.Name).WithAPITokenOrigin(dc.APIToken.RequestID, dc.APIToken.ClientIP)
 }
 
 // HostKeyDialResult 撥號後可讀的判定結果：呼叫端據此得知「這次是否不符」，以便在連線建立後送出警示。
@@ -175,11 +187,13 @@ type HostKeyService struct {
 	// **nil 即 fail-close**：不符時任一缺席都回 ErrHostKeyCheckFailed、連線中止，採用回錯。
 	auditSink port.TxSink
 	alertSink port.SystemAlertSink
-	now       func() time.Time
+	// tokenOwner 見 SetAPITokenOwnerLookup
+	tokenOwner APITokenOwnerLookup
+	now        func() time.Time
 	// adoptTxBarrier 測試用：在採用交易開始前呼叫（交錯測試以此模擬在途請求）
 	adoptTxBarrier func()
-	// evalWriteBarrier 測試用：在 Evaluate 讀完記錄、進入信任變更交易之前呼叫
-	// （重置後首連與同位址沿用建列兩處），交錯測試以此讓採用或重置在此窗口提交。
+	// evalWriteBarrier 測試用：在 Evaluate 讀完記錄、進入建立信任的交易之前呼叫，
+	// 交錯測試以此讓採用、重置或另一次首次記錄在此窗口提交。
 	evalWriteBarrier func()
 	// resetTxBarrier 測試用：在 Reset 讀完前置資料、進入信任變更交易之前呼叫
 	resetTxBarrier func()
@@ -227,9 +241,12 @@ func (s *HostKeyService) CallbackFor(dc HostKeyDialContext) (ssh.HostKeyCallback
 	result := &HostKeyDialResult{}
 	cb := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		host, port, _ := dialAddress(hostname)
-		dec, err := s.Evaluate(dc.AssetID, host, port, key)
+		dec, err := s.Evaluate(dc, host, port, key)
 		if err != nil {
-			log.Printf("[HostKey] 判定失敗（fail-closed）: assetID=%d path=%s err=%v", dc.AssetID, dc.Path, err)
+			logHostKeyFailure(dc, "判定失敗", err)
+			if errors.Is(err, errHostKeyTrustTrace) {
+				reportHostKeyTraceFailure(dc, model.CauseHostKeyFirstTrustRecordFailed)
+			}
 			return ErrHostKeyCheckFailed
 		}
 		switch dec.Outcome {
@@ -237,13 +254,12 @@ func (s *HostKeyService) CallbackFor(dc HostKeyDialContext) (ssh.HostKeyCallback
 			allowed := dc.Path.Interactive()
 			corr, err := s.traceMismatch(dc, host, port, key, dec, allowed)
 			if err != nil {
-				log.Printf("[HostKey] 不符留痕失敗（fail-closed）: assetID=%d path=%s err=%v", dc.AssetID, dc.Path, err)
-				if failure := audit.GetAuditFailure(); failure != nil {
-					failure.Report(model.MechanismAuditWrite, model.CauseHostKeyMismatchRecordFailed, map[string]string{
-						"asset_id": strconv.FormatUint(uint64(dc.AssetID), 10),
-						"path":     string(dc.Path),
-					})
-				}
+				logHostKeyFailure(dc, "不符留痕失敗", err)
+				reportHostKeyTraceFailure(dc, model.CauseHostKeyMismatchRecordFailed)
+				return ErrHostKeyCheckFailed
+			}
+			if err := recordHostItemDecision(s.db, dc.HostItemID, dec.Outcome); err != nil {
+				logHostKeyFailure(dc, "判定寫入項目失敗", err)
 				return ErrHostKeyCheckFailed
 			}
 			result.set(dec)
@@ -256,6 +272,11 @@ func (s *HostKeyService) CallbackFor(dc HostKeyDialContext) (ssh.HostKeyCallback
 				return nil
 			}
 			return ErrHostKeyChanged
+		case HostKeyMatched:
+			if err := recordHostItemDecision(s.db, dc.HostItemID, dec.Outcome); err != nil {
+				logHostKeyFailure(dc, "判定寫入項目失敗", err)
+				return ErrHostKeyCheckFailed
+			}
 		case HostKeyRecorded:
 			log.Printf("[HostKey] TOFU 記錄: assetID=%d %s %s", dc.AssetID, key.Type(), dec.ObservedFingerprint)
 		case HostKeyAdopted:
@@ -286,13 +307,13 @@ type HostKeyPin struct {
 //  4. 同位址也無記錄 → Outcome=Recorded、記錄為 nil（首次信任）。
 //
 // error 非 nil 時回傳的 decision 無效，呼叫端不得依其 Outcome 判定，一律視為查核失敗。
-func (s *HostKeyService) classifyHostKey(assetID uint, host string, port int, key ssh.PublicKey) (HostKeyDecision, *model.AssetHostKey, error) {
+func classifyHostKey(db *gorm.DB, assetID uint, host string, port int, key ssh.PublicKey) (HostKeyDecision, *model.AssetHostKey, error) {
 	fp := ssh.FingerprintSHA256(key)
 	dec := HostKeyDecision{ObservedFingerprint: fp}
 	haveAddr := host != "" && port > 0
 
 	var own model.AssetHostKey
-	err := s.db.Where("asset_id = ?", assetID).First(&own).Error
+	err := db.Where("asset_id = ?", assetID).First(&own).Error
 	switch {
 	case err == nil:
 		if own.ResetPending {
@@ -311,9 +332,7 @@ func (s *HostKeyService) classifyHostKey(assetID uint, host string, port int, ke
 	}
 
 	if haveAddr {
-		var addr model.AssetHostKey
-		aerr := s.db.Where("host = ? AND port = ? AND reset_pending = ? AND fingerprint <> ?", host, port, false, "").
-			Order("updated_at DESC, id DESC").First(&addr).Error
+		addr, aerr := addressRecord(db, host, port)
 		switch {
 		case aerr == nil:
 			dec.Source, dec.RecordedFingerprint = HostKeyRecordAddress, addr.Fingerprint
@@ -322,7 +341,7 @@ func (s *HostKeyService) classifyHostKey(assetID uint, host string, port int, ke
 			} else {
 				dec.Outcome = HostKeyAdopted
 			}
-			return dec, &addr, nil
+			return dec, addr, nil
 		case !errors.Is(aerr, gorm.ErrRecordNotFound):
 			return dec, nil, fmt.Errorf("host key 位址查詢失敗: %w", aerr)
 		}
@@ -343,22 +362,17 @@ func (s *HostKeyService) CallbackForPinned(dc HostKeyDialContext, pin HostKeyPin
 			return nil
 		}
 		host, port, _ := dialAddress(hostname)
-		dec, rec, err := s.classifyHostKey(dc.AssetID, host, port, key)
+		dec, rec, err := classifyHostKey(s.db, dc.AssetID, host, port, key)
 		if err != nil {
-			log.Printf("[HostKey] 判定失敗（fail-closed）: assetID=%d path=%s err=%v", dc.AssetID, dc.Path, err)
+			logHostKeyFailure(dc, "判定失敗", err)
 			return ErrHostKeyCheckFailed
 		}
 		if dec.Source != HostKeyRecordOwn || rec == nil || rec.ResetPending || dec.Outcome != HostKeyMismatch {
 			return ErrHostIdentityChanged
 		}
 		if _, err := s.traceMismatch(dc, host, port, key, dec, false); err != nil {
-			log.Printf("[HostKey] 不符留痕失敗（fail-closed）: assetID=%d path=%s err=%v", dc.AssetID, dc.Path, err)
-			if failure := audit.GetAuditFailure(); failure != nil {
-				failure.Report(model.MechanismAuditWrite, model.CauseHostKeyMismatchRecordFailed, map[string]string{
-					"asset_id": strconv.FormatUint(uint64(dc.AssetID), 10),
-					"path":     string(dc.Path),
-				})
-			}
+			logHostKeyFailure(dc, "不符留痕失敗", err)
+			reportHostKeyTraceFailure(dc, model.CauseHostKeyMismatchRecordFailed)
 			return ErrHostKeyCheckFailed
 		}
 		return ErrHostKeyChanged
@@ -366,136 +380,26 @@ func (s *HostKeyService) CallbackForPinned(dc HostKeyDialContext, pin HostKeyPin
 }
 
 // Evaluate 依撥號位址與觀察到的金鑰判定，並做對應的記錄寫入。port 為 0 表示位址未知。
-// 判定本身是純讀的 classifyHostKey（次序見該函式）；本函式只負責其後的寫入分支：
-// 重置待記錄 → recordAfterReset；自身列相符而位址不同或未記 → 更新為目前位址；
-// 同位址相符 → 複製為自身列；首次信任 → 建列。
+// 判定本身是純讀的 classifyHostKey（次序見該函式）。自身列相符時只更新位址；沒有自身列、或自身列待重新記錄時，
+// 由 recordTrust 在交易內取鎖、重新分類後才寫入，所以回傳的是鎖內的判定。
 //
 // 不符的處置（放行或拒絕）與留痕不在本函式；查詢或寫入失敗回 error，呼叫端一律拒線（fail-closed）。
 // error 非 nil 時回傳的 decision 無效，呼叫端不得依其 Outcome 判定。
-func (s *HostKeyService) Evaluate(assetID uint, host string, port int, key ssh.PublicKey) (HostKeyDecision, error) {
-	dec, rec, err := s.classifyHostKey(assetID, host, port, key)
+func (s *HostKeyService) Evaluate(dc HostKeyDialContext, host string, port int, key ssh.PublicKey) (HostKeyDecision, error) {
+	dec, rec, err := classifyHostKey(s.db, dc.AssetID, host, port, key)
 	if err != nil {
 		return dec, err
 	}
-	haveAddr := host != "" && port > 0
 	switch dec.Outcome {
 	case HostKeyMismatch:
 		return dec, nil
 	case HostKeyMatched:
-		if haveAddr && (rec.Host != host || rec.Port != port) {
-			if updErr := s.db.Model(&model.AssetHostKey{}).Where("id = ?", rec.ID).
-				Updates(map[string]any{"host": host, "port": port}).Error; updErr != nil {
-				return dec, fmt.Errorf("host key 位址更新失敗: %w", updErr)
-			}
-		}
-		return dec, nil
-	case HostKeyAdopted:
-		if s.evalWriteBarrier != nil {
-			s.evalWriteBarrier()
-		}
-		raced := false
-		if txErr := s.db.Transaction(func(tx *gorm.DB) error {
-			if err := lockAssetHostKey(tx, assetID); err != nil {
-				return err
-			}
-			var cnt int64
-			if err := tx.Model(&model.AssetHostKey{}).Where("asset_id = ?", assetID).Count(&cnt).Error; err != nil {
-				return err
-			}
-			if cnt > 0 {
-				raced = true // 鎖等待期間他人已建立自身列：放棄建列，依當下狀態重新分類
-				return nil
-			}
-			adopted := model.AssetHostKey{
-				AssetID: assetID, Algorithm: rec.Algorithm, Fingerprint: rec.Fingerprint,
-				PublicKey: rec.PublicKey, Host: host, Port: port, TrustGeneration: 1,
-			}
-			return tx.Create(&adopted).Error
-		}); txErr != nil {
-			return dec, fmt.Errorf("host key 沿用記錄失敗: %w", txErr)
-		}
-		if raced {
-			return s.Evaluate(assetID, host, port, key)
-		}
-		return dec, nil
+		return dec, refreshHostKeyAddress(s.db, rec, host, port)
 	}
-
-	// HostKeyRecorded：重置待記錄（記錄為自身列）或首次信任（記錄為 nil）
-	if rec != nil {
-		return s.recordAfterReset(assetID, host, port, key, dec)
-	}
-	newRec := model.AssetHostKey{
-		AssetID:         assetID,
-		Algorithm:       key.Type(),
-		Fingerprint:     dec.ObservedFingerprint,
-		PublicKey:       base64.StdEncoding.EncodeToString(key.Marshal()),
-		TrustGeneration: 1,
-	}
-	if haveAddr {
-		newRec.Host, newRec.Port = host, port
-	}
-	if createErr := s.db.Create(&newRec).Error; createErr != nil {
-		return dec, fmt.Errorf("host key 記錄失敗: %w", createErr)
-	}
-	return dec, nil
-}
-
-// errHostKeyStateMoved 鎖內重讀發現記錄狀態已被他人改變，呼叫端須依當下狀態重新分類。
-var errHostKeyStateMoved = errors.New("host key 記錄狀態已改變")
-
-// recordAfterReset 重置後首連的記錄寫入：取得資產級鎖後重讀自身列，仍為重置待記錄才以欄位更新寫入；
-// 指紋或演算法改變時世代在同一個 UPDATE 內加一，同一把金鑰重新記錄不推進。
-// 重讀發現採用已清除旗標（或列已不存在）時不寫入，改依當下狀態重新分類，不用鎖前讀到的內容覆寫。
-func (s *HostKeyService) recordAfterReset(assetID uint, host string, port int, key ssh.PublicKey,
-	dec HostKeyDecision) (HostKeyDecision, error) {
-	fp := dec.ObservedFingerprint
-	haveAddr := host != "" && port > 0
 	if s.evalWriteBarrier != nil {
 		s.evalWriteBarrier()
 	}
-	txErr := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockAssetHostKey(tx, assetID); err != nil {
-			return err
-		}
-		var cur model.AssetHostKey
-		if err := tx.Where("asset_id = ?", assetID).First(&cur).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errHostKeyStateMoved
-			}
-			return fmt.Errorf("host key 查詢失敗: %w", err)
-		}
-		if !cur.ResetPending {
-			return errHostKeyStateMoved
-		}
-		changes := map[string]any{
-			"algorithm":     key.Type(),
-			"fingerprint":   fp,
-			"public_key":    base64.StdEncoding.EncodeToString(key.Marshal()),
-			"reset_pending": false,
-		}
-		if haveAddr {
-			changes["host"], changes["port"] = host, port
-		}
-		if cur.Fingerprint != fp || cur.Algorithm != key.Type() {
-			changes["trust_generation"] = gorm.Expr("trust_generation + 1")
-		}
-		res := tx.Model(&model.AssetHostKey{}).Where("id = ? AND reset_pending = ?", cur.ID, true).Updates(changes)
-		if res.Error != nil {
-			return fmt.Errorf("host key 重置後記錄失敗: %w", res.Error)
-		}
-		if res.RowsAffected != 1 {
-			return errHostKeyStateMoved
-		}
-		return clearHostKeyObservations(tx, assetID)
-	})
-	if errors.Is(txErr, errHostKeyStateMoved) {
-		return s.Evaluate(assetID, host, port, key)
-	}
-	if txErr != nil {
-		return dec, txErr
-	}
-	dec.Outcome = HostKeyRecorded
-	return dec, nil
+	return s.recordTrust(dc, host, port, key)
 }
 
 // hostKeyLockNamespace 資產信任變更的交易級諮詢鎖命名空間（PG pg_advisory_xact_lock 的高位 key）
@@ -582,7 +486,7 @@ func (s *HostKeyService) RecordCredentialSent(res *HostKeyDialResult, authResult
 			ResourceID: &assetID,
 			Status:     string(model.StatusSuccess),
 			AssetID:    &assetID,
-			Request:    gatewayapi.RequestMeta{ClientIP: dc.ClientIP},
+			Request:    dc.requestMeta(),
 			Details:    string(details),
 		})
 	})
@@ -638,7 +542,7 @@ func (s *HostKeyService) traceMismatch(dc HostKeyDialContext, host string, dialP
 			ResourceID: &assetID,
 			Status:     string(model.StatusSuccess),
 			AssetID:    &assetID,
-			Request:    gatewayapi.RequestMeta{ClientIP: dc.ClientIP},
+			Request:    dc.requestMeta(),
 			Details:    string(details),
 		}); err != nil {
 			return fmt.Errorf("寫入主機金鑰不符審計失敗: %w", err)
@@ -743,9 +647,9 @@ func (s *HostKeyService) assetAddress(assetID uint) (host string, port int, ok b
 }
 
 // addressRecord 同位址最近一筆可沿用的記錄（排除重置待記錄與無指紋者）。
-func (s *HostKeyService) addressRecord(host string, port int) (*model.AssetHostKey, error) {
+func addressRecord(db *gorm.DB, host string, port int) (*model.AssetHostKey, error) {
 	var rec model.AssetHostKey
-	err := s.db.Where("host = ? AND port = ? AND reset_pending = ? AND fingerprint <> ?", host, port, false, "").
+	err := db.Where("host = ? AND port = ? AND reset_pending = ? AND fingerprint <> ?", host, port, false, "").
 		Order("updated_at DESC, id DESC").First(&rec).Error
 	if err != nil {
 		return nil, err
@@ -761,7 +665,7 @@ func (s *HostKeyService) LookupAddress(host string, port int) (*model.AssetHostK
 	if h == "" || port <= 0 {
 		return nil, gorm.ErrRecordNotFound
 	}
-	return s.addressRecord(h, port)
+	return addressRecord(s.db, h, port)
 }
 
 // Get 取得資產的 host key 記錄：自身列有指紋照舊回傳；本資產已標為重置待記錄視同無記錄；
@@ -782,7 +686,7 @@ func (s *HostKeyService) Get(assetID uint) (*model.AssetHostKey, error) {
 	if !ok {
 		return nil, gorm.ErrRecordNotFound
 	}
-	src, err := s.addressRecord(host, port)
+	src, err := addressRecord(s.db, host, port)
 	if err != nil {
 		return nil, err
 	}
@@ -862,7 +766,7 @@ func (s *HostKeyService) MarkResetWithGeneration(assetID uint, actor HostKeyActo
 		if !ok {
 			return out, nil
 		}
-		rec, aerr := s.addressRecord(host, port)
+		rec, aerr := addressRecord(s.db, host, port)
 		if errors.Is(aerr, gorm.ErrRecordNotFound) {
 			return out, nil
 		}

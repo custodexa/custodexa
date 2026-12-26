@@ -1,7 +1,7 @@
 <!--
   ExecutorSetupHelp：「這個帳號要怎麼準備」的第二層說明。
 
-  第一層一句白話；展開後分兩段：平台產生的金鑰要加公鑰的位置、改密所需的 sudo 規則。
+  第一層一句白話；展開後依主機類型說明帳號與改密所需的條件。
   前端沒有連到外部文件的慣例，所以做成就地展開的面板（離線環境也看得到）。
 
   具名插槽 read-rule 在展開區末尾，無預設內容；沒填時不留空白容器。
@@ -17,7 +17,7 @@
       v-if="!(hideFirst && expanded)"
       class="help-first"
     >
-      <span data-test="executor-help-first">{{ t('assetExecutor.help.first') }}</span>
+      <span data-test="executor-help-first">{{ t(windowsFamily ? 'assetExecutor.help.windows.first' : 'assetExecutor.help.first') }}</span>
       <el-button
         v-if="!expanded"
         link
@@ -31,7 +31,20 @@
       </el-button>
     </div>
     <div
-      v-if="isOpen"
+      v-if="isOpen && windowsFamily"
+      class="help-body"
+      data-test="executor-help-body"
+    >
+      <h4>{{ t('assetExecutor.help.windows.accountTitle') }}</h4>
+      <p>{{ t('assetExecutor.help.windows.accountBody') }}</p>
+      <h4>{{ t('assetExecutor.help.windows.rotateTitle') }}</h4>
+      <p>{{ t('assetExecutor.help.windows.rotateBody') }}</p>
+      <p class="help-pointer">
+        {{ t('assetExecutor.help.windows.docPointer') }}
+      </p>
+    </div>
+    <div
+      v-else-if="isOpen"
       class="help-body"
       data-test="executor-help-body"
     >
@@ -61,7 +74,6 @@
       >
         {{ t('assetExecutor.help.passwordSudoWarning') }}
       </p>
-      <p>{{ t('assetExecutor.help.passwordWindows') }}</p>
       <p class="help-pointer">
         {{ t('assetExecutor.help.docPointer') }}
       </p>
@@ -81,6 +93,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps({
+  windowsFamily: { type: Boolean, default: false },
   expanded: { type: Boolean, default: false },
   hideFirst: { type: Boolean, default: false },
 })

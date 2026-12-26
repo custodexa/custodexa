@@ -512,3 +512,31 @@ func TestAssetListCredentialPendingFlag(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, "%v", resp)
 	assert.Equal(t, map[string]bool{"zero-mount": true, "mounted": false}, flags(resp))
 }
+
+func TestImportAuthorizationDenialAtWrite(t *testing.T) {
+	for _, tc := range []struct {
+		err   error
+		field bool
+	}{
+		{authz.NewErrScopeDenied(authz.ScopeTargetAsset, authz.ScopeLayerAsset, authz.ScopeReasonOutOfScope), false},
+		{asset.ErrCredentialBindForbidden, false},
+		{&authz.AssetWriteCapabilityError{Perm: authz.PermAssetExecutorManage}, true},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("POST", "/api/v1/assets/import", nil)
+		respondImportError(c, fmt.Errorf("commit: %w", tc.err))
+		require.Equal(t, 403, w.Code)
+		var out map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		require.Equal(t, "AUTH_PERMISSION_DENIED", out["code"])
+		if tc.field {
+			require.Equal(t, "executor_credential_id", out["field"])
+		} else {
+			require.NotContains(t, out, "field")
+		}
+		for _, k := range []string{"rows", "line", "executor_totals", "params", "credential_id"} {
+			require.NotContains(t, out, k)
+		}
+	}
+}

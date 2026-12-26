@@ -260,7 +260,8 @@ interrupted() {
   CX_DIR=$ROOT/releases/1.23.0 CX_UP_PRE_EXTERNAL_DB=0
   CX_BK_KEK=ui CX_IR_SKIPPED=0 CX_IR_REMOVED=0 CX_IR_FAILED=()
   CX_UP_BACKUP=backups/custodexa-backup-1.13.0-20261120-021502.tar CX_UP_BACKUP_KIND=script
-  cx_rb_hint_ok() { return 0; }
+  # Layout only. The full decision is exercised by test_rollback_done.bats.
+  cx_up_done_can_rollback() { return 0; }
   p07() {
     CX_PC_ROWS=() CX_PC_FAIL=0
     cx_pc_row OK pc_version 1.23.0

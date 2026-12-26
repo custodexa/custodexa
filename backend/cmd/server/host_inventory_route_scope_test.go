@@ -67,10 +67,10 @@ func (s *invScopeSvc) ReopenFinding(id, fid uint, _ asset.InventoryActor) (*mode
 }
 
 // invRouter 以正式宣告表的登錄閘掛五條盤點路由；每個請求自資料庫重解主體。
-func invRouter(e *saEnv, uid uint, svc *invScopeSvc) *gin.Engine {
+func invRouter(e *saEnv, uid uint, facts authz.TokenFacts, svc *invScopeSvc) *gin.Engine {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
-		p, err := authz.ResolveUserOnWithCatalogue(e.db, e.cat, uid, authz.TokenFacts{})
+		p, err := authz.ResolveUserOnWithCatalogue(e.db, e.cat, uid, facts)
 		require.NoError(e.t, err)
 		middleware.SetPrincipal(c, p)
 		c.Set("userID", uid)
@@ -85,6 +85,11 @@ func invRouter(e *saEnv, uid uint, svc *invScopeSvc) *gin.Engine {
 
 func invDo(e *saEnv, uid uint, svc *invScopeSvc, method, path string) (int, string) {
 	e.t.Helper()
+	return invDoAs(e, uid, authz.TokenFacts{}, svc, method, path)
+}
+
+func invDoAs(e *saEnv, uid uint, facts authz.TokenFacts, svc *invScopeSvc, method, path string) (int, string) {
+	e.t.Helper()
 	var req *http.Request
 	if method == http.MethodPost {
 		req = httptest.NewRequest(method, path, strings.NewReader(`{"reason":"service account"}`))
@@ -93,7 +98,7 @@ func invDo(e *saEnv, uid uint, svc *invScopeSvc, method, path string) (int, stri
 		req = httptest.NewRequest(method, path, nil)
 	}
 	w := httptest.NewRecorder()
-	invRouter(e, uid, svc).ServeHTTP(w, req)
+	invRouter(e, uid, facts, svc).ServeHTTP(w, req)
 	return w.Code, w.Body.String()
 }
 
@@ -134,6 +139,11 @@ func TestHostAccountInventoryRouteScope(t *testing.T) {
 	e.grantGlobal(viewer, e.role(authz.PermAssetView))
 	disc := e.user("zz-sa-inv-disc")
 	e.grantNodes(disc, e.role(authz.PermAssetView, authz.PermAccountDiscover), "zz-sa-inv-in")
+	// 有盤點權限點、檢視不到資產：分別為節點範圍與全域指派
+	blind := e.user("zz-sa-inv-blind")
+	e.grantNodes(blind, e.role(authz.PermAccountDiscover), "zz-sa-inv-in")
+	blindGlobal := e.user("zz-sa-inv-blind-global")
+	e.grantGlobal(blindGlobal, e.role(authz.PermAccountDiscover))
 	nodeViewer := e.user("zz-sa-inv-nodeviewer")
 	e.grantNodes(nodeViewer, e.role(authz.PermAssetView), "zz-sa-inv-in")
 	nobody := e.user("zz-sa-inv-nobody")
@@ -187,6 +197,21 @@ func TestHostAccountInventoryRouteScope(t *testing.T) {
 	expect("scoped_discover_ignore_in_200", disc, "POST", ignore(aIn), http.StatusOK, true)
 	expect("scoped_discover_reopen_in_200", disc, "POST", reopen(aIn), http.StatusOK, true)
 
+	// 有盤點權限點、檢視不到該資產：三條寫入與不存在同形 404，不到達服務（不撥號、不寫入）
+	for name, uid := range map[string]uint{"scoped": blind, "global": blindGlobal} {
+		for route, path := range map[string]func(uint) string{"initiate": scans, "ignore": ignore, "reopen": reopen} {
+			t.Run("discover_without_view_"+name+"_"+route+"_404_like_missing", func(t *testing.T) {
+				svcIn, svcMissing := &invScopeSvc{all: all}, &invScopeSvc{all: all}
+				codeIn, rawIn := invDo(e, uid, svcIn, "POST", path(aIn))
+				codeMissing, rawMissing := invDo(e, uid, svcMissing, "POST", strings.Replace(path(aIn), fmt.Sprintf("/%d/", aIn), "/"+saMissing+"/", 1))
+				assert.Equal(t, http.StatusNotFound, codeIn, rawIn)
+				assert.Equal(t, codeMissing, codeIn)
+				assert.JSONEq(t, rawMissing, rawIn, "看不到的資產與不存在必須同形")
+				assert.Zero(t, svcIn.calls+svcMissing.calls)
+			})
+		}
+	}
+
 	// 範圍外：與不存在的資產同形 404，且不到達服務
 	for _, rc := range []struct {
 		name, method string
@@ -225,4 +250,92 @@ func TestHostAccountInventoryRouteScope(t *testing.T) {
 	// 無任何檢視權：兩條讀取皆 403
 	expect("no_view_get_asset_403", nobody, "GET", inv(aIn), http.StatusForbidden, false)
 	expect("no_view_global_403", nobody, "GET", global, http.StatusForbidden, false)
+}
+
+// TestGlobalViewDoesNotReachInventoryAndLoginCheck 以全域指派持有資產檢視不構成看得到（與資產詳情相同）：自訂角色與
+// 內建資產管理員發起盤點、自訂角色測試登入，都與資產不存在同形 404。並釘住節點範圍指派能補到哪裡：指派在最上層節點
+// 涵蓋其整個子樹，不涵蓋沒有掛在任何節點的資產，也不涵蓋之後另建的最上層節點。
+func TestGlobalViewDoesNotReachInventoryAndLoginCheck(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	e := newSAEnv(t)
+	e.cat = authz.ProductCatalogue()
+	e.eval = authz.NewScopeEvaluator(e.cat, asset.NewScopeTopologyReader())
+	e.node("gv-root-1", "")
+	e.node("gv-child", "gv-root-1")
+	e.node("gv-root-2", "")
+	inChild, inRoot2, loose := e.asset("gv-a-child", "gv-child"), e.asset("gv-a-root2", "gv-root-2"), e.asset("gv-a-loose")
+
+	key := model.BuiltinAssetAdmin
+	builtin := model.Role{Name: "gv-asset-admin", BuiltinKey: &key}
+	require.NoError(t, e.db.Create(&builtin).Error)
+	custom := e.role(authz.PermAssetView, authz.PermAccountDiscover, authz.PermAssetExecutorManage)
+	viewRole := e.role(authz.PermAssetView)
+	roots := []string{"gv-root-1", "gv-root-2"}
+
+	facts := authz.TokenFacts{}
+	scan := func(uid, id uint) (int, string, int) {
+		svc := &invScopeSvc{}
+		code, raw := invDoAs(e, uid, facts, svc, "POST", fmt.Sprintf("/api/v1/assets/%d/account-inventory/scans", id))
+		return code, raw, svc.calls
+	}
+	check := func(uid, id uint) (int, string, int) {
+		svc := &execCheckScopeSvc{}
+		code, raw := execCheckDo(e, uid, svc, "POST", fmt.Sprintf("/api/v1/assets/%d/executor/login-check", id))
+		return code, raw, svc.calls()
+	}
+	expect := func(t *testing.T, do func(uid, id uint) (int, string, int), uid uint, want map[uint]bool) {
+		t.Helper()
+		_, missing, _ := do(uid, 99999901)
+		for id, ok := range want {
+			code, raw, calls := do(uid, id)
+			if ok {
+				assert.Contains(t, []int{http.StatusOK, http.StatusAccepted}, code, "資產 %d：%s", id, raw)
+				assert.Equal(t, 1, calls)
+				continue
+			}
+			assert.Equal(t, http.StatusNotFound, code, "資產 %d：%s", id, raw)
+			assert.JSONEq(t, missing, raw, "看不到的資產與不存在必須同形")
+			assert.Zero(t, calls, "被拒的請求不得到達服務")
+		}
+	}
+	none := map[uint]bool{inChild: false, inRoot2: false, loose: false}
+	mounted := map[uint]bool{inChild: true, inRoot2: true, loose: false}
+
+	customGlobal, adminGlobal := e.user("gv-custom"), e.user("gv-admin")
+	e.grantGlobal(customGlobal, custom)
+	e.grantGlobal(adminGlobal, builtin.ID)
+	t.Run("自訂角色全域指派", func(t *testing.T) { expect(t, scan, customGlobal, none); expect(t, check, customGlobal, none) })
+	t.Run("內建資產管理員全域指派", func(t *testing.T) { expect(t, scan, adminGlobal, none) })
+
+	t.Run("同一角色改以全部最上層節點指派", func(t *testing.T) {
+		c, a := e.user("gv-custom-nodes"), e.user("gv-admin-nodes")
+		e.grantNodes(c, custom, roots...)
+		e.grantNodes(a, builtin.ID, roots...)
+		expect(t, scan, c, mounted)
+		expect(t, check, c, mounted)
+		expect(t, scan, a, mounted)
+	})
+	t.Run("保留全域指派、另加節點範圍的資產檢視", func(t *testing.T) {
+		u := e.user("gv-added-view")
+		e.grantGlobal(u, custom)
+		e.grantNodes(u, viewRole, roots...)
+		expect(t, scan, u, mounted)
+		expect(t, check, u, mounted)
+		// 只授權原角色的 token 不含新加的角色，仍看不到
+		facts = authz.TokenFacts{RoleFilter: authz.NewRoleFilter([]uint{custom})}
+		expect(t, scan, u, none)
+		facts = authz.TokenFacts{RoleFilter: authz.NewRoleFilter([]uint{custom, viewRole})}
+		expect(t, scan, u, mounted)
+		facts = authz.TokenFacts{}
+		// 之後另建的最上層節點不在既有指派內
+		e.node("gv-root-3", "")
+		expect(t, scan, u, map[uint]bool{e.asset("gv-a-root3", "gv-root-3"): false})
+		// 沒有掛節點的資產：有連線授權就看得到，掛到範圍內的節點也看得到
+		e.connGrant(u, loose)
+		expect(t, scan, u, map[uint]bool{loose: true})
+		moved := e.asset("gv-a-moved")
+		expect(t, scan, u, map[uint]bool{moved: false})
+		require.NoError(t, e.db.Create(&model.AssetNode{AssetID: moved, NodeID: e.nodes["gv-child"]}).Error)
+		expect(t, scan, u, map[uint]bool{moved: true})
+	})
 }

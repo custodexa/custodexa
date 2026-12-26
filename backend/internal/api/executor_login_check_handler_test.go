@@ -14,6 +14,7 @@ import (
 
 	"github.com/custodexa/backend/internal/apierror"
 	"github.com/custodexa/backend/internal/modules/asset"
+	"github.com/custodexa/backend/internal/modules/authz"
 )
 
 type stubExecutorCheck struct {
@@ -53,6 +54,8 @@ func TestExecutorLoginCheckHandler(t *testing.T) {
 		{"帳號忙碌", asset.ErrExecutorCheckBusy, http.StatusConflict, apierror.CodeExecutorCheckBusy},
 		{"平台不支援", asset.ErrExecutorCheckPlatformUnsupported, http.StatusUnprocessableEntity, apierror.CodeExecutorCheckPlatformUnsupported},
 		{"限流", asset.ErrExecutorCheckRateLimited, http.StatusTooManyRequests, apierror.CodeExecutorCheckRateLimited},
+		{"等候期間 token 失效", asset.ErrExecutorCheckAPITokenInvalid, http.StatusUnauthorized, apierror.CodeTokenInvalid},
+		{"等候期間授權被撤回", &authz.AssetWriteCapabilityError{Perm: authz.PermAssetExecutorManage}, http.StatusForbidden, apierror.CodePermissionDenied},
 		{"內部錯誤", asset.ErrExecutorCheckInternal, http.StatusInternalServerError, apierror.CodeInternalExecutorCheck},
 		{"未預期錯誤一律內部錯誤", errors.New("boom"), http.StatusInternalServerError, apierror.CodeInternalExecutorCheck},
 	}

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import i18n from '@/i18n'
 import ElementPlus from 'element-plus'
 import CredentialRotateDialog from '@/components/credential/CredentialRotateDialog.vue'
 import CredentialDetailPanel from '@/components/credential/CredentialDetailPanel.vue'
@@ -34,9 +35,9 @@ vi.mock('@/api/credentials', async (importOriginal) => ({
 
 // 對話框預設 teleport 到 body，掛載樹上找不到；以就地渲染的替身取代
 const dialogStub = {
-  props: ['modelValue'],
+  props: ['modelValue', 'title'],
   template:
-    '<div v-if="modelValue" class="dialog-stub"><slot /><slot name="footer" /></div>',
+    '<div v-if="modelValue" class="dialog-stub"><h2>{{ title }}</h2><slot /><slot name="footer" /></div>',
 }
 
 async function mountDialog(props = {}) {
@@ -64,6 +65,9 @@ describe('改密對話框', () => {
   it('預設整組一起換，摘要說明逐台執行與驗證', async () => {
     const wrapper = await mountDialog()
 
+    expect(wrapper.get('h2').text()).toBe('改密')
+    expect(wrapper.text()).toContain('包含符號')
+    expect(wrapper.text()).toContain('長度')
     expect(wrapper.vm.form.mode).toBe('group')
     expect(wrapper.find('[data-test="rotate-summary"]').text()).toContain('12')
     expect(wrapper.find('[data-test="rotate-summary"]').text()).toContain('單台失敗不影響其他台')
@@ -187,5 +191,52 @@ describe('ExecutorRotateHint', () => {
     })
     await flushPromises()
     expect(wrapper.getComponent(CredentialRotateDialog).props('executorCount')).toBe(0)
+  })
+})
+
+describe('金鑰輪替', () => {
+  const key = { secretType: 'ssh_key', bindingCount: 3, executorCount: 3 }
+
+  it('三步說明取代密碼選項，分開輪替提示解除共用', async () => {
+    const w = await mountDialog(key)
+    expect(w.get('h2').text()).toBe('輪替金鑰')
+    expect(w.text()).not.toMatch(/長度|字元|密碼|改密/)
+    expect(w.findAll('ol li')).toHaveLength(3)
+    expect(w.text()).toContain('新公鑰會加到這 3 台的每一台，私鑰只留在平台')
+    expect(w.text()).toContain('驗證通過後才嘗試移除')
+    w.vm.form.mode = 'split'
+    await flushPromises()
+    expect(w.get('[data-test="split-warning"]').text()).toContain('輪替成功的主機會脫離')
+  })
+
+  it('確認範圍外影響時仍使用金鑰文案', async () => {
+    impactMock.mockResolvedValue({ required: true, in_scope_count: 5, out_of_scope_asset_count: 2 })
+    const w = await mountDialog({ ...key, bindingCount: 5, outOfScopeCount: 2 })
+    await w.vm.submit()
+    await flushPromises()
+    expect(w.text()).not.toContain('改密')
+    for (const phrase of ['整組輪替金鑰', '7 台都會逐台更換金鑰', '範圍外的 2 台也會一起更換金鑰', '送出輪替並套用到 7 台']) {
+      expect(w.text()).toContain(phrase)
+    }
+  })
+
+  it.each([1, 7])('英文依總數及範圍外台數選單複數 %i', async (count) => {
+    i18n.global.locale.value = 'en-US'
+    const out = count === 1 ? 0 : 1
+    const w = await mountDialog({ ...key, executorCount: count, bindingCount: count - out, outOfScopeCount: out })
+    expect(w.text()).not.toMatch(/1 hosts|these 1|all 1/i)
+    if (!out) {
+      expect(w.text()).toContain('Attached to 1 host.')
+      expect(w.text()).toContain('1 host gets the new key')
+      expect(w.text()).toContain('on 1 host uses this key')
+      expect(w.text()).toContain('The new public key is added to that host')
+      return
+    }
+    expect(w.text()).toContain('All 7 hosts get the same new key')
+    expect(w.text()).toContain('1 of the 7 attached hosts is outside')
+    impactMock.mockResolvedValue({ required: true, in_scope_count: 6, out_of_scope_asset_count: 1 })
+    await w.vm.submit()
+    await flushPromises()
+    expect(w.text()).toContain('on 1 host outside my scope')
   })
 })

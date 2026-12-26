@@ -84,10 +84,10 @@
             {{ tokenCreated.summary }}
           </p>
           <p
-            v-else-if="attach"
+            v-else-if="trust || secret || attach"
             data-test="sa-first-layer"
           >
-            {{ attach.summary }}
+            {{ (trust || secret || attach).summary }}
           </p>
           <p
             v-else-if="sharedDrive"
@@ -104,13 +104,13 @@
             </template>{{ typeDescription }}
           </p>
           <el-alert
-            v-if="attach"
+            v-if="trust || secret || attach"
             type="warning"
             :closable="false"
             show-icon
-            :title="attach.warnTitle"
-            :description="attach.warnBody"
-            data-test="sa-attach-warning"
+            :title="(trust || secret || attach).warnTitle"
+            :description="(trust || secret || attach).warnBody"
+            :data-test="trust ? 'sa-trust-warning' : secret ? 'sa-secret-warning' : 'sa-attach-warning'"
           />
           <el-alert
             v-else-if="sharedDrive"
@@ -130,6 +130,70 @@
           />
         </section>
 
+        <section
+          v-if="secret"
+          data-test="sa-secret"
+        >
+          <h4>{{ $t('systemAlerts.detail.inlineSecretTitle') }}</h4>
+          <dl class="sa-dl sa-trust">
+            <template
+              v-for="row in secret.rows"
+              :key="row.label"
+            >
+              <dt>{{ row.label }}</dt>
+              <dd>{{ row.value }}</dd>
+            </template>
+          </dl>
+          <router-link
+            v-if="secret.link"
+            :to="secret.link.to"
+          >
+            {{ secret.link.text }}
+          </router-link>
+        </section>
+        <section
+          v-if="trust"
+          data-test="sa-trust"
+        >
+          <h4>{{ $t('systemAlerts.detail.firstTrustTitle') }}</h4>
+          <dl class="sa-dl sa-trust">
+            <template
+              v-for="row in trust.rows"
+              :key="row.label"
+            >
+              <dt>{{ row.label }}</dt>
+              <dd>
+                {{ row.value }}<div
+                  v-if="row.note"
+                  class="sa-muted"
+                >
+                  {{ row.note }}
+                </div>
+              </dd>
+            </template>
+          </dl>
+          <router-link
+            v-if="trust.link"
+            :to="trust.link"
+          >
+            {{ trust.linkText }}
+          </router-link>
+          <template v-else-if="trust.noAccess">
+            <p class="trust-access">
+              {{ trust.accessNote }}
+            </p>
+            <el-button
+              v-if="trust.showLogs"
+              link
+              type="primary"
+              class="trust-link"
+              @click="openTrustLogs"
+            >
+              {{ trust.logsText }}
+            </el-button>
+          </template>
+        </section>
+
         <!-- 以 API token 掛載既有憑證：單筆列出 token、憑證、資產與掛載方式；匯入只寫台數與憑證數，逐台到操作日誌看 -->
         <section
           v-if="attach"
@@ -145,7 +209,11 @@
             <dd data-test="sa-attach-token">
               {{ attach.token }}
             </dd>
-            <template v-if="attach.isImport">
+            <template v-if="attach.isJob">
+              <dt>{{ $t('systemAlerts.detail.firstTrustJob') }}</dt>
+              <dd>{{ attach.job }}</dd>
+            </template>
+            <template v-if="attach.isImport || attach.isJob">
               <dt>{{ $t('systemAlerts.detail.attachAssetCount') }}</dt>
               <dd data-test="sa-attach-asset-count">
                 {{ attach.assetCount }}
@@ -584,6 +652,10 @@ import {
 import ApiTokenAccessBadge from '@/components/api-token/ApiTokenAccessBadge.vue'
 import ApiTokenLevelTag from '@/components/api-token/ApiTokenLevelTag.vue'
 import { can } from '@/composables/useCapabilities'
+import { useRouter } from 'vue-router'
+import { SECRET_TYPE, executorLink, executorSecretAlert } from './executorSecretAlert'
+import { actionLabel } from '@/utils/executorHostText'
+import { FIRST_TRUST_TYPE, firstTrustAlert, trustLogLink } from './firstTrustAlert'
 import { canEnter, ENTRY_RULES } from '@/router/entryRules'
 import {
   CHANNEL_CHANGED_TYPE,
@@ -639,11 +711,20 @@ const DELIVERY_STATES = ['pending', 'retrying', 'delivered', 'abandoned']
 const PRIVILEGE_TYPES = ['self_privilege_increased', 'self_privilege_decreased']
 // 以 API token 掛載既有憑證：類型鍵與掛載方式（entry）的值域
 const ATTACH_TYPE = 'api_token_credential_attached'
-const ATTACH_ENTRIES = ['asset_create', 'account_create', 'bind', 'rebind', 'import']
+const ATTACH_ENTRIES = ['asset_create', 'account_create', 'bind', 'rebind', 'import', 'executor_set', 'executor_rebind', 'host_job']
 // 共用磁碟空間不足：由系統檢查時產生，不是誰的操作，也沒有對應的操作日誌
 const SHARED_DRIVE_TYPE = 'shared_drive_low_space'
 
 const detail = ref(null)
+const router = useRouter()
+const secret = computed(() => executorSecretAlert(detail.value))
+const trust = computed(() => firstTrustAlert(
+  detail.value, canEnter(ENTRY_RULES['/executor-host-jobs']), canEnter(ENTRY_RULES['/assets']), canEnter(ENTRY_RULES['/audit-logs']),
+))
+function openTrustLogs() {
+  const link = trustLogLink(detail.value?.params?.job_submitted_at)
+  if (trust.value?.showLogs && link) router.push(link)
+}
 const loading = ref(false)
 const failed = ref(false)
 
@@ -658,15 +739,15 @@ const targetName = (d) => {
   if (d.alert_type === 'management_role_granted') return d.params?.recipient || ''
   if (d.target_kind === 'user' && PRIVILEGE_TYPES.includes(d.alert_type)) return d.actor || ''
   if (d.target_kind === 'user' && d.alert_type === 'privileged_api_token_created') return d.actor || d.params?.actor || ''
-  if (d.target_kind === 'user' && d.alert_type === ATTACH_TYPE) return d.actor || d.params?.actor || ''
+  if (d.target_kind === 'user' && [ATTACH_TYPE, SECRET_TYPE].includes(d.alert_type)) return d.actor || d.params?.actor || ''
   return ''
 }
-// 資產目標的名稱：只有以 API token 掛載既有憑證的單筆告警帶資產名稱
+// 資產目標的名稱：取明細所附的資產名稱
 const assetTargetName = (d) =>
-  d.target_kind === 'asset' && d.alert_type === ATTACH_TYPE ? d.params?.asset_name || '' : ''
+  d.target_kind === 'asset' && [ATTACH_TYPE, FIRST_TRUST_TYPE, SECRET_TYPE].includes(d.alert_type) ? d.params?.asset_name || '' : ''
 
 // 目標：種類以文字呈現，識別附在後面；未知種類原樣顯示
-const TARGET_KINDS = ['asset', 'credential', 'user', 'user_group', 'role_mapping', 'role', 'identity_source', 'notification_channel', 'session', 'system_setting']
+const TARGET_KINDS = ['executor_host_job', 'asset', 'credential', 'user', 'user_group', 'role_mapping', 'role', 'identity_source', 'notification_channel', 'session', 'system_setting']
 const targetText = computed(() => {
   const d = detail.value
   if (!d || !d.target_kind) return t('systemAlerts.detail.none')
@@ -888,6 +969,20 @@ const attach = computed(() => {
   const validId = /^[1-9][0-9]*$/.test(String(d.target_id ?? ''))
   const entry = ATTACH_ENTRIES.includes(p.entry) ? t(`systemAlerts.detail.attachEntries.${p.entry}`) : p.entry || ''
   const base = { token: p.token_name || '', entry }
+  const executor = ['executor_set', 'executor_rebind'].includes(p.entry)
+  if (p.entry === 'host_job') {
+    return {
+      ...base, isJob: true, operator: actor,
+      job: '#' + p.job_id + ' ' + actionLabel(p.action),
+      title: t('systemAlerts.detail.attachTitle'),
+      summary: t('systemAlerts.detail.attachJobSummary', { ...p, actor }),
+      warnTitle: t('systemAlerts.detail.attachJobWarnTitle'),
+      warnBody: t('systemAlerts.detail.attachJobWarnBody'),
+      assetCount: t('systemAlerts.detail.count', { count: p.asset_count }),
+      credentialCount: t('systemAlerts.detail.attachCredentialCountValue', { count: p.credential_count }),
+      link: executorLink(d, p.entry),
+    }
+  }
   if (p.entry === 'import') {
     return {
       ...base,
@@ -926,14 +1021,14 @@ const attach = computed(() => {
       credential_name: p.credential_name || '',
       asset_name: p.asset_name || '',
     }),
-    warnTitle: t('systemAlerts.detail.attachWarnTitle'),
-    warnBody: t('systemAlerts.detail.attachWarnBody'),
+    warnTitle: t(executor ? 'systemAlerts.detail.attachExecutorWarnTitle' : 'systemAlerts.detail.attachWarnTitle'),
+    warnBody: t(executor ? 'systemAlerts.detail.attachExecutorWarnBody' : 'systemAlerts.detail.attachWarnBody'),
     operator: /^[1-9][0-9]*$/.test(String(d.actor_user_id ?? ''))
       ? t('systemAlerts.detail.createdCreatorValue', { name: actor, id: d.actor_user_id })
       : actor,
     credential: p.credential_name || '',
     asset: p.asset_name || '',
-    link:
+    link: executor ? executorLink(d, p.entry) :
       d.target_kind === 'asset' && validId && canEnter(ENTRY_RULES['/assets'])
         ? {
             to: { path: '/assets', query: { edit: String(d.target_id) } },
@@ -960,6 +1055,7 @@ const sharedDrive = computed(() => {
 
 // 操作日誌頁沒有以編號查詢的入口，改以告警發生時刻前後各一分鐘的時間窗深連結
 const auditLogLink = computed(() => {
+  if (trust.value && !canEnter(ENTRY_RULES['/audit-logs'])) return null
   const at = detail.value && Date.parse(detail.value.triggered_at)
   if (!Number.isFinite(at)) return null
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
@@ -1075,6 +1171,22 @@ watch(() => [props.modelValue, props.alertId], load, { immediate: true })
   margin-left: 0;
 }
 
+.sa-drawer > section {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.sa-drawer > section + section,
+.sa-drawer > section > p + .el-alert {
+  margin-top: 14px;
+}
+.sa-drawer > section > h4 {
+  margin-bottom: 6px;
+}
+.trust-access,
+.sa-drawer > section > .sa-dl + a {
+  display: inline-block;
+  margin-top: 8px;
+}
 .sa-drawer__headline {
   display: flex;
   align-items: center;
@@ -1083,7 +1195,7 @@ watch(() => [props.modelValue, props.alertId], load, { immediate: true })
 }
 
 .sa-drawer__time {
-  margin: var(--ot-space-xs) 0 var(--ot-space-md);
+  margin: 2px 0 14px;
   color: var(--ot-text-secondary);
   font-size: 13px;
 }
@@ -1102,10 +1214,22 @@ watch(() => [props.modelValue, props.alertId], load, { immediate: true })
 
 .sa-dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--ot-space-xs) var(--ot-space-md);
+  grid-template-columns: fit-content(42%) minmax(0, 1fr);
+  gap: 8px 16px;
 }
 
+.sa-trust {
+  grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.trust-link.el-button {
+  padding-inline: 0;
+  border: 0;
+  line-height: 1.6;
+  white-space: normal;
+  text-align: start;
+  height: auto;
+}
 .sa-dl dt {
   color: var(--ot-text-secondary);
 }

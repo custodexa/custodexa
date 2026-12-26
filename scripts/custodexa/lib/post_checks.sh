@@ -263,6 +263,42 @@ cx_pc_empty_screen() {
 
 # ---------- the closing screen ----------
 
+# The closing screen describes a fresh rollback. Keep the probe isolated from the
+# completed upgrade and require positive evidence even for a compatible release.
+cx_up_done_probe() (
+  cx_rb_hint_ok || return 1
+  cx_rb_pending_check 1 || return 1
+  cx_rb_judge || return 1
+  [ "$CX_RB_CROSSED" = 1 ] || [ "$CX_RB_READ" = 1 ] || return 1
+  cx_rb_images
+)
+
+# Run the probe in its own process group. The deadline covers all of its reads,
+# including a stalled client and any children it launched. The upgrade has already
+# committed, so an interrupt here only cancels the optional check.
+cx_up_done_can_rollback() {
+  local pid="" fd result="" interrupted=0
+  trap 'interrupted=1; if [ -n "$pid" ]; then kill -KILL -- "-$pid" 2>/dev/null || :; fi' INT
+  set -m
+  coproc CX_UP_PROBE {
+    set +m
+    local diagnostic rc=0
+    diagnostic=$(cx_up_done_probe 2>&1) || rc=$?
+    [ -z "$diagnostic" ] || cx_log CHECK "$diagnostic"
+    printf '%s\n' "$rc"
+  }
+  pid=$! fd=${CX_UP_PROBE[0]:-}
+  set +m
+  if [ "$interrupted" = 1 ] || [ -z "$fd" ] || ! IFS= read -r -t 15 -u "$fd" result; then
+    kill -KILL -- "-$pid" 2>/dev/null || :
+    cx_log CHECK "rollback check timed out or interrupted"
+  fi
+  wait "$pid" 2>/dev/null || result=""
+  trap - INT
+  if cx_db_external; then cx_db_pgpass_rm; fi
+  [ "$interrupted" = 0 ] && [ "$result" = 0 ]
+} 2>/dev/null
+
 cx_up_done() {
   local sealed=1 n=0 url
   case $CX_BK_KEK in env | "") sealed=0 ;; esac
@@ -292,8 +328,11 @@ cx_up_done() {
     cx_up_point 1 "$(cx_msg up_todo_manual)"
   fi
   printf '\n'
-  if cx_rb_hint_ok; then
+  if cx_up_done_can_rollback; then
     cx_up_par "$(cx_msg rb_upgrade_done "$(cx_state_get last_upgrade.from)" "$CX_ROOT" "$(cx_status_lang_arg)")"
+  elif cx_rb_pg_backup_file >/dev/null && cx_vr_valid "$(cx_state_get last_upgrade.from)" &&
+    ! cx_rb_older "$(cx_state_get last_upgrade.from)" "$CX_RB_MIN"; then
+    cx_rb_restore_hint
   else
     cx_up_par "$(cx_msg up_done_rollback)"
   fi

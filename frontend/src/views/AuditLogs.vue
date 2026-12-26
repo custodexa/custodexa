@@ -47,7 +47,7 @@
                 <el-option
                   v-for="(meta, value) in AUDIT_ACTIONS"
                   :key="value"
-                  :label="meta.label"
+                  :label="value === 'cancel' ? t('auditLogs.actionFilterCancel') : meta.label"
                   :value="value"
                 />
               </el-select>
@@ -265,7 +265,7 @@
             >
               <!-- 由工作在背景寫入的列沒有客戶端位址 -->
               <template #default="{ row }">
-                {{ isHostBackgroundRow(row) ? '—' : row.client_ip }}
+                {{ hostClientIP(row) }}
               </template>
             </el-table-column>
 
@@ -708,7 +708,7 @@
           {{ selectedLog.method }}
         </el-descriptions-item>
         <el-descriptions-item :label="$t('auditLogs.clientIp')">
-          {{ isHostBackgroundRow(selectedLog) ? $t('executorHost.audit.ipBackground') : selectedLog.client_ip }}
+          {{ hostClientIP(selectedLog, true) }}
         </el-descriptions-item>
 
         <!-- 檔案傳輸與連線建立的列：這次傳輸是哪台、哪條連線的第幾次、送了多少、為什麼沒有做完。
@@ -929,7 +929,34 @@
             >
               <dt>{{ f.label }}</dt>
               <dd :data-test="`audit-host-${f.key}`">
-                {{ f.value }}
+                <el-button
+                  v-if="f.key === 'retryOf' && retryOrigin"
+                  link
+                  type="primary"
+                  @click="router.push('/executor-host-jobs/' + retryOrigin)"
+                >
+                  {{ f.value }}
+                </el-button>
+                <template v-else>
+                  {{ f.value }}
+                  <el-button
+                    v-if="f.key === 'advice' && tokenOwner"
+                    link
+                    type="primary"
+                    data-test="audit-view-token"
+                    @click="router.push({ path: '/users/' + tokenOwner, query: { tab: 'apiTokens' } })"
+                  >
+                    {{ t('executorHost.token.view', { user: selectedLog.username }) }}
+                  </el-button>
+                  <el-button
+                    v-if="f.key==='importBatch' && selectedLog.request_id"
+                    link
+                    type="primary"
+                    @click="filterBySameRequest(selectedLog.request_id)"
+                  >
+                    {{ t('systemAlerts.detail.attachViewImportAudit') }}
+                  </el-button>
+                </template>
               </dd>
             </template>
           </dl>
@@ -1131,7 +1158,7 @@ import { logDetailBlocks, reasonText } from '@/components/daily-review/auditReas
 import { displayFileName } from '@/utils/displayFileName'
 import { fileAuditDetail, fileAuditSummary, phaseTag, startedStatusText } from '@/utils/fileAudit'
 import { passkeyAuditInfo, passkeyAuditSummary } from '@/utils/passkeyAudit'
-import { hostAuditFields, hostAuditSummary, isHostBackgroundRow, sourceListChange } from '@/utils/executorHostAudit'
+import { hostAuditInfo, isHostTokenStop, isHostFailureStop, hostAuditFields, hostAuditSummary, hostClientIP, isHostCancelRequest, sourceListChange } from '@/utils/executorHostAudit'
 import { grantMarkTags } from '@/components/audit/grantMarks'
 import { requestFilterChipText, requestIdFromQuery, withRequestId } from '@/components/audit/requestFilter'
 import {
@@ -1144,6 +1171,7 @@ import {
   auditCauseLabel,
 } from '@/constants/audit-enums'
 import { can } from '@/composables/useCapabilities'
+import { canEnter, ENTRY_RULES } from '@/router/entryRules'
 import { settingLabel } from '@/utils/policyClauseText'
 import { t } from '@/i18n'
 import { roleLabel } from '@/constants/roles'
@@ -1184,6 +1212,14 @@ const detailBlocks = computed(() => {
   // 來源位址清單只寫前後項數，不在畫面上列出位址
   const change = sourceListChange(selectedLog.value)
   return change ? { ...blocks, changes: [change] } : blocks
+})
+const tokenOwner = computed(() => {
+  const id = Number(selectedLog.value?.user_id)
+  return Number.isSafeInteger(id) && id > 0 && canEnter(ENTRY_RULES['/users']) ? id : null
+})
+const retryOrigin = computed(() => {
+  const info = hostAuditInfo(selectedLog.value)
+  return info?.kind === 'retry' && can('asset:executor-manage') && Number(info.d.retry_of_job_id)
 })
 const hostFields = computed(() => hostAuditFields(selectedLog.value))
 const passkeyDetail = computed(() => passkeyAuditInfo(selectedLog.value))
@@ -1328,11 +1364,13 @@ const viaTokenMeta = computed(() => {
   const sep = ' · '
   const parts = [t('auditLogs.viaTokenId', { id: log.api_token_id })]
   const tk = selectedToken.value
+  const revoked = isHostTokenStop(log) && hostAuditInfo(log).d.reason_code === 'EXECUTOR_HOST_TOKEN_REVOKED'
+  if (revoked) parts.push(t('apiTokens.status.revoked'))
   if (tk) {
     const granted = Array.isArray(tk.granted_roles) ? tk.granted_roles : []
     // token 列已不存在時授權角色為空陣列、到期為 null，無從得知到期，不寫「永不到期」
     const tokenRowGone = tk.owner_deleted === true && granted.length === 0
-    if (!tokenRowGone) {
+    if (!tokenRowGone && !revoked) {
       parts.push(tk.expires_at ? t('auditLogs.viaTokenExpires', { expires: formatDateTime(tk.expires_at) }) : t('auditLogs.viaTokenNeverExpires'))
     }
     if (tk.owner_deleted) parts.push(t('auditLogs.viaTokenDeleted'))
@@ -1455,6 +1493,9 @@ const getActionTagType = auditActionTagType
 // 資料上「開始」列的狀態仍是 success，畫面改顯示中性的說法，免得被讀成已經做完；
 // 沒有 phase 的舊紀錄與其他通道維持原顯示
 const actionText = (log) => {
+  if (isHostTokenStop(log)) return t('executorHost.token.stopAction')
+  if (isHostFailureStop(log)) return t('executorHost.audit.failureStopAction')
+  if (isHostCancelRequest(log)) return t('executorHost.audit.cancelAction')
   const phase = phaseTag(log)
   const base = translateAction(log.action)
   return phase ? t('auditLogs.uploadPhase.actionFmt', { action: base, phase }) : base
@@ -1463,8 +1504,10 @@ const statusTagType = (log) => (startedStatusText(log) ? 'info' : getStatusTagTy
 const statusText = (log) => startedStatusText(log) || translateStatus(log.status)
 
 // 「摘要」欄：檔案傳輸與連線建立的列寫檔名與結果，兩步驟驗證與主機部署的列寫發生了什麼，其餘留「-」
-const summaryOf = (log) =>
-  fileAuditSummary(log) || { main: passkeyAuditSummary(log) || hostAuditSummary(log) || '-', sub: '' }
+const summaryOf = (log) => {
+  if (isHostCancelRequest(log)) return { main: hostAuditSummary(log), sub: '' }
+  return fileAuditSummary(log) || { main: passkeyAuditSummary(log) || hostAuditSummary(log) || '-', sub: '' }
+}
 const fileDetail = computed(() => fileAuditDetail(selectedLog.value))
 
 // 成功的操作：訊息欄的標籤與樣式由它決定（失敗與拒絕仍是錯誤訊息）
@@ -1604,6 +1647,7 @@ const isRFC3339 = (value) =>
 // 網址參數監聽：初次與之後每次變更都套用。側欄徽章、儀表板卡片與抽屜內的
 // 「在操作日誌查看全部」都是同頁改 query，只在掛載時讀一次的話這些入口都會失效
 const applyQuery = (query = {}) => {
+  if (typeof query.action === 'string' && Object.hasOwn(AUDIT_ACTIONS, query.action)) filters.value.action = query.action
   const tab = query.tab
   if (typeof tab === 'string' && TAB_FROM_QUERY.includes(tab)) {
     activeTab.value = tab
@@ -1867,7 +1911,8 @@ watch(() => route?.query, (query) => applyQuery(query || {}), { immediate: true 
 }
 .token-create-detail {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 6px 16px;
   margin: 0;
 }

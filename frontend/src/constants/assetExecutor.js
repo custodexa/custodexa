@@ -9,13 +9,13 @@ export const EXECUTOR_PROTOCOLS = ['ssh', 'rdp']
 export const EXECUTOR_SOURCES = ['generate', 'inline', 'shared', 'convert']
 
 /**
- * 是否為 Windows 族主機：rdp，或 ssh 且改密通道為 windows_ssh。
+ * 是否為 Windows 族主機：rdp，或 ssh 且改密通道為 windows_ssh 或 windows_winrm。
  * 與伺服器端判定同形；用「已儲存的資產列」判斷，不用編輯中的表單值。
  */
 export function isWindowsFamily(row) {
   if (!row) return false
   if (row.protocol === 'rdp') return true
-  return row.protocol === 'ssh' && row.rotation_channel === 'windows_ssh'
+  return row.protocol === 'ssh' && ['windows_ssh', 'windows_winrm'].includes(row.rotation_channel)
 }
 
 /** 協定是否可設定專用帳號。 */

@@ -17,6 +17,7 @@
       <div class="hints">
         <p>{{ t('assets.bulk.templateHint') }}</p>
         <p>{{ t('assets.bulk.credentialHint') }}</p>
+        <p>{{ t('assets.bulk.executor.csv') }}</p>
         <div class="hint-row">
           <p>{{ t('assets.bulk.noSecretHint') }}</p>
           <el-button

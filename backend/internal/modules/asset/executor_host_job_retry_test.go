@@ -96,6 +96,8 @@ func TestExecutorHostRetryCategories(t *testing.T) {
 		model.ExecutorHostRegisterFailed: ready, model.ExecutorHostLoginCheckFailed: ready, model.ExecutorHostInventoryNotAccepted: ready,
 		model.ExecutorHostClearFailed: ready, model.ExecutorHostAuthorizationRevoked: notStarted, model.ExecutorHostDefaultAccountChanged: ready,
 		model.ExecutorHostLoginAccountRotating: ready, model.ExecutorHostAccountBusy: ready, model.ExecutorHostProvisionOriginChanged: ready, model.ExecutorHostConsecutiveAuthFailures: notStarted,
+		model.ExecutorHostTokenRevoked: notStarted, model.ExecutorHostTokenExpired: notStarted, model.ExecutorHostTokenOwnerDisabled: notStarted,
+		model.ExecutorHostTokenRestored: notStarted, model.ExecutorHostTokenScopeLost: notStarted,
 		model.ExecutorHostCancelledByUser: notStarted, model.ExecutorHostInterrupted: ready, model.ExecutorHostUnexpected: ready,
 	}
 	category := func(status, reason string, steps ...model.ExecutorHostStepResult) string {

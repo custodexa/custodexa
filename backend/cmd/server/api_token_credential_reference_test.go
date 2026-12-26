@@ -14,8 +14,8 @@ import (
 // 以 API token 引用系統保存的既有憑證（共同授權判定，端到端）：
 // 五個入口（建立資產、匯入預覽與提交、建立資產帳號、掛載、更換憑證）在 token 與「只持那些角色的人類帳號」之間
 // 回應狀態、回應本文與資料庫的變更相同，含全域指派、節點範圍內、節點範圍外、無掛載能力四種情形。
-// 唯一刻意的差異是 token 成功掛載時多出的一則系統安全告警（告警列、明細、夾具內每個啟用通道均符合門檻，各一筆投遞）：
-// 先單獨取出並驗證，再比對其餘結果；人類請求不得有這則告警。
+// 刻意的差異是 token 成功掛載時多出的一則系統安全告警（告警列、明細、夾具內每個啟用通道均符合門檻，各一筆投遞）：
+// 先單獨取出並驗證，再比對其餘結果；人類請求不得有這則告警。建立與匯入的資產另記下位址由哪把 token 設定，同樣先驗後移除。
 
 const attachAlertType = string(port.SystemAlertAPITokenCredentialAttached)
 
@@ -27,11 +27,14 @@ var apiTokenAttachAlertRoutes = map[string]bool{
 
 // cmpTakeAttachAlert 從一筆對照紀錄取出掛載告警：告警列（依類型）與明細、投遞兩張表中屬於這些告警（以告警編號
 // 對應）的新增列。回傳取出的告警列數；其餘列與差異原樣留下照常比對，不屬於已取出告警的額外寫入不會被遮掉。
-func cmpTakeAttachAlert(rec *cmpRecord) int {
+func cmpTakeAttachAlert(rec *cmpRecord) int { return cmpTakeAlert(rec, attachAlertType) }
+
+// cmpTakeAlert 同上，取出的是 alertType 這一種。
+func cmpTakeAlert(rec *cmpRecord, alertType string) int {
 	taken := map[string]bool{}
 	var kept []map[string]any
 	for _, a := range rec.Alerts {
-		if a["@table"] == "command_alerts" && a["reason_code"] == attachAlertType {
+		if a["@table"] == "command_alerts" && a["reason_code"] == alertType {
 			taken[fmt.Sprint(a["id"])] = true
 			continue
 		}
@@ -66,6 +69,72 @@ func cmpTakeAttachAlert(rec *cmpRecord) int {
 		rec.DB = nil
 	}
 	return len(taken)
+}
+
+// cmpAddressTokenColumns 資產列上「連線位址由哪把 token 設定」的三個欄位。
+var cmpAddressTokenColumns = []string{"address_token_id", "address_token_name", "address_token_at"}
+
+// assertAddressToken 新增的資產列：token 建立時三欄都等於這一把，人類建立時三欄都是空值。驗過後把這三欄從兩邊移除，
+// 其餘欄位照常比對。回傳 token 側驗過的列數。
+func assertAddressToken(t *testing.T, label string, p *apiTokenPair, tr, hr *cmpRecord) int {
+	t.Helper()
+	take := func(rec *cmpRecord, check func(row map[string]any)) int {
+		rows := cmpRows(rec.DB["assets"]["added"])
+		for _, r := range rows {
+			row, ok := r.(map[string]any)
+			if !ok {
+				t.Fatalf("%s：資產列的型別不符 %T", label, r)
+			}
+			for _, col := range cmpAddressTokenColumns {
+				if _, ok := row[col]; !ok {
+					t.Errorf("%s：資產列缺欄位 %s", label, col)
+				}
+			}
+			check(row)
+			for _, col := range cmpAddressTokenColumns {
+				delete(row, col)
+			}
+		}
+		return len(rows)
+	}
+	n := take(tr, func(row map[string]any) {
+		if fmt.Sprint(row["address_token_id"]) != fmt.Sprint(p.tokenID) || row["address_token_name"] != "cmp-"+p.name || row["address_token_at"] == nil {
+			t.Errorf("%s：token 建立的資產應記下這一把：id=%v name=%v at=%v", label,
+				row["address_token_id"], row["address_token_name"], row["address_token_at"])
+		}
+	})
+	take(hr, func(row map[string]any) {
+		for _, col := range cmpAddressTokenColumns {
+			if row[col] != nil {
+				t.Errorf("%s：人類建立的資產不應有 %s：%v", label, col, row[col])
+			}
+		}
+	})
+	return n
+}
+
+// assertJobToken 主機動作的工作記下送出它的 API token（預期差異）：token 側是這一把，人類側為空。取出後再比對其餘結果。
+func assertJobToken(t *testing.T, label string, p *apiTokenPair, tr, hr *cmpRecord) int {
+	t.Helper()
+	n := 0
+	for side, rec := range map[string]*cmpRecord{"token": tr, "human": hr} {
+		for _, r := range cmpRows(rec.DB["executor_host_jobs"]["added"]) {
+			row := r.(map[string]any)
+			id, name := row["api_token_id"], row["api_token_name"]
+			if side == "human" && (id != nil || name != nil) {
+				t.Errorf("%s：人類送出的工作不應記有 token：id=%v name=%v", label, id, name)
+			}
+			if side == "token" {
+				n++
+				if fmt.Sprint(id) != fmt.Sprint(p.tokenID) || name != "cmp-"+p.name {
+					t.Errorf("%s：token 送出的工作應記下這一把：id=%v name=%v", label, id, name)
+				}
+			}
+			delete(row, "api_token_id")
+			delete(row, "api_token_name")
+		}
+	}
+	return n
 }
 
 // cmpRows 差異中的列清單（正規化前後的兩種型別都接受）。
@@ -227,7 +296,7 @@ func TestAPITokenCredentialReferenceParity(t *testing.T) {
 		{name: "節點範圍外", pair: node, credID: outNode},
 		{name: "無掛載能力", pair: scoped, credID: unbound},
 	}
-	ran := 0
+	ran, stamped := 0, 0
 	for _, entry := range apiTokenRefEntries(e) {
 		for _, c := range cases {
 			entry, c := entry, c
@@ -247,6 +316,7 @@ func TestAPITokenCredentialReferenceParity(t *testing.T) {
 				if tokenAlerts != wantAlerts {
 					t.Errorf("token 的掛載告警 %d 則，應為 %d", tokenAlerts, wantAlerts)
 				}
+				stamped += assertAddressToken(t, entry.name, c.pair, &tr, &hr)
 				if d := cmpDiff(tr, hr); d != "" {
 					t.Errorf("token 與只持有授權角色的本人不同%s", d)
 				}
@@ -273,6 +343,10 @@ func TestAPITokenCredentialReferenceParity(t *testing.T) {
 	}
 	if ran != 6*len(cases) {
 		t.Fatalf("實際跑到 %d 個情境，應為 %d", ran, 6*len(cases))
+	}
+	// 全域指派與節點範圍內各一次：建立資產 1 列、匯入提交 3 列
+	if stamped != 8 {
+		t.Errorf("驗過位址標記的資產列 %d 筆，應為 8", stamped)
 	}
 
 	// 節點範圍外的憑證與不存在的憑證回應相同（不構成存在性探測）：狀態、錯誤碼與完整回應本文（匯入預覽回 200 時

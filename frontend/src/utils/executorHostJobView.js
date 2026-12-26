@@ -1,6 +1,8 @@
 // 進度頁的文字組裝。台數、分組與能不能重試都取自伺服器的摘要，這裡只選句子。
+import { attachDone, attachReason, attachRetry } from './executorHostAttach'
 import { t } from '@/i18n'
-import { allSucceeded } from '@/constants/executorHostJobs'
+import { formatDateTime } from '@/utils/format'
+import { allSucceeded, TOKEN_REASONS, isTokenStop, isTokenReason } from '@/constants/executorHostJobs'
 import { joinList, joinSentences, reasonView, rulesAlreadyOnHost } from '@/utils/executorHostText'
 
 const J = 'executorHost.job'
@@ -29,9 +31,21 @@ function sourceText(job) {
  */
 export function jobMeta(job, loginName = '') {
   const rows = [
-    { key: 'by', value: job.initiated_by_name },
+    { key: 'by', value: initiator(job) },
     { key: 'submitted', time: job.created_at },
   ]
+  if (job.action === 'attach') {
+    const credential = job.shared_credential_hidden ? null : job.shared_credential
+    const label = [credential?.id && '#' + credential.id, credential?.name].filter(Boolean).join(' ')
+    return [
+      ...rows,
+      { key: 'credential', value: label },
+      { key: 'account', value: job.account_name, mono: true },
+      { key: 'confirmed', value: Number.isInteger(job.confirmed_total) && String(job.confirmed_total) },
+      { key: 'after', value: t(job.run_login_check ? 'executorHost.attach.after' : 'executorHost.attach.off') },
+      { key: 'ended', time: job.ended_at },
+    ].filter((r) => r.value || r.time)
+  }
   if (job.action !== 'verify') {
     rows.push(job.login_account_origin === 'specified'
       ? { key: 'login', value: loginName, mono: true }
@@ -59,8 +73,8 @@ export function autoStopText(stop) {
   const some = stop.cancelled_count > 0
   return {
     title: t(`${J}.stop.title`, { t: stop.threshold }),
-    what: joinSentences([some && t(`${J}.stop.rest`, { n: stop.cancelled_count }), flight, t(`${J}.stop.guess`)]),
-    next: joinSentences([t(`${J}.stop.why`), some && t(`${J}.stop.back`, { n: stop.cancelled_count })]),
+    what: joinSentences([some && t(`${J}.stop.rest`, { n: stop.cancelled_count }, stop.cancelled_count), flight, t(`${J}.stop.guess`)]),
+    next: joinSentences([t(`${J}.stop.why`), some && t(`${J}.stop.back`, { n: stop.cancelled_count }, stop.cancelled_count)]),
   }
 }
 
@@ -68,7 +82,7 @@ export function autoStopText(stop) {
 export function endText(job) {
   const counts = job.counts || {}
   if (allSucceeded(job)) {
-    return { tone: 'success', title: t(`${J}.end.ok`, { ok: job.item_count }) }
+    return { tone: 'success', title: t(`${J}.end.ok`, { ok: job.item_count }, job.item_count) }
   }
   const parts = ['succeeded', 'failed', 'interrupted', 'skipped', 'cancelled']
     .filter((s) => counts[s] > 0)
@@ -86,8 +100,8 @@ export function hostNames({ count, assets }) {
 export function notReadyBody(n) {
   const parts = [['host', n.host_failed], ['interrupted', n.interrupted], ['check', n.login_check_failed]]
     .filter(([, count]) => count > 0)
-    .map(([key, count]) => t(`${J}.notReady.part.${key}`, { n: count }))
-  return t(`${J}.notReady.body`, { parts: joinList(parts), n: n.count })
+    .map(([key, count]) => t(`${J}.notReady.part.${key}`, { n: count }, count))
+  return t(`${J}.notReady.body`, { parts: joinList(parts), n: n.count }, n.count)
 }
 
 const CHECK_FIRST = ['credential_check', 'host_check']
@@ -102,9 +116,9 @@ export function retryNote(groups) {
   const n = ready + check
   let text = ''
   if (ready && check) text = t(`${J}.retryNote`, { n, a: ready, b: check })
-  else if (ready) text = t(`${J}.retryNoteReady`, { n })
-  else if (check) text = t(`${J}.retryNoteCheck`, { n })
-  return { primary: n > 0, text: joinSentences([text, notStarted && t(`${J}.notStartedNote`, { n: notStarted })]) }
+  else if (ready) text = t(`${J}.retryNoteReady`, { n }, n)
+  else if (check) text = t(`${J}.retryNoteCheck`, { n }, n)
+  return { primary: n > 0, text: joinSentences([text, notStarted && t(`${J}.notStartedNote`, { n: notStarted }, notStarted)]) }
 }
 
 const isHostCheck = (group) => group.category === 'host_check'
@@ -115,6 +129,8 @@ const isHostCheck = (group) => group.category === 'host_check'
  * 不認得的原因碼附上代碼，讓兩種不認得的原因分得開。
  */
 export function groupView(group, groups = [], action = '') {
+  const special = action === 'attach' && attachReason(group.reason_code)
+  if (special) return { title: special, detail: '' }
   const reason = reasonView(group.reason_code)
   if (isHostCheck(group)) {
     const several = groups.filter(isHostCheck).length > 1
@@ -136,10 +152,12 @@ export function reasonTitle(code) {
 }
 
 /** 重試對話框裡一組的名稱 */
-export const retryGroupTitle = (group, groups) =>
-  (group.reason_code === 'EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES'
-    ? t('executorHost.retry.autoStopped')
-    : groupView(group, groups).title)
+export const retryGroupTitle = (group, groups, action = '') =>
+  isTokenReason(group.reason_code)
+    ? t(`executorHost.token.notStarted.${group.reason_code}`)
+    : group.reason_code === 'EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES'
+      ? t('executorHost.retry.autoStopped')
+      : groupView(group, groups, action).title
 
 /**
  * 重試對話框下方的說明：沿用什麼、幾台會寫入主機、幾台只重做測試登入、幾台只清除平台設定。
@@ -149,6 +167,7 @@ export const retryGroupTitle = (group, groups) =>
 export function retrySummary(job, selected, removeCount = null) {
   const R = 'executorHost.retry'
   const total = (field) => selected.reduce((n, g) => n + (g[field] || 0), 0)
+  if (job.action === 'attach') return attachRetry(job, total)
   const apply = job.source_mode === 'apply'
   const usesShared = ['shared', 'generate_shared'].includes(job.key_source)
   const write = removeCount ?? total('host_write_count')
@@ -162,12 +181,54 @@ export function retrySummary(job, selected, removeCount = null) {
   if (apply) intro += 'Apply'
 
   const lines = [{ text: t(`${R}.${intro}`, { key: job.shared_credential?.name || '' }), strong: false }]
+  if (job.api_token) lines.push({ text: t('executorHost.token.byYou'), strong: false })
   if (write > rewrite) {
-    lines.push({ text: t(`${R}.${fresh ? 'fresh' : 'write'}.${job.action}`, { n: write - rewrite }), strong: true })
+    lines.push({ text: t(`${R}.${fresh ? 'fresh' : 'write'}.${job.action}`, { n: write - rewrite }, write - rewrite), strong: true })
   }
-  if (rewrite) lines.push({ text: t(`${R}.rewrite`, { n: rewrite }), strong: true })
+  if (rewrite) lines.push({ text: t(`${R}.rewrite`, { n: rewrite }, rewrite), strong: true })
   if (write && apply) lines.push({ text: t(`${R}.useCurrentList`), strong: false })
-  if (checkOnly) lines.push({ text: t(`${R}.checkOnly`, { n: checkOnly }), strong: false })
-  if (clearOnly) lines.push({ text: t(`${R}.clearOnly`, { n: clearOnly }), strong: false })
+  if (checkOnly) lines.push({ text: t(`${R}.checkOnly`, { n: checkOnly }, checkOnly), strong: false })
+  if (clearOnly) lines.push({ text: t(`${R}.clearOnly`, { n: clearOnly }, clearOnly), strong: false })
   return lines
+}
+
+export function tokenName(token) {
+  return token?.name?.trim() || (token?.id ? '#' + token.id : '—')
+}
+
+export function initiator(job) {
+  return job?.api_token
+    ? t('executorHost.token.via', { user: job.initiated_by_name, name: tokenName(job.api_token) })
+    : job?.initiated_by_name
+}
+
+const impact = { provision: 'provision', redeploy: 'provision', verify: 'verify', remove: 'remove' }
+export function tokenStopText(job) {
+  const stop = job.token_stop
+  if (!isTokenStop(stop?.reason_code)) return null
+  const key = TOKEN_REASONS[stop.reason_code]
+  const { running, succeeded, interrupted } = job.counts || {}
+  const params = {
+    name: tokenName(job.api_token), time: formatDateTime(stop.at), running: stop.in_flight_count,
+    failed: stop.in_flight_failed, interrupted, cancelled: stop.cancelled_count, done: succeeded,
+  }
+  const attach = job.action === 'attach'
+  if (attach && job.attach_counts) params.done = attachDone(job.attach_counts)
+  const text = (k, quantity) => t(`executorHost.token.${k}`, params, quantity)
+  const lines = []
+  if (params.running) {
+    if (running) lines.push(text('running', params.running))
+    else if (interrupted) {
+      lines.push(text('interrupted'))
+      if (params.failed) lines.push(text('flightFailed'))
+    } else lines.push(text(params.failed ? 'someFailed' : 'allOk', params.running))
+  }
+  if (params.cancelled) lines.push(text('remaining', params.cancelled))
+  if (attach && params.done) lines.push(text(job.run_login_check ? 'impact.attachCheck' : 'impact.attach', params.done))
+  if (attach ? job.run_login_check : job.run_inventory && ['provision', 'verify'].includes(job.action))
+    lines.push(text('inventory'))
+  if (succeeded && impact[job.action]) lines.push(text('impact.' + impact[job.action], params.done))
+  if (key !== 'revoked') lines.push(text('extra.' + key))
+  lines.push(text('next'))
+  return { title: text('titles.' + key), lines }
 }

@@ -25,7 +25,9 @@ import (
 
 // CredentialDTO 憑證的對外表示：密文絕不出站，只投影「是否持有」兩個布林。
 type CredentialDTO struct {
-	ID uint `json:"id"`
+	*ExecutorDeployment
+	availablePublicKey bool
+	ID                 uint `json:"id"`
 	// Name 共用＝落庫的名稱；專用＝「資產名 / 帳號名」計算值（不落庫、不可編輯）
 	Name           string `json:"name"`
 	Scope          string `json:"scope"`
@@ -188,6 +190,7 @@ func credentialDTOFrom(db *gorm.DB, cred *model.Credential) (*CredentialDTO, err
 		}
 		if version != nil {
 			dto.CurrentVersionNo = version.VersionNo
+			dto.availablePublicKey = usablePublicKey(version.PublicKey)
 		}
 		flags, ferr := versionSecretFlags(db, []uint{*cred.CurrentVersionID})
 		if ferr != nil {
