@@ -19,6 +19,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const whereAssetID = "asset_id = ?"
+
 // ErrHostKeyChanged 指紋不符且本次撥號屬背景作業（改密、改密重試、憑證輪替）：
 // 留痕之後拒絕撥號，不向目標送出任何憑證或新秘密。互動路徑不符時不回這個錯誤（放行並留痕）。
 var ErrHostKeyChanged = errors.New("主機金鑰與記錄不符，背景作業已拒絕撥號；請確認主機後在資產設定採用新指紋或重置主機金鑰")
@@ -313,7 +315,7 @@ func classifyHostKey(db *gorm.DB, assetID uint, host string, port int, key ssh.P
 	haveAddr := host != "" && port > 0
 
 	var own model.AssetHostKey
-	err := db.Where("asset_id = ?", assetID).First(&own).Error
+	err := db.Where(whereAssetID, assetID).First(&own).Error
 	switch {
 	case err == nil:
 		if own.ResetPending {
@@ -419,7 +421,7 @@ func lockAssetHostKey(tx *gorm.DB, assetID uint) error {
 
 // clearHostKeyObservations 刪除資產的全部觀察紀錄（採用或重新記錄時，與記錄改寫同交易）。
 func clearHostKeyObservations(tx *gorm.DB, assetID uint) error {
-	if err := tx.Where("asset_id = ?", assetID).Delete(&model.AssetHostKeyMismatch{}).Error; err != nil {
+	if err := tx.Where(whereAssetID, assetID).Delete(&model.AssetHostKeyMismatch{}).Error; err != nil {
 		return fmt.Errorf("清除主機金鑰觀察紀錄失敗: %w", err)
 	}
 	return nil
@@ -627,7 +629,7 @@ func upsertHostKeyObservation(tx *gorm.DB, assetID uint, host string, dialPort i
 // Observations 資產尚未確認的不符指紋（最近出現者在前），最多 limit 筆；limit 不大於 0 時不設上限。
 func (s *HostKeyService) Observations(assetID uint, limit int) ([]model.AssetHostKeyMismatch, error) {
 	var rows []model.AssetHostKeyMismatch
-	q := s.db.Where("asset_id = ?", assetID).Order("last_seen_at DESC, id DESC")
+	q := s.db.Where(whereAssetID, assetID).Order("last_seen_at DESC, id DESC")
 	if limit > 0 {
 		q = q.Limit(limit)
 	}
@@ -672,7 +674,7 @@ func (s *HostKeyService) LookupAddress(host string, port int) (*model.AssetHostK
 // 無自身列時回傳可沿用的同位址記錄（Inherited 為真、ID 為 0、AssetID 為被查資產）；皆無回 gorm.ErrRecordNotFound。
 func (s *HostKeyService) Get(assetID uint) (*model.AssetHostKey, error) {
 	var rec model.AssetHostKey
-	err := s.db.Where("asset_id = ?", assetID).First(&rec).Error
+	err := s.db.Where(whereAssetID, assetID).First(&rec).Error
 	if err == nil {
 		if rec.ResetPending {
 			return nil, gorm.ErrRecordNotFound
@@ -755,7 +757,7 @@ func (s *HostKeyService) MarkResetWithGeneration(assetID uint, actor HostKeyActo
 	var srcPort int
 	var src *model.AssetHostKey
 	var pre model.AssetHostKey
-	err := s.db.Where("asset_id = ?", assetID).First(&pre).Error
+	err := s.db.Where(whereAssetID, assetID).First(&pre).Error
 	switch {
 	case err == nil:
 		if pre.ResetPending {
@@ -790,7 +792,7 @@ func (s *HostKeyService) MarkResetWithGeneration(assetID uint, actor HostKeyActo
 			return err
 		}
 		var own model.AssetHostKey
-		oerr := tx.Where("asset_id = ?", assetID).First(&own).Error
+		oerr := tx.Where(whereAssetID, assetID).First(&own).Error
 		switch {
 		case oerr == nil:
 			if own.ResetPending {
@@ -894,7 +896,7 @@ func (s *HostKeyService) Adopt(assetID uint, fingerprint string, actor HostKeyAc
 		previousFP, previousAlgo := hostKeyFingerprintNone, ""
 		var genBefore int64
 		var own model.AssetHostKey
-		err := tx.Where("asset_id = ?", assetID).First(&own).Error
+		err := tx.Where(whereAssetID, assetID).First(&own).Error
 		switch {
 		case err == nil:
 			previousFP, previousAlgo, genBefore = own.Fingerprint, own.Algorithm, own.TrustGeneration

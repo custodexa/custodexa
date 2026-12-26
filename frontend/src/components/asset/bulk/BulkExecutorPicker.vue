@@ -30,7 +30,7 @@
     </el-button>
   </small>
   <small v-else-if="resolved">{{
-    tr(resolved.deployable ? 'rowDeploy' : 'rowAttach', { account: resolved.username })
+    tr(resolved.deployable ? 'rowDeploy' : 'rowAttach', undefined, { account: resolved.username })
   }}</small>
   <small v-if="!requiredChoice && !readonly && picked?.deploy_block_reason">{{ tr(picked.deploy_block_reason + 'Reason') }}</small>
   <div
@@ -63,7 +63,7 @@
     >
       <span class="line"><span>#{{ c.id }} {{ c.name }}</span>
         <strong :class="{ deploy: c.deployable }">{{ tr(c.deployable ? 'deploy' : 'attach') }}</strong></span>
-      <small>{{ tr(c.binding_count ? 'used' : 'unused', { account: c.username, n: c.binding_count }, c.binding_count) }}</small>
+      <small>{{ tr(c.binding_count ? 'used' : 'unused', c.binding_count, { account: c.username, n: c.binding_count }) }}</small>
       <small
         v-if="c.deploy_block_reason"
         class="reason"
@@ -86,12 +86,9 @@
         {{ t('common.retry') }}
       </button>
     </footer>
-    <footer
-      v-else-if="row.protocol === 'ssh' && loading"
-      role="status"
-    >
+    <output v-else-if="row.protocol === 'ssh' && loading">
       {{ t('common.loading') }}
-    </footer>
+    </output>
     <footer v-else-if="row.protocol === 'ssh'">
       <a
         href="/credentials"
@@ -118,7 +115,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['pick', 'retry'])
 const { t } = useI18n()
-const tr = (key, params = {}, quantity) => t('assets.bulk.executor.' + key, params, quantity)
+const tr = (key, quantity, params = {}) => t('assets.bulk.executor.' + key, params, quantity)
 const placeholder = computed(() => props.requiredChoice ? t('executorHost.attach.pick') : tr('none'))
 const trigger = ref(null)
 const panel = ref(null)
@@ -204,7 +201,8 @@ async function show() {
 }
 .trigger.empty,
 small,
-footer {
+footer,
+output {
   color: var(--ot-text-secondary);
 }
 .trigger:disabled {
@@ -234,7 +232,8 @@ svg {
   flex-shrink: 0;
 }
 small,
-footer {
+footer,
+output {
   display: block;
   font-size: 12px;
   line-height: 1.5;
@@ -276,7 +275,8 @@ button:is(:focus, :hover) .reason {
 .deploy {
   color: var(--ot-success);
 }
-footer {
+footer,
+output {
   border-top: 1px solid var(--ot-border);
   padding: 8px;
 }

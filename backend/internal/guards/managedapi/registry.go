@@ -211,6 +211,7 @@ const (
 )
 
 const prefix = "/api/v1"
+const assetExecutorPath = "/assets/:id/executor"
 
 func r(method, path string) string { return method + " " + prefix + path }
 
@@ -741,9 +742,9 @@ var attributions = map[string]Attribution{
 	r("POST", "/assets/tags/delete"): unmanaged("asset_tags"),
 	r("POST", "/assets/tags/rename"): unmanaged("asset_tags"),
 
-	r("GET", "/assets/:id/executor"):              unmanaged("asset_executor"),
-	r("PUT", "/assets/:id/executor"):              unmanaged("asset_executor"),
-	r("DELETE", "/assets/:id/executor"):           unmanaged("asset_executor"),
+	r("GET", assetExecutorPath):                   unmanaged("asset_executor"),
+	r("PUT", assetExecutorPath):                   unmanaged("asset_executor"),
+	r("DELETE", assetExecutorPath):                unmanaged("asset_executor"),
 	r("GET", "/assets/:id/executor/login-check"):  unmanaged("asset_executor"),
 	r("POST", "/assets/:id/executor/login-check"): unmanaged("asset_executor"),
 	r("GET", "/assets/:id/executor/public-key"):   unmanaged("asset_executor"),

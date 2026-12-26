@@ -1,6 +1,6 @@
 <template>
   <section data-test="executor-summary">
-    <b>{{ tr(remaining ? 'partial' : 'all', { n: count }, count) }}</b>
+    <b>{{ tr(remaining ? 'partial' : 'all', count, { n: count }) }}</b>
     <p>{{ tr('summary') }}</p>
     <table>
       <thead>
@@ -33,7 +33,7 @@
         </tr>
       </tbody>
     </table>
-    <p>{{ tr(!remaining ? 'allNote' : nonSSH ? 'partialNote' : 'partialNoRdp', { n: remaining, m: nonSSH }, remaining) }}</p>
+    <p>{{ tr(!remaining ? 'allNote' : nonSSH ? 'partialNote' : 'partialNoRdp', remaining, { n: remaining, m: nonSSH }) }}</p>
   </section>
   <el-dialog
     :model-value="confirming"
@@ -58,11 +58,11 @@
         class="changed"
         role="alert"
       >
-        <b>{{ tr(g.password ? 'changedPassword' : 'changedKey', { id: '#' + g.id }) }}</b>
-        <p>{{ tr('changedBody', { from: before[g.id], to: g.count }) }}</p>
+        <b>{{ tr(g.password ? 'changedPassword' : 'changedKey', undefined, { id: '#' + g.id }) }}</b>
+        <p>{{ tr('changedBody', undefined, { from: before[g.id], to: g.count }) }}</p>
       </div>
       <b>#{{ g.id }} {{ g.name }} · {{ g.username }}</b>
-      <p>{{ tr(g.password ? 'password' : 'key', g) }}</p>
+      <p>{{ tr(g.password ? 'password' : 'key', undefined, g) }}</p>
       <p>{{ t('assetExecutor.sharedConfirm.' + (g.password ? 'leakPassword' : 'leakKey'), g, g.count) }}</p>
       <template v-if="g.password">
         <p>{{ t('assetExecutor.sharedConfirm.rotateSend', g, g.count) }}</p>
@@ -109,7 +109,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['cancel', 'submit', 'closed'])
 const { t } = useI18n()
-const tr = (key, params = {}, quantity) => t('assets.bulk.executor.' + key, params, quantity)
+const tr = (key, quantity, params = {}) => t('assets.bulk.executor.' + key, params, quantity)
 const ack = ref({})
 const groups = computed(() => {
   const byId = new Map()

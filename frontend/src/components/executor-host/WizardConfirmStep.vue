@@ -167,8 +167,10 @@ const summary = computed(() => {
     ]
   }
   if (f.action !== 'verify') {
-    rows.push({ key: 'login', label: t(`${S}.login`), value: t('executorHost.login.batch') })
-    rows.push({ key: 'key', label: t(`${S}.key`), value: fromImport ? t('assets.bulk.executor.existing', props.importContext) : keyText() })
+    rows.push(
+      { key: 'login', label: t(`${S}.login`), value: t('executorHost.login.batch') },
+      { key: 'key', label: t(`${S}.key`), value: fromImport ? t('assets.bulk.executor.existing', props.importContext) : keyText() },
+    )
   }
   if (f.action === 'provision') {
     if (f.keySource === 'generate_shared' && f.ownerPath) rows.push({ key: 'owner', label: t(`${S}.owner`), value: f.ownerPath })

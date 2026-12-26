@@ -79,6 +79,8 @@ func RouteScopeDeclarations() []RouteScopeDecl {
 	const credWrites = "憑證管理服務（交易內以憑證歸屬與明確目標資產判定）"
 	const credOwnershipBatch = "憑證批次改歸（逐筆以歸屬判定，整批原子）"
 	const assetMountSource = "資產建立的掛載來源（交易內以憑證歸屬判定）"
+	const assetImportPreviewPath = "/api/v1/assets/import/preview"
+	const assetImportPath = "/api/v1/assets/import"
 	const assetImportRows = "資產批次新增的逐列範圍（預檢逐列判定，提交於交易內重算）"
 	const assetBatch = "資產批次服務（批次交易內逐列判定，搬移另判目的節點）"
 	const ruleWrites = "授權規則寫入服務（交易內重解主體並判定）"
@@ -158,16 +160,16 @@ func RouteScopeDeclarations() []RouteScopeDecl {
 		{Method: "GET", Path: "/api/v1/credentials/:id", Source: ReqSourcePerm, Perm: PermCredentialView, Kind: ScopeDeclServiceRead, Owner: credRead},
 		{Method: "GET", Path: "/api/v1/credentials/:id/rotations/:rid", Source: ReqSourcePerm, Perm: PermCredentialView, Kind: ScopeDeclServiceRead, Owner: credRead},
 		{Method: "POST", Path: "/api/v1/assets", Source: ReqSourceFields, Perm: PermCredentialBind, Field: "credential_id", Kind: ScopeDeclServiceTx, Owner: assetMountSource},
-		{Method: "POST", Path: "/api/v1/assets/import/preview", Source: ReqSourceFields, Perm: PermAssetExecutorManage, Field: "executor_credential_id", Kind: ScopeDeclServiceRead, Owner: assetImportRows},
-		{Method: "POST", Path: "/api/v1/assets/import/preview", Source: ReqSourceFields, Perm: PermCredentialBind, Field: "credential_id", Kind: ScopeDeclServiceRead, Owner: assetImportRows},
-		{Method: "POST", Path: "/api/v1/assets/import", Source: ReqSourceFields, Perm: PermAssetExecutorManage, Field: "executor_credential_id", Kind: ScopeDeclServiceTx, Owner: assetImportRows},
-		{Method: "POST", Path: "/api/v1/assets/import", Source: ReqSourceFields, Perm: PermCredentialBind, Field: "credential_id", Kind: ScopeDeclServiceTx, Owner: assetImportRows},
-		{Method: "POST", Path: "/api/v1/assets/import/preview", Source: ReqSourcePerm, Perm: PermAssetCreate, Kind: ScopeDeclServiceRead, Owner: importEntry},
-		{Method: "POST", Path: "/api/v1/assets/import", Source: ReqSourcePerm, Perm: PermAssetCreate, Kind: ScopeDeclServiceTx, Owner: importEntry},
+		{Method: "POST", Path: assetImportPreviewPath, Source: ReqSourceFields, Perm: PermAssetExecutorManage, Field: "executor_credential_id", Kind: ScopeDeclServiceRead, Owner: assetImportRows},
+		{Method: "POST", Path: assetImportPreviewPath, Source: ReqSourceFields, Perm: PermCredentialBind, Field: "credential_id", Kind: ScopeDeclServiceRead, Owner: assetImportRows},
+		{Method: "POST", Path: assetImportPath, Source: ReqSourceFields, Perm: PermAssetExecutorManage, Field: "executor_credential_id", Kind: ScopeDeclServiceTx, Owner: assetImportRows},
+		{Method: "POST", Path: assetImportPath, Source: ReqSourceFields, Perm: PermCredentialBind, Field: "credential_id", Kind: ScopeDeclServiceTx, Owner: assetImportRows},
+		{Method: "POST", Path: assetImportPreviewPath, Source: ReqSourcePerm, Perm: PermAssetCreate, Kind: ScopeDeclServiceRead, Owner: importEntry},
+		{Method: "POST", Path: assetImportPath, Source: ReqSourcePerm, Perm: PermAssetCreate, Kind: ScopeDeclServiceTx, Owner: importEntry},
 		{Method: "PUT", Path: "/api/v1/assets/:id", Source: ReqSourceFields, Perm: PermAccessPolicyManage, Field: "access_policy", Kind: ScopeDeclServiceTx, Owner: policyUpdate},
 		{Method: "POST", Path: "/api/v1/assets", Source: ReqSourceFields, Perm: PermAccessPolicyManage, Field: "access_policy", Kind: ScopeDeclServiceTx, Owner: policyCreate},
-		{Method: "POST", Path: "/api/v1/assets/import/preview", Source: ReqSourceFields, Perm: PermAccessPolicyManage, Field: "access_policy", Kind: ScopeDeclServiceRead, Owner: policyImport},
-		{Method: "POST", Path: "/api/v1/assets/import", Source: ReqSourceFields, Perm: PermAccessPolicyManage, Field: "access_policy", Kind: ScopeDeclServiceTx, Owner: policyImport},
+		{Method: "POST", Path: assetImportPreviewPath, Source: ReqSourceFields, Perm: PermAccessPolicyManage, Field: "access_policy", Kind: ScopeDeclServiceRead, Owner: policyImport},
+		{Method: "POST", Path: assetImportPath, Source: ReqSourceFields, Perm: PermAccessPolicyManage, Field: "access_policy", Kind: ScopeDeclServiceTx, Owner: policyImport},
 		{Method: "GET", Path: "/api/v1/assets/access-policy-overrides", Source: ReqSourcePerm, Perm: PermAccessPolicyManage, Kind: ScopeDeclListProjection, Owner: policyList},
 	}
 	// 改密路由：基本要求皆為 changesecret:manage，範圍由各服務判定

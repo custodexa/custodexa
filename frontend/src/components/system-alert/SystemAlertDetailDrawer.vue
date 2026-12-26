@@ -711,7 +711,7 @@ const DELIVERY_STATES = ['pending', 'retrying', 'delivered', 'abandoned']
 const PRIVILEGE_TYPES = ['self_privilege_increased', 'self_privilege_decreased']
 // 以 API token 掛載既有憑證：類型鍵與掛載方式（entry）的值域
 const ATTACH_TYPE = 'api_token_credential_attached'
-const ATTACH_ENTRIES = ['asset_create', 'account_create', 'bind', 'rebind', 'import', 'executor_set', 'executor_rebind', 'host_job']
+const ATTACH_ENTRIES = new Set(['asset_create', 'account_create', 'bind', 'rebind', 'import', 'executor_set', 'executor_rebind', 'host_job'])
 // 共用磁碟空間不足：由系統檢查時產生，不是誰的操作，也沒有對應的操作日誌
 const SHARED_DRIVE_TYPE = 'shared_drive_low_space'
 
@@ -747,11 +747,11 @@ const assetTargetName = (d) =>
   d.target_kind === 'asset' && [ATTACH_TYPE, FIRST_TRUST_TYPE, SECRET_TYPE].includes(d.alert_type) ? d.params?.asset_name || '' : ''
 
 // 目標：種類以文字呈現，識別附在後面；未知種類原樣顯示
-const TARGET_KINDS = ['executor_host_job', 'asset', 'credential', 'user', 'user_group', 'role_mapping', 'role', 'identity_source', 'notification_channel', 'session', 'system_setting']
+const TARGET_KINDS = new Set(['executor_host_job', 'asset', 'credential', 'user', 'user_group', 'role_mapping', 'role', 'identity_source', 'notification_channel', 'session', 'system_setting'])
 const targetText = computed(() => {
   const d = detail.value
   if (!d || !d.target_kind) return t('systemAlerts.detail.none')
-  const kind = TARGET_KINDS.includes(d.target_kind) ? t(`systemAlerts.targetKinds.${d.target_kind}`) : d.target_kind
+  const kind = TARGET_KINDS.has(d.target_kind) ? t(`systemAlerts.targetKinds.${d.target_kind}`) : d.target_kind
   const named = targetName(d) || assetTargetName(d)
   if (named && d.target_id && d.target_id !== '0') {
     return t('systemAlerts.detail.targetNamed', { name: named, kind, id: d.target_id })
@@ -967,7 +967,7 @@ const attach = computed(() => {
   const p = d.params || {}
   const actor = d.actor || p.actor || ''
   const validId = /^[1-9][0-9]*$/.test(String(d.target_id ?? ''))
-  const entry = ATTACH_ENTRIES.includes(p.entry) ? t(`systemAlerts.detail.attachEntries.${p.entry}`) : p.entry || ''
+  const entry = ATTACH_ENTRIES.has(p.entry) ? t(`systemAlerts.detail.attachEntries.${p.entry}`) : p.entry || ''
   const base = { token: p.token_name || '', entry }
   const executor = ['executor_set', 'executor_rebind'].includes(p.entry)
   if (p.entry === 'host_job') {

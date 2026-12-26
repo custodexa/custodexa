@@ -10,7 +10,7 @@ const labels = {
   host_job: 'SharedJob',
   import: 'SharedImport',
 }
-const text = (key, args = {}, quantity) => t('systemAlerts.detail.' + key, args, quantity)
+const text = (key, quantity, args = {}) => t('systemAlerts.detail.' + key, args, quantity)
 
 export function executorLink(d, scenario) {
   const id = String(d.target_id || '')
@@ -27,7 +27,7 @@ export function executorLink(d, scenario) {
     return d.target_kind === 'executor_host_job' &&
       id === d.params.job_id &&
       canEnter(ENTRY_RULES['/executor-host-jobs'])
-      ? { to: '/executor-host-jobs/' + id, text: text('attachViewJob', { job_id: id }) }
+      ? { to: '/executor-host-jobs/' + id, text: text('attachViewJob', undefined, { job_id: id }) }
       : null
   }
   return d.target_kind === 'asset' && canEnter(ENTRY_RULES['/assets'])
@@ -63,21 +63,21 @@ export function executorSecretAlert(d) {
   add('attachToken', p.token_name)
   if (job) add('firstTrustJob', '#' + p.job_id + ' ' + params.action)
   if (job || batch)
-    add(job ? 'inlineSecretJobAssets' : 'inlineSecretImportAssets', text('count', { count: p.asset_count }))
+    add(job ? 'inlineSecretJobAssets' : 'inlineSecretImportAssets', text('count', undefined, { count: p.asset_count }))
   else add('attachAsset', p.asset_name)
-  if (batch) add('inlineSecretImportCredentials', text('attachCredentialCountValue', { count: p.credential_count }))
+  if (batch) add('inlineSecretImportCredentials', text('attachCredentialCountValue', undefined, { count: p.credential_count }))
   else {
     if (p.source === 'shared_credential') add('inlineSecretCredential', p.credential_name)
     add('inlineSecretType', params.secret_type)
   }
   if (['inline', 'convert', 'shared_credential'].includes(p.source))
-    add('inlineSecretSource', text('inlineSecretSources.' + p.source, params))
+    add('inlineSecretSource', text('inlineSecretSources.' + p.source, undefined, params))
   if (!job && ['set', 'replace', 'import'].includes(p.change))
     add('inlineSecretChange', text('inlineSecretChanges.' + p.change))
   return {
     rows,
     link: executorLink(d, scenario),
-    summary: text('inlineSecretSummary' + labels[scenario], params, Number(p.asset_count)),
+    summary: text('inlineSecretSummary' + labels[scenario], Number(p.asset_count), params),
     warnTitle: text('inlineSecretWarnTitle' + title),
     warnBody: text('inlineSecretWarnBody' + body),
   }

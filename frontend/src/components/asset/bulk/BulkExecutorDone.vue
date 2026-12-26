@@ -11,29 +11,28 @@
     </p>
     <template v-else>
       <p>{{ tr('intro') }}</p>
-      <div
+      <output
         v-if="latest"
         class="submitted"
-        role="status"
       >
         <JobLink
           :id="latest.id"
-          :text="tr('progress', latest, latest.n)"
+          :text="tr('progress', latest.n, latest)"
         />
-      </div>
+      </output>
       <section
         v-for="g in groups"
         :key="g.id"
       >
-        <strong>{{ tr(g.c ? 'attached' : 'missing', { n: g.assets.length, account: g.c?.username }, g.assets.length) }}</strong>
+        <strong>{{ tr(g.c ? 'attached' : 'missing', g.assets.length, { n: g.assets.length, account: g.c?.username }) }}</strong>
         <span
           v-if="g.c"
           class="badge"
           :class="{ deploy: g.c.deployable }"
         >{{ tr(g.c.deployable ? 'deploy' : 'attach') }}</span>
-        <p>{{ g.c ? tr('source', { id: '#' + g.id, name: g.c.name }) : tr('missingNote') }}</p>
+        <p>{{ g.c ? tr('source', undefined, { id: '#' + g.id, name: g.c.name }) : tr('missingNote') }}</p>
         <div class="selection">
-          {{ tr(g.selected.length === g.assets.length ? 'whole' : 'selected', { n: g.selected.length }) }}
+          {{ tr(g.selected.length === g.assets.length ? 'whole' : 'selected', undefined, { n: g.selected.length }) }}
           <el-button
             link
             type="primary"
@@ -83,7 +82,7 @@
                     v-for="job in jobs[a.id]"
                     :id="job.id"
                     :key="job.id"
-                    :text="tr('sent', job)"
+                    :text="tr('sent', undefined, job)"
                   />
                 </td>
               </tr>
@@ -95,12 +94,12 @@
             v-for="option in actions(g)"
             :key="option.title"
           >
-            <b>{{ tr(option.title, { account: g.c?.username }) }}</b>
+            <b>{{ tr(option.title, undefined, { account: g.c?.username }) }}</b>
             <p
               v-for="line in option.notes"
               :key="line"
             >
-              {{ tr(line, { account: g.c?.username }) }}
+              {{ tr(line, undefined, { account: g.c?.username }) }}
             </p>
             <el-button
               v-if="option.action"
@@ -108,13 +107,13 @@
               :disabled="!g.selected.length"
               @click="launch(g, option.action, $event)"
             >
-              {{ tr(option.action, { n: g.selected.length }) }}
+              {{ tr(option.action, undefined, { n: g.selected.length }) }}
             </el-button>
           </article>
         </div>
       </section>
       <p v-if="nonSSH">
-        {{ tr('nonSSH', { n: nonSSH }, nonSSH) }}
+        {{ tr('nonSSH', nonSSH, { n: nonSSH }) }}
       </p>
       <p>{{ tr('close') }}</p>
       <HostBatchWizard
@@ -136,7 +135,7 @@ import JobLink from '@/components/executor-host/JobLink.vue'
 import { actionLabel } from '@/utils/executorHostText'
 const props = defineProps({ results: { type: Array, required: true } })
 const { t } = useI18n()
-const tr = (key, params = {}, quantity) => t('assets.bulk.executor.' + key, params, quantity)
+const tr = (key, quantity, params = {}) => t('assets.bulk.executor.' + key, params, quantity)
 const allowed = computed(() => can('asset:executor-manage'))
 const nonSSH = props.results.filter((a) => a.protocol !== 'ssh').length
 function buildGroups() {
@@ -194,7 +193,14 @@ function launch(g, action, event) {
 function submitted(job) {
   const action = actionLabel(context.value.action)
   latest.value = { id: job.id, action, kind: context.value.action, n: ids.value.length }
-  for (const id of ids.value) (jobs.value[id] ??= []).push(latest.value)
+  for (const id of ids.value) {
+    let history = jobs.value[id]
+    if (history == null) {
+      history = []
+      jobs.value[id] = history
+    }
+    history.push(latest.value)
+  }
   const g = groups.value.find((group) => group.assets.some((a) => a.id === ids.value[0]))
   g.selected = g.assets.filter((a) => !jobs.value[a.id]).map((a) => a.id)
   open.value = false
@@ -230,6 +236,7 @@ p {
   color: var(--ot-success);
 }
 .submitted {
+  display: block;
   padding: 10px 12px;
   border: 1px solid var(--ot-success);
   border-radius: var(--ot-radius-md);

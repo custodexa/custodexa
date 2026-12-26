@@ -17,6 +17,8 @@ import (
 	"github.com/custodexa/backend/pkg/gatewayapi"
 )
 
+const whereJobIDAndStatus = "job_id = ? AND status = ?"
+
 // 工作的取消與重試。
 //
 // 重試開一個新工作，走與送出相同的交易與全部判定。哪些步驟已完成看原項目記下的步驟結果，不看資產現在的佈署狀態：
@@ -404,7 +406,7 @@ func (s *ExecutorHostJobService) tokenMayCancel(ctx context.Context, db *gorm.DB
 		return false, nil
 	}
 	var outside int64
-	if err := db.Model(&model.ExecutorHostJobItem{}).Where("job_id = ? AND status = ?", job.ID, model.ExecutorHostItemQueued).
+	if err := db.Model(&model.ExecutorHostJobItem{}).Where(whereJobIDAndStatus, job.ID, model.ExecutorHostItemQueued).
 		Where("asset_id NOT IN (?)", v.reach.AssetIDs).Count(&outside).Error; err != nil {
 		return false, fmt.Errorf("判定取消的範圍失敗: %w", err)
 	}
@@ -440,7 +442,7 @@ func (s *ExecutorHostJobService) Cancel(ctx context.Context, jobID uint) (*Execu
 		}
 		userID, username := model.UserFromContext(ctx)
 		now := time.Now()
-		res := tx.Model(&model.ExecutorHostJobItem{}).Where("job_id = ? AND status = ?", jobID, model.ExecutorHostItemQueued).
+		res := tx.Model(&model.ExecutorHostJobItem{}).Where(whereJobIDAndStatus, jobID, model.ExecutorHostItemQueued).
 			Updates(map[string]any{"status": model.ExecutorHostItemCancelled, "reason_code": model.ExecutorHostCancelledByUser, "ended_at": now})
 		if res.Error != nil {
 			return fmt.Errorf("取消排隊中的項目失敗: %w", res.Error)
@@ -465,7 +467,7 @@ func (s *ExecutorHostJobService) Cancel(ctx context.Context, jobID uint) (*Execu
 	var job model.ExecutorHostJob
 	var running int64
 	if err := errors.Join(s.db.First(&job, jobID).Error, s.db.Model(&model.ExecutorHostJobItem{}).
-		Where("job_id = ? AND status = ?", jobID, model.ExecutorHostItemRunning).Count(&running).Error); err != nil {
+		Where(whereJobIDAndStatus, jobID, model.ExecutorHostItemRunning).Count(&running).Error); err != nil {
 		return nil, fmt.Errorf("讀取取消後的工作失敗: %w", err)
 	}
 	out.Status, out.RunningCount = job.Status, int(running)

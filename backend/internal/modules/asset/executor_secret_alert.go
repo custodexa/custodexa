@@ -12,6 +12,8 @@ import (
 	"github.com/custodexa/backend/internal/modules/audit/port"
 )
 
+const whereID = "id = ?"
+
 // 以 API token 設定專用帳號的系統告警。
 //
 // 判準是這把秘密是不是只有平台持有：平台當場產生的不產生告警；引用平台產生的共用憑證，與掛載既有憑證同一類；
@@ -50,7 +52,7 @@ func versionSecretKind(v *model.CredentialSecretVersion) string {
 func credentialVersion(tx *gorm.DB, id *uint) (*model.CredentialSecretVersion, error) {
 	var rows []model.CredentialSecretVersion
 	if id != nil {
-		if err := tx.Where("id = ?", *id).Limit(1).Find(&rows).Error; err != nil {
+		if err := tx.Where(whereID, *id).Limit(1).Find(&rows).Error; err != nil {
 			return nil, fmt.Errorf("查詢憑證版本失敗: %w", err)
 		}
 	}
@@ -98,7 +100,7 @@ func (r credentialAttachRequest) raiseExecutorSet(sink port.SystemAlertSink, tx 
 			return nil
 		}
 		var cred model.Credential
-		if err := tx.Select("id", "name").Where("id = ?", result.CredentialID).First(&cred).Error; err != nil {
+		if err := tx.Select("id", "name").Where(whereID, result.CredentialID).First(&cred).Error; err != nil {
 			return fmt.Errorf("查詢專用帳號的憑證失敗: %w", err)
 		}
 		if platformHeldVersion(version) {
@@ -119,7 +121,7 @@ func (r credentialAttachRequest) raiseHostJob(sink port.SystemAlertSink, tx *gor
 		return nil
 	}
 	var cred model.Credential
-	if err := tx.Select("id", "name", "current_version_id").Where("id = ?", *job.SharedCredentialID).First(&cred).Error; err != nil {
+	if err := tx.Select("id", "name", "current_version_id").Where(whereID, *job.SharedCredentialID).First(&cred).Error; err != nil {
 		return fmt.Errorf("查詢工作的共用憑證失敗: %w", err)
 	}
 	version, err := credentialVersion(tx, cred.CurrentVersionID)

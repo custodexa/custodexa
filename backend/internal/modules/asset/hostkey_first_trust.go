@@ -122,7 +122,7 @@ func refreshHostKeyAddress(db *gorm.DB, rec *model.AssetHostKey, host string, di
 	if host == "" || dialPort <= 0 || rec.Host == host && rec.Port == dialPort {
 		return nil
 	}
-	if err := db.Model(&model.AssetHostKey{}).Where("id = ?", rec.ID).
+	if err := db.Model(&model.AssetHostKey{}).Where(whereID, rec.ID).
 		Updates(map[string]any{"host": host, "port": dialPort}).Error; err != nil {
 		return fmt.Errorf("host key 位址更新失敗: %w", err)
 	}
@@ -239,7 +239,7 @@ func (s *HostKeyService) traceTrust(tx *gorm.DB, dc HostKeyDialContext, host str
 func currentAddressSetter(tx *gorm.DB, assetID uint) (*HostKeyAddressSetter, error) {
 	var a model.Asset
 	if err := tx.Unscoped().Select("id", "address_token_id", "address_token_name", "address_token_at").
-		Where("id = ?", assetID).Limit(1).Find(&a).Error; err != nil {
+		Where(whereID, assetID).Limit(1).Find(&a).Error; err != nil {
 		return nil, fmt.Errorf("查詢資產的位址設定者失敗: %w", err)
 	}
 	return HostKeyAddressSetterOf(&a), nil
@@ -280,7 +280,7 @@ func (t *hostKeyTrust) recordOnItem(tx *gorm.DB) error {
 		}
 	}
 	var item model.ExecutorHostJobItem
-	if err := tx.Select("id", "job_id", "first_connection").Where("id = ?", id).First(&item).Error; err != nil {
+	if err := tx.Select("id", "job_id", "first_connection").Where(whereID, id).First(&item).Error; err != nil {
 		return fmt.Errorf("查詢主機動作的項目失敗: %w", err)
 	}
 	t.item, t.lateItem = &item, item.FirstConnection == nil || !*item.FirstConnection
@@ -307,7 +307,7 @@ func recordHostItemDecision(db *gorm.DB, itemID uint, outcome HostKeyOutcome) er
 // assetNameIn 寫入當下的資產名稱，已刪除的照樣查得到；查無時為空字串。
 func assetNameIn(tx *gorm.DB, id uint) (string, error) {
 	var a model.Asset
-	if err := tx.Unscoped().Select("id", "name").Where("id = ?", id).Limit(1).Find(&a).Error; err != nil {
+	if err := tx.Unscoped().Select("id", "name").Where(whereID, id).Limit(1).Find(&a).Error; err != nil {
 		return "", fmt.Errorf("查詢資產名稱失敗: %w", err)
 	}
 	return a.Name, nil
@@ -422,7 +422,7 @@ func (t *hostKeyTrust) setterParams(params map[string]string) {
 // 送出後才成為第一次連線的那一則只說得出觸發的這一台。
 func (s *HostKeyService) firstTrustJobParams(tx *gorm.DB, t *hostKeyTrust, params map[string]string) error {
 	var job model.ExecutorHostJob
-	if err := tx.Select("id", "action", "item_count", "first_connection_total", "created_at").Where("id = ?", t.item.JobID).First(&job).Error; err != nil {
+	if err := tx.Select("id", "action", "item_count", "first_connection_total", "created_at").Where(whereID, t.item.JobID).First(&job).Error; err != nil {
 		return fmt.Errorf("查詢主機動作的工作失敗: %w", err)
 	}
 	params["job_id"], params["action"], params["item_count"] = formatUint(job.ID), job.Action, strconv.Itoa(job.ItemCount)

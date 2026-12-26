@@ -12,6 +12,7 @@ import { tokenStopText, jobMeta } from '@/utils/executorHostJobView'
 import { TOKEN_REASONS } from '@/constants/executorHostJobs'
 import { hostAuditInfo, hostAuditSummary, hostAuditFields, hostClientIP } from '@/utils/executorHostAudit'
 import { LOCALES, httpError, makeJob, retryGroup, setLocale, stubObservers } from './fixture'
+import AttachOptions from '../AttachOptions.vue'
 import AttachResults from '../AttachResults.vue'
 import HostBatchWizard from '../HostBatchWizard.vue'
 import JobNotices from '../JobNotices.vue'
@@ -76,6 +77,26 @@ beforeEach(() => {
     ],
   })
 })
+it('掛載選項的帳號與台數正確，每個標籤各自指向唯讀欄位', async () => {
+  setLocale('en-US')
+  const credential = { id: 41, username: 'ops', binding_count: 2 }
+  const first = await open(AttachOptions, { credential })
+  const second = await open(AttachOptions, { credential })
+  for (const panel of [first, second]) {
+    expect(panel.get('p').text()).toContain('Account ops · used on 2 hosts')
+    const input = panel.get('[data-test="attach-account"]').element
+    expect(panel.get('label[for]').element.control).toBe(input)
+  }
+})
+
+it('已受理的盤點按中斷台數選句', async () => {
+  setLocale('en-US')
+  const panel = await open(AttachResults, {
+    job: job({ attach_counts: { inventory_started: 3 }, inventory_interrupted: 2 }),
+  })
+  expect(panel.get('[data-test="result-inventory_started"]').text()).toContain('2 of them were interrupted')
+})
+
 it.each(['password', 'private_key'])(
   '4.2 %s 重試保留選取，改選後總台數確認作廢，再確認才送新數字',
   async (secret_type) => {

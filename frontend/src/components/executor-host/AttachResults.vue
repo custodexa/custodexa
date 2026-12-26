@@ -3,7 +3,7 @@
     <table>
       <thead>
         <tr>
-          <th>{{ tr('result', { n: job.item_count }) }}</th>
+          <th>{{ tr('result', undefined, { n: job.item_count }) }}</th>
           <th>{{ tr('count') }}</th>
           <th>{{ tr('next') }}</th>
         </tr>
@@ -31,7 +31,7 @@
                 :data-test="'attach-verify-' + row.key"
                 @click="launch(row, 'verify')"
               >
-                {{ tr('verify', { n: row.ids.length }) }}
+                {{ tr('verify', undefined, { n: row.ids.length }) }}
               </el-button>
               <el-button
                 v-if="credential?.deployable"
@@ -39,7 +39,7 @@
                 :data-test="'attach-redeploy-' + row.key"
                 @click="launch(row, 'redeploy')"
               >
-                {{ tr('redeploy', { n: row.ids.length }) }}
+                {{ tr('redeploy', undefined, { n: row.ids.length }) }}
               </el-button>
               <p v-if="credential?.secret_type === 'password' && row.key === 'login_failed'">
                 {{ tr('passwordNote') }}
@@ -74,7 +74,7 @@ import HostBatchWizard from './HostBatchWizard.vue'
 const props = defineProps({ job: { type: Object, required: true } })
 const emit = defineEmits(['submitted'])
 const { t } = useI18n()
-const tr = (k, p = {}, quantity) => t('executorHost.attach.' + k, p, quantity)
+const tr = (k, quantity, p = {}) => t('executorHost.attach.' + k, p, quantity)
 const counts = computed(() => props.job.attach_counts)
 const credential = computed(() => props.job.attach_credential)
 function cancelNote(job) {
@@ -101,7 +101,7 @@ const rows = computed(() => {
     row('pending'),
     row('inventory_started', [
       tr('started'),
-      job.inventory_interrupted > 0 && tr('interruptedScan', { n: job.inventory_interrupted }, job.inventory_interrupted),
+      job.inventory_interrupted > 0 && tr('interruptedScan', job.inventory_interrupted, { n: job.inventory_interrupted }),
     ]),
     row('inventory_not_accepted', [tr('notAccepted')], 'retryInventory'),
     row('inventory_cancelled', [tr('cancelledScan')], 'scanAgain'),
@@ -130,7 +130,7 @@ function launch(row, action) {
   open.value = true
 }
 function submitted(job) {
-  ElMessage.success(tr('sent', { id: job.id, n: context.value.n, action: actionLabel(context.value.action) }, context.value.n))
+  ElMessage.success(tr('sent', context.value.n, { id: job.id, n: context.value.n, action: actionLabel(context.value.action) }))
   emit('submitted', job)
 }
 </script>

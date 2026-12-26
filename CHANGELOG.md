@@ -2,6 +2,28 @@
 
 All notable changes to Custodexa will be documented in this file.
 
+## 1.30.1 — code cleanup, no change in behavior (2026-12-27)
+
+No schema change. A 1.30.0 package deployment upgrades with `custodexa.sh upgrade 1.30.1` and
+runs no migration. A 1.17.x to 1.29.x package deployment can upgrade straight to 1.30.1; that
+upgrade runs the migrations of the releases in between, so read "What you need to do" in the 1.30.0
+notes below, and in the notes of each release in between, before you start.
+
+If you already run 1.30.0, there is no need to hurry: this release fixes no fault and closes no
+vulnerability.
+
+### What you need to do
+
+- Nothing when you come from 1.30.0.
+
+### Changes
+
+- Code that a static analysis of 1.30.0 marked as harder to maintain is tidied: repeated strings,
+  the order of function parameters, and the markup of status messages and one form label in the
+  bastion service account screens. The screens, the API and the permissions stay the same.
+
+The known limitations of 1.30.0 still apply.
+
 ## 1.30.0 — bastion service accounts through API tokens, imports and shared credentials (2026-12-26)
 
 Schema change. 1.30.0 adds two migrations. They add columns that may be empty and change checks; no

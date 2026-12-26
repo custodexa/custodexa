@@ -11,12 +11,9 @@
     >
       {{ description }}
     </p>
-    <div
-      v-if="loading"
-      role="status"
-    >
+    <output v-if="loading">
       {{ t('executorHost.firstTrust.loading') }}
-    </div>
+    </output>
     <div
       v-else-if="failed"
       role="alert"
@@ -157,6 +154,7 @@ watch([() => props.job.id, count, page], load, { immediate: true })
 </script>
 
 <style scoped>
+output { display: block; }
 .trust {
   min-width: 0;
   padding: var(--ot-space-md);

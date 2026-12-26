@@ -1,7 +1,7 @@
 import { t, te } from '@/i18n'
 import { joinSentences, reasonView } from './executorHostText'
 
-const tr = (key, params = {}, quantity) => t('executorHost.attach.' + key, params, quantity)
+const tr = (key, quantity, params = {}) => t('executorHost.attach.' + key, params, quantity)
 export const attachPassed = (c) =>
   (c.inventory_started || 0) + (c.inventory_not_accepted || 0) + (c.inventory_cancelled || 0)
 export const attachDone = (c) => attachPassed(c) + (c.login_failed || 0) + (c.untested || 0)
@@ -14,17 +14,17 @@ export function attachReason(code) {
 
 export function attachRetry(job, total) {
   const key = !job.shared_credential_hidden && job.shared_credential?.name
-  const lines = [{ text: tr(key ? 'reuse' : 'hidden', { key }) }]
+  const lines = [{ text: tr(key ? 'reuse' : 'hidden', undefined, { key }) }]
   if (job.api_token) lines.push({ text: t('executorHost.token.byYou') })
   const first = total('attach_count')
   if (first)
     lines.push({
       text: tr(
         !job.run_login_check ? 'retryOnly' : first === total('count') ? 'retryAttachAll' : 'retryAttachSome',
+        first,
         {
           n: first,
-        },
-        first
+        }
       ),
     })
   const check = total('check_only_count')
@@ -34,7 +34,7 @@ export function attachRetry(job, total) {
     ['already_accepted_count', 'retryDone'],
   ]) {
     const n = total(field)
-    if (n) lines.push({ text: tr(k, { n }, n) })
+    if (n) lines.push({ text: tr(k, n, { n }) })
   }
   return lines
 }
@@ -45,9 +45,9 @@ export function attachStop(job) {
   if (job.status === 'completed') flight = passed == null ? 'flightDone' : passed === 0 ? 'nonePassed' : 'somePassed'
   const id = job.shared_credential?.id
   return {
-    title: tr('stop', { n }),
-    what: id && !job.shared_credential_hidden ? tr('stopBody', { id: '#' + id }) : t('executorHost.job.stop.why'),
-    next: k ? tr(flight, { k, m: passed }, k) : '',
+    title: tr('stop', undefined, { n }),
+    what: id && !job.shared_credential_hidden ? tr('stopBody', undefined, { id: '#' + id }) : t('executorHost.job.stop.why'),
+    next: k ? tr(flight, k, { k, m: passed }) : '',
   }
 }
 
@@ -60,13 +60,13 @@ export function attachEnd(job) {
   const success =
     a === n && (!job.run_login_check || c.inventory_started === a) && !job.counts?.failed && !job.counts?.interrupted
   if (!job.run_login_check && success && !job.out_of_scope_asset_count && job.account_name)
-    return { title: tr('complete', { n, account: job.account_name }, n), hint: tr('completeHint'), tone: 'success' }
+    return { title: tr('complete', n, { n, account: job.account_name }), hint: tr('completeHint'), tone: 'success' }
   return {
     title: job.run_login_check
-      ? tr('end', { n, m, a, p })
+      ? tr('end', undefined, { n, m, a, p })
       : c.attach_failed
-        ? tr('onlyFailed', { n, a, failed: c.attach_failed })
-        : tr('counts', { n, m, k: n - m }),
+        ? tr('onlyFailed', undefined, { n, a, failed: c.attach_failed })
+        : tr('counts', undefined, { n, m, k: n - m }),
     hint: job.run_login_check && (p || c.login_failed) ? tr('endHint') : '',
     tone: success ? 'success' : 'info',
   }
@@ -104,7 +104,7 @@ export function attachExplanation(item, job, plain) {
         ? joinSentences([tr('attachedNote'), t('assets.bulk.executor.' + reason + 'Prepare', { account })])
         : tr('rejectedNote')
       return {
-        ...plain(tr('rejected', { account }), [hint], 'warning'),
+        ...plain(tr('rejected', undefined, { account }), [hint], 'warning'),
         notAdvised: item.retry_category === 'credential_check',
       }
     }
@@ -123,9 +123,9 @@ export function failureNotes(job) {
   for (const [code, n] of Object.entries(counts)) {
     if (!n) continue
     if (code === 'RULE_EXECUTOR_CHECK_LOGIN_FAILED')
-      notes.push(tr(deployable ? 'keyRefused' : 'refused', { account, n }))
-    else if (code === 'RULE_EXECUTOR_CHECK_CONNECTION_FAILED') notes.push(tr('unreachable', { n }))
-    else if (code === 'RULE_EXECUTOR_CHECK_ESCALATION_DENIED') notes.push(tr('noSudo', { n }, n))
+      notes.push(tr(deployable ? 'keyRefused' : 'refused', undefined, { account, n }))
+    else if (code === 'RULE_EXECUTOR_CHECK_CONNECTION_FAILED') notes.push(tr('unreachable', undefined, { n }))
+    else if (code === 'RULE_EXECUTOR_CHECK_ESCALATION_DENIED') notes.push(tr('noSudo', n, { n }))
     else
       notes.push(
         t('assets.bulk.executor.quantity', n) +

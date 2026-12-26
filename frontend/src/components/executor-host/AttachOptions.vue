@@ -4,12 +4,9 @@
     <p v-if="!allowed">
       {{ t('assetExecutor.dialog.needBind') }}
     </p>
-    <p
-      v-else-if="loading"
-      role="status"
-    >
+    <output v-else-if="loading">
       {{ t('common.loading') }}
-    </p>
+    </output>
     <p
       v-else-if="failed"
       role="alert"
@@ -42,17 +39,21 @@
       </p>
       <p v-if="credential">
         {{
-          bulk(credential.binding_count ? 'used' : 'unused', {
+          bulk(credential.binding_count ? 'used' : 'unused', credential.binding_count, {
             account: credential.username,
             n: credential.binding_count,
-          }, credential.binding_count)
+          })
         }}
         <b :class="{ ok: credential.deployable }">{{ bulk(credential.deployable ? 'deploy' : 'attach') }}</b>
         {{ credential.deployable ? bulk('deployHelp') : bulk(credential.deploy_block_reason + 'Reason') }}
       </p>
-      <label v-if="credential">
+      <label
+        v-if="credential"
+        :for="accountId"
+      >
         {{ t('executorHost.audit.field.accountName') }}
         <el-input
+          :id="accountId"
           data-test="attach-account"
           :model-value="credential.username"
           readonly
@@ -74,6 +75,9 @@
     </template>
   </section>
 </template>
+<script>
+let nextAccountId = 0
+</script>
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -88,8 +92,9 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:credential', 'update:check'])
 const { t } = useI18n()
+const accountId = `attach-account-${++nextAccountId}`
 const tr = (k) => t('executorHost.attach.' + k, { account: props.credential?.username })
-const bulk = (k, p = {}, quantity) => t('assets.bulk.executor.' + k, p, quantity)
+const bulk = (k, quantity, p = {}) => t('assets.bulk.executor.' + k, p, quantity)
 const allowed = computed(() => can('credential:bind'))
 const options = ref([])
 const loading = ref(false)
@@ -125,7 +130,11 @@ watch(allowed, (ok) => {
   gap: 8px;
   min-width: 0;
 }
-p {
+output {
+  display: block;
+}
+p,
+output {
   margin: 0;
   color: var(--ot-text-secondary);
   overflow-wrap: anywhere;
