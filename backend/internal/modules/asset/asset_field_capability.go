@@ -280,14 +280,25 @@ func createDeclaresSecret(req *CreateAssetRequest) bool {
 	return req.Credential != nil && (req.Credential.Password != "" || req.Credential.PrivateKey != "")
 }
 
+// importCredentialID 只接受正的 32 位元識別碼，其他值由逐列驗證回報。
+func importCredentialID(raw *int64) (uint, bool) {
+	if raw == nil {
+		return 0, false
+	}
+	id := *raw
+	if id <= 0 || id > math.MaxUint32 {
+		return 0, false
+	}
+	return uint(id), true
+}
+
 // importCredentialIDs 匯入批次所指的既有憑證（去重）：任一列掛既有憑證即需掛載能力。
 func importCredentialIDs(rows []ImportRow) []uint {
 	var ids []uint
 	for _, r := range rows {
-		// 非正值與超出識別碼範圍者不指向任何憑證，由逐列驗證回報為列錯誤
-		for _, id := range []*int64{r.CredentialID, r.ExecutorCredentialID} {
-			if id != nil && *id > 0 && *id <= math.MaxUint32 {
-				ids = append(ids, uint(*id))
+		for _, raw := range []*int64{r.CredentialID, r.ExecutorCredentialID} {
+			if id, ok := importCredentialID(raw); ok {
+				ids = append(ids, id)
 			}
 		}
 	}

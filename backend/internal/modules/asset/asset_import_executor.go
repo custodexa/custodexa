@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 
 	"gorm.io/gorm"
@@ -69,6 +68,7 @@ type executorNodeScope interface {
 	ExecutorCoversNodes(context.Context, *gorm.DB, [][]uint) (manage, bind []bool, err error)
 }
 
+// checkExecutorNodes 只檢查指定專用帳號且節點欄有效的列，節點欄錯誤由逐列驗證回報。
 func (s *AssetService) checkExecutorNodes(ctx context.Context, db *gorm.DB, rows []ImportRowReport) error {
 	if isSystemCaller(ctx) {
 		return nil
@@ -110,11 +110,10 @@ func validateImportExecutors(db *gorm.DB, rows []ImportRowReport, creds map[uint
 	login := map[uint]bool{}
 	var ids, versions []uint
 	for _, r := range rows {
-		if v := r.Values.CredentialID; v != nil && *v > 0 && *v <= math.MaxUint32 {
-			login[uint(*v)] = true
+		if id, ok := importCredentialID(r.Values.CredentialID); ok {
+			login[id] = true
 		}
-		if v := r.Values.ExecutorCredentialID; v != nil && *v > 0 && *v <= math.MaxUint32 {
-			id := uint(*v)
+		if id, ok := importCredentialID(r.Values.ExecutorCredentialID); ok {
 			if c := creds[id]; c != nil && !scope.credOut[id] && c.Scope == model.CredentialScopeShared {
 				ids = append(ids, id)
 				if c.CurrentVersionID != nil {
@@ -155,15 +154,15 @@ func validateImportExecutors(db *gorm.DB, rows []ImportRowReport, creds map[uint
 			r.Errors = append(r.Errors, fieldErr(importFieldExecutor, apierror.CodeAssetImportNotApplicable))
 			continue
 		}
-		if v == nil || *v <= 0 || *v > math.MaxUint32 {
+		id, ok := importCredentialID(v)
+		if !ok {
 			r.Errors = append(r.Errors, fieldErr(importFieldExecutor, apierror.CodeAssetImportFieldFormat))
 			continue
 		}
-		id := uint(*v)
 		c := creds[id]
 		var account *model.Credential
-		if raw := r.Values.CredentialID; raw != nil && *raw > 0 && *raw <= math.MaxUint32 && !scope.credOut[uint(*raw)] {
-			account = creds[uint(*raw)]
+		if loginID, ok := importCredentialID(r.Values.CredentialID); ok && !scope.credOut[loginID] {
+			account = creds[loginID]
 		}
 		if scope.credOut[id] {
 			c = nil

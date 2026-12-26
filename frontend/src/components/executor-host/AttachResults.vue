@@ -83,7 +83,7 @@ function cancelNote(job) {
   if (job.token_stop?.reason_code) types.add(job.token_stop.reason_code)
   if (job.auto_stop) types.add('EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES')
   if (types.size > 1) return tr('cancelMixed')
-  if (job.token_stop || [...types].some(isTokenReason)) return tr('canceltoken')
+  if (job.token_stop || [...types].some((reason) => isTokenReason(reason))) return tr('canceltoken')
   return tr(job.auto_stop || types.has('EXECUTOR_HOST_CONSECUTIVE_AUTH_FAILURES') ? 'cancelauto' : 'cancelmanual')
 }
 const rows = computed(() => {

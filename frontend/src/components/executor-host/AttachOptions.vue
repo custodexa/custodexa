@@ -115,7 +115,7 @@ async function load() {
 }
 onMounted(load)
 watch(allowed, (ok) => {
-  if (ok) load()
+  if (ok) void load()
   else emit('update:credential', null)
 })
 </script>

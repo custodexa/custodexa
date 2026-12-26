@@ -105,3 +105,34 @@ func TestSystemCallerMarkerNotSetByRequestLayer(t *testing.T) {
 	}
 	require.Empty(t, offenders, "WithSystemCaller 只允許在資產模組內部使用；組裝根需要時請明確登記後再放行")
 }
+
+func TestImportCredentialIDsBounds(t *testing.T) {
+	ptr := func(v int64) *int64 { return &v }
+	for _, tc := range []struct {
+		name   string
+		raw    *int64
+		wantID uint
+		wantOK bool
+	}{
+		{"nil", nil, 0, false},
+		{"negative", ptr(-1), 0, false},
+		{"zero", ptr(0), 0, false},
+		{"minimum", ptr(1), 1, true},
+		{"maximum", ptr(4294967295), 4294967295, true},
+		{"overflow", ptr(4294967296), 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, ok := importCredentialID(tc.raw)
+			require.Equal(t, tc.wantID, id)
+			require.Equal(t, tc.wantOK, ok)
+
+			var want []uint
+			if tc.wantOK {
+				want = []uint{tc.wantID}
+			}
+			for _, row := range []ImportRow{{CredentialID: tc.raw}, {ExecutorCredentialID: tc.raw}} {
+				require.ElementsMatch(t, want, importCredentialIDs([]ImportRow{row, row}))
+			}
+		})
+	}
+}

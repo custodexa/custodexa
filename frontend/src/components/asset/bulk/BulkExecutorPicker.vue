@@ -165,7 +165,7 @@ function move(delta) {
 }
 function toggle() {
   if (open.value) close()
-  else show()
+  else return show()
 }
 async function show() {
   if (readonly.value) return
