@@ -3,7 +3,7 @@
 import { cancelledScan } from '@/utils/executorHostItem'
 import { t, te } from '@/i18n'
 import { provisionRequest } from '@/utils/executorHostForm'
-import { joinSentences, reasonView, removedAdoptedText, ruleNotRestored, rulesAlreadyOnHost, stepLabel } from '@/utils/executorHostText'
+import { itemReasonView, joinSentences, reasonView, removedAdoptedText, ruleNotRestored, rulesAlreadyOnHost, stepLabel } from '@/utils/executorHostText'
 
 const S = 'executorHost.single'
 const ACCOUNT_EXISTS = 'EXECUTOR_HOST_ACCOUNT_EXISTS'
@@ -43,7 +43,7 @@ const NOT_DONE = { provision: 'notCreated', redeploy: 'notDeployed', remove: 'no
  */
 export function stoppedView(item, deployment) {
   const account = item.executor_username || ''
-  const reason = reasonView(item.reason_code)
+  const reason = itemReasonView(item)
   const view = (title, lines, over = {}) => ({
     title, lines: lines.filter(Boolean), impact: item.not_ready === true, action: '', primary: false, ...over,
   })

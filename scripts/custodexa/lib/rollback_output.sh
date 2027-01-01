@@ -161,6 +161,20 @@ cx_rb_preview() {
   cx_up_par "$(cx_msg rb_keep_records)"
   printf '\n'
 }
+# cx_rb_hint_sealed: what to run after the unseal that the screen asks for, which is the command this
+# run was given: --revert after --revert, otherwise --resume.
+cx_rb_hint_sealed() {
+  local newer
+  if [ "${CX_REVERT:-0}" = 1 ]; then
+    newer=$(cx_state_get last_rollback.from)
+    cx_up_par "$(cx_msg rb_resume_revert "$newer")"
+    cx_cmd "sudo $CX_ROOT/releases/$newer/custodexa.sh rollback --revert$(cx_status_lang_arg)"
+  else
+    cx_recovery_hint rollback rb_resume_next
+  fi
+}
+# cx_rb_failed [sealed]: the state and the way on. sealed: the audit records could not be confirmed
+# and the screen has said why, so it does not send the operator to the log.
 cx_rb_failed() {
   local version link running step
   step=$(cx_state_get last_rollback.step)
@@ -185,9 +199,13 @@ cx_rb_failed() {
   [ -n "$running" ] || running=$(cx_msg rb_no_services)
   cx_rb_bullet "$(cx_msg rb_state_services "${running//$'\n'/ }")"
   cx_rb_bullet "$(cx_msg rb_unchanged_data)"
-  cx_up_par "$(cx_msg up_logs_first)"
-  cx_cmd "sudo docker logs --tail 50 custodexa-backend"
-  cx_recovery_hint rollback
+  if [ "${1:-}" = sealed ]; then
+    cx_rb_hint_sealed
+  else
+    cx_up_par "$(cx_msg up_logs_first)"
+    cx_cmd "sudo docker logs --tail 50 custodexa-backend"
+    cx_recovery_hint rollback
+  fi
   cx_up_par "$(cx_msg bk_log "$CX_LOG_FILE")"
   trap - INT TERM HUP
 }

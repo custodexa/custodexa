@@ -3,7 +3,6 @@ package asset_test
 import (
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -170,7 +169,7 @@ func TestCredentialOwnershipAssignment(t *testing.T) {
 		coOwnershipCommitOrders(t, e)
 	})
 
-	if !t.Failed() && os.Getenv(testgate.EnvPGDSN) != "" {
+	if !t.Failed() && testgate.OptionalPGDSN(t) != "" {
 		fmt.Println("EVIDENCE dialect=postgres")
 		t.Log("EVIDENCE dialect=postgres")
 	}

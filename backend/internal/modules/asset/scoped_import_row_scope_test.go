@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -262,7 +261,7 @@ func errsJSON(t *testing.T, rep asset.ImportRowReport) string {
 
 func TestScopedImportRowScope(t *testing.T) {
 	e := newRiEnv(t)
-	if os.Getenv(testgate.EnvPGDSN) != "" {
+	if testgate.OptionalPGDSN(t) != "" {
 		require.Equal(t, "postgres", e.db.Dialector.Name())
 		fmt.Println("EVIDENCE dialect=postgres")
 	}

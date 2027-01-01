@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/custodexa/backend/internal/apierror"
 	"github.com/custodexa/backend/internal/keystroke"
+	"github.com/custodexa/backend/internal/modules/policy"
 	"github.com/custodexa/backend/pkg/guacamole"
 )
 
@@ -72,6 +73,11 @@ type Tunnel struct {
 	fileFilter fileStreamFilter
 	// sessionID 會話編號；非 0 時隧道開始先告訴客戶端
 	sessionID uint
+	// clipboardCaps 本連線套用到圖形閘道的傳輸能力；nil 代表沒有套用，不告知客戶端
+	clipboardCaps *policy.TransferCapabilities
+	// 剪貼簿轉送紀錄：在指令寫入下一段之後觀察；沒有會話編號時為 nil，略過
+	sendForward *clipboardForwardLog
+	recvForward *clipboardForwardLog
 	// 鍵盤紀錄旁路：只看 key 指令，且在指令成功轉送給圖形閘道之後才記；nil 時略過
 	keyTap *KeystrokeTap
 	// closeMarker 鍵盤紀錄的會話結束標記碼（第一個觀察到的收線來源；空＝不寫標記）
@@ -111,8 +117,39 @@ func NewTunnel(ws *websocket.Conn, conn *Connection, sendTap, recvTap *Clipboard
 func (t *Tunnel) SetKeystrokeTap(tap *KeystrokeTap) { t.keyTap = tap }
 
 // SetSessionID 設定會話編號（須在 Start 前）。隧道開始時以用戶端程式庫的識別指令送給客戶端，
-// 客戶端據此知道要向哪個會話的端點查詢與下載。
-func (t *Tunnel) SetSessionID(id uint) { t.sessionID = id }
+// 客戶端據此知道要向哪個會話的端點查詢與下載。剪貼簿轉送紀錄以同一個編號標示，在此一併建立。
+func (t *Tunnel) SetSessionID(id uint) {
+	t.sessionID = id
+	if id != 0 {
+		t.sendForward = newClipboardForwardLog(id, "send")
+		t.recvForward = newClipboardForwardLog(id, "recv")
+	}
+}
+
+// SetClipboardCapabilities 設定要告知客戶端的剪貼簿能力（須在 Start 前）。
+// 只能傳入建線時套用到圖形閘道的那一份；沒有套用時不要呼叫，否則告知的與實際允許的會不同。
+func (t *Tunnel) SetClipboardCapabilities(applied policy.TransferCapabilities) {
+	t.clipboardCaps = &applied
+}
+
+// clipboardCapsOpcode 告知剪貼簿能力的指令。帶產品前綴，避免與用戶端程式庫日後的指令同名。
+const clipboardCapsOpcode = "custodexa-clipboard"
+
+// announceClipboard 告知本連線能否送出、能否取回剪貼簿，參數依序為 1 或 0。
+// 只供客戶端呈現，限制由圖形閘道執行；同樣不經圖形閘道，不會進入錄影。
+func (t *Tunnel) announceClipboard() error {
+	if t.clipboardCaps == nil {
+		return nil
+	}
+	flag := func(allowed bool) string {
+		if allowed {
+			return "1"
+		}
+		return "0"
+	}
+	return t.writeToClient(guacamole.NewInstruction(clipboardCapsOpcode,
+		flag(t.clipboardCaps.ClipboardSend), flag(t.clipboardCaps.ClipboardRecv)))
+}
 
 // announceSession 送出識別指令：操作碼為空字串，唯一的參數是識別值。
 // 只送給客戶端，不經圖形閘道，所以不會進入錄影。
@@ -191,6 +228,9 @@ func (t *Tunnel) Start() error {
 	// 先於任何圖形指令送出；失敗代表客戶端已離線，由下方的轉發照既有方式收線
 	if err := t.announceSession(); err != nil {
 		log.Printf("[Tunnel] 會話識別未送達: %v", err)
+	}
+	if err := t.announceClipboard(); err != nil {
+		log.Printf("[Tunnel] 剪貼簿能力未送達: %v", err)
 	}
 
 	// 在開始讀取之前設定：讀取進行中不能更換 pong 的處理函式
@@ -369,7 +409,7 @@ func (t *Tunnel) pumpWebSocketToGuacamole() error {
 				return nil
 			}
 			t.noteCloseMarker(keystroke.MarkerEndClientLost)
-			return fmt.Errorf("讀取 WebSocket 失敗: %w", err)
+			return fmt.Errorf("讀取 WebSocket 失敗: %w", logSafeCloseError(err))
 		}
 
 		// 跳過空消息（Guacamole.js 會發送空消息作為心跳）
@@ -390,7 +430,7 @@ func (t *Tunnel) pumpWebSocketToGuacamole() error {
 			continue
 		}
 
-		log.Printf("[Tunnel] [WS->Guac] %s", instruction.Opcode)
+		log.Printf("[Tunnel] [WS->Guac] %s", logText(instruction.Opcode))
 		// 客戶端輸入事件重置閒置計時（畫面更新不算活動）
 		if clientInputOpcodes[instruction.Opcode] {
 			t.lastInputNano.Store(time.Now().UnixNano())
@@ -407,12 +447,15 @@ func (t *Tunnel) pumpWebSocketToGuacamole() error {
 			}
 		}
 		if !verdict.Forward {
-			log.Printf("[Tunnel] [WS->Guac] %s 遭資料傳輸管控攔下，不轉發", instruction.Opcode)
+			log.Printf("[Tunnel] [WS->Guac] %s 遭資料傳輸管控攔下，不轉發", logText(instruction.Opcode))
+			t.sendForward.Observe(instruction, false)
 			continue
 		}
 
 		// 直接轉發到 Guacamole（無握手攔截）
-		if err := t.conn.WriteInstruction(instruction); err != nil {
+		err = t.conn.WriteInstruction(instruction)
+		t.sendForward.Observe(instruction, err == nil)
+		if err != nil {
 			t.noteCloseMarker(keystroke.MarkerEndTargetClosed)
 			return fmt.Errorf("寫入 Guacamole 失敗: %w", err)
 		}
@@ -463,7 +506,7 @@ func (t *Tunnel) pumpGuacamoleToWebSocket() error {
 			return fmt.Errorf("讀取 Guacamole 失敗: %w", err)
 		}
 
-		log.Printf("[Tunnel] [Guac->WS] %s (args: %d)", instruction.Opcode, len(instruction.Args))
+		log.Printf("[Tunnel] [Guac->WS] %s (args: %d)", logText(instruction.Opcode), len(instruction.Args))
 		forward, ack, err := t.fileFilter.check(instruction)
 		if err != nil {
 			t.noteCloseMarker(keystroke.MarkerEndTargetClosed)
@@ -476,6 +519,7 @@ func (t *Tunnel) pumpGuacamoleToWebSocket() error {
 			}
 		}
 		if !forward {
+			t.recvForward.Observe(instruction, false)
 			continue
 		}
 		t.recvTap.Observe(instruction)
@@ -485,6 +529,7 @@ func (t *Tunnel) pumpGuacamoleToWebSocket() error {
 		t.mu.Lock()
 		err = t.ws.WriteMessage(websocket.TextMessage, []byte(encoded))
 		t.mu.Unlock()
+		t.recvForward.Observe(instruction, err == nil)
 
 		if err != nil {
 			t.noteCloseMarker(keystroke.MarkerEndClientLost)
@@ -506,6 +551,8 @@ func (t *Tunnel) Close() error {
 
 		// 仍未收到 end 的上傳串流在收線時結算為未完成紀錄
 		t.fileTap.FinishOpenStreams()
+		t.sendForward.FinishOpen()
+		t.recvForward.FinishOpen()
 
 		// 關閉 WebSocket
 		if t.ws != nil {

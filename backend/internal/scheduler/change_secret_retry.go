@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"log"
 
 	"github.com/custodexa/backend/internal/modules/asset"
@@ -41,7 +42,7 @@ func (s *ChangeSecretRetryScheduler) Start() {
 	log.Println("[ChangeSecretRetry] 候選憑證重試排程已啟動")
 }
 
-// Stop 停止排程
-func (s *ChangeSecretRetryScheduler) Stop() {
-	s.cron.Stop()
+// StopContext 停止排程，並等進行中的一輪結束；到期只記日誌，見 stopRound。
+func (s *ChangeSecretRetryScheduler) StopContext(ctx context.Context) {
+	stopRound(ctx, s.cron, "ChangeSecretRetry")
 }

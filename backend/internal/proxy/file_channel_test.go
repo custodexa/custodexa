@@ -34,6 +34,12 @@ type channelRig struct {
 
 func newChannelRig(t *testing.T, tap *FileTap, sessionID uint) *channelRig {
 	t.Helper()
+	return newChannelRigWith(t, tap, sessionID, func(*Tunnel) {})
+}
+
+// newChannelRigWith 另可在隧道開始之前設定隧道
+func newChannelRigWith(t *testing.T, tap *FileTap, sessionID uint, configure func(*Tunnel)) *channelRig {
+	t.Helper()
 	g := newFakeGuacd(t)
 	conn := g.dial(t)
 	r := &channelRig{t: t}
@@ -66,6 +72,7 @@ func newChannelRig(t *testing.T, tap *FileTap, sessionID uint) *channelRig {
 	}()
 	tunnel := NewTunnel(srv, conn, nil, nil, tap)
 	tunnel.SetSessionID(sessionID)
+	configure(tunnel)
 	startTunnel(t, tunnel)
 	return r
 }

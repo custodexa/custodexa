@@ -13,7 +13,11 @@ const DONE = 'executor_host_done'
 const JOB_OPS = {
   executor_host_job_submit: 'submit',
   executor_host_job_cancel: 'cancel',
+  executor_host_job_debug_export: 'debugExport',
 }
+
+// 偵錯查詢的狀態；紀錄不含查到的內容
+const PROBE_STATES = ['done', 'incomplete', 'skipped']
 
 function parse(details) {
   if (!details) return null
@@ -62,7 +66,7 @@ function trustSummary(log, d, asset) {
   return title + t(`${A}.${String(d.address_token_id) === String(log.api_token_id) ? 'sameToken' : 'otherToken'}`, params)
 }
 
-/** 不是主機部署的列回 null；kind 為 submit｜retry｜cancel｜start｜end｜trust｜stop */
+/** 不是主機部署的列回 null；kind 為 submit｜retry｜cancel｜debugExport｜start｜end｜trust｜stop */
 export function hostAuditInfo(log) {
   const d = parse(log?.details)
   if (!d) return null
@@ -104,6 +108,8 @@ export function hostClientIP(log, detail = false) {
   if (['start', 'end', 'stop'].includes(info?.kind)) return detail ? t(`${A}.ipBackground`) : '—'
   return log?.client_ip
 }
+
+export const isHostDebugExport = (log) => hostAuditInfo(log)?.kind === 'debugExport'
 
 // 請求紀錄沒有交易明細。失敗可能發生在取消已提交之後，實際台數由更新紀錄呈現。
 export const isHostCancelRequest = (log) => log?.resource === 'executor_host_job' && log.action === 'cancel'
@@ -162,6 +168,7 @@ export function hostAuditSummary(log) {
     return d.running_count ? title + t(`${A}.stillRunning`, { running: d.running_count }, d.running_count) : title
   }
   if (kind === 'cancel') return t(`${A}.cancel`, { id, n: d.cancelled_count }, d.cancelled_count)
+  if (kind === 'debugExport') return t(`${A}.debugExport`, { id, n: d.exported_count }, d.exported_count)
   if (kind === 'retry') return t(`${A}.retry`, { id: d.retry_of_job_id, n: d.item_count, new: id }, d.item_count)
   if (kind === 'submit') {
     if (d.action === 'attach' && Number.isInteger(d.confirmed_total))
@@ -284,6 +291,12 @@ export function hostAuditFields(log) {
     add('cancelled', d.cancelled_count)
     return rows
   }
+  if (kind === 'debugExport') {
+    add('job', `#${id}`)
+    add('action', actionText(d.action))
+    add('count', d.exported_count)
+    return rows
+  }
   if (kind === 'submit' || kind === 'retry') {
     add('job', `#${id}`)
     if (kind === 'retry') add('retryOf', `#${d.retry_of_job_id}`)
@@ -338,6 +351,7 @@ export function hostAuditFields(log) {
       if (log.status !== 'failure') add('result', t(`${A}.end.unknownReason`))
       if (host.step) add('stoppedAt', stepLabel(host.step, host.action))
       if (host.reason_code) add('reason', reasonView(host.reason_code).title)
+      if (PROBE_STATES.includes(host.probe)) add('probe', t(`${A}.probe.${host.probe}`))
     }
   }
   return rows

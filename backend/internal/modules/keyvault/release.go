@@ -11,10 +11,10 @@ import (
 // 其餘 4 個 audit 側釋放函式留在原檔）。
 //
 // **拆檔不得改動釋放登記順序**：`keyManager.ZeroizeForRelease` 於組裝根
-// （`cmd/server/stage2.go`）登記在 release 第 2 位（＝ ResourceBag 以 LIFO
-// 釋放時倒數第 2 執行），是「封印」在記憶體層面唯一的實體動作。若被移到更晚
-// 登記（＝更早執行），被丟棄的服務圖在其餘收束期間仍持有可用 codec，
-// 「封印」即退化為路由層假象。登記序見
+// （`cmd/server/stage2.go`）登記在 release 第 3 位，收束的最後一段依登記的反序
+// 釋放，所以倒數第 3 個執行，其後只有共用的 Vault client 與原始 local KEK。
+// 金鑰在前一段就不再出借，這裡負責覆寫記憶體中的材料。若被移到更晚登記
+// （＝更早執行），根材料已清而衍生材料仍在。登記序見
 // `openspec/changes/archive/2026-08-11-modular-architecture/research/manifest-lifecycle.md`
 //（隨公開快照出門的 lifecycle manifest）§7，
 // 由 `cmd/server/lifecycle_manifest_guard_test.go` 與

@@ -15,7 +15,7 @@ func TestExecutorHostItemRemoveBothKeys(t *testing.T) {
 	uid, home := int64(1005), "/home/cx-exec"
 	recorded := "ssh-ed25519 " + strings.Repeat("A", 68)
 	removed := func(origin string) hostRunResult {
-		return hostRunResult{Phase: "write", Origin: origin, ScriptSent: true, EndReceived: true, Connected: true, Secret: model.ExecutorHostSecretPassword}
+		return hostRunResult{Phase: "write", Origin: origin, ScriptSent: true, EndReceived: true, Secret: model.ExecutorHostSecretPassword}
 	}
 	type env struct {
 		*itemEnv
@@ -77,6 +77,7 @@ func TestExecutorHostItemRemoveBothKeys(t *testing.T) {
 	t.Run("第二次沒做完不報成功，重試兩把重做", func(t *testing.T) {
 		for name, second := range map[string]hostRunResult{
 			"沒連上":   hostFailure(model.ExecutorHostConnectionFailed),
+			"提權被拒":  hostFailure(model.ExecutorHostEscalationDenied),
 			"停在檢查段": hostEnded("check", model.ExecutorHostAccountFilesUnsafe),
 			"寫入失敗":  hostEnded("write", model.ExecutorHostKeyWriteFailed),
 			"結果未知":  hostLost("write", model.ExecutorHostInterrupted),

@@ -1,0 +1,137 @@
+#### stop-log
+停止服務
+[WARN] 現有使用者連線會中斷。請先通知使用者；稽核佇列排空後才會停止服務。
+確定停止整組服務嗎？[y/N] y
+[ .. ] 等待稽核紀錄寫入完成
+[FAIL] 讀不到後端日誌，無法確認稽核紀錄都已寫入。服務仍在運作。
+       請先解封系統，再執行一次同一個指令。
+#### stop-again
+停止服務
+[WARN] 現有使用者連線會中斷。請先通知使用者；稽核佇列排空後才會停止服務。
+確定停止整組服務嗎？[y/N] y
+[ .. ] 等待稽核紀錄寫入完成
+[FAIL] 系統解封過又再封存，無法確認稽核紀錄都已寫入。服務仍在運作。
+       請先解封系統，再執行一次同一個指令。
+#### stop-other
+停止服務
+[WARN] 現有使用者連線會中斷。請先通知使用者；稽核佇列排空後才會停止服務。
+確定停止整組服務嗎？[y/N] y
+[ .. ] 等待稽核紀錄寫入完成
+[FAIL] 無法確認稽核佇列已排空；服務未停止。
+#### upgrade-log
+[ OK ]  1/13  檢查環境                                      3 秒
+[ OK ]  2/13  取得並驗證新版映像                            41 秒
+[ OK ]  3/13  已確認開始
+[FAIL]  4/13  等稽核紀錄寫完：無法確認
+
+  讀不到後端日誌，無法確認稽核紀錄都已寫入。服務仍在運作。
+  請先照「部署與升級 SOP」的「讀不到後端日誌時」一節改好
+  Docker 的日誌設定，再重新升級。
+  沒有做任何變更。
+#### upgrade-again
+[ OK ]  1/13  檢查環境                                      3 秒
+[ OK ]  2/13  取得並驗證新版映像                            41 秒
+[ OK ]  3/13  已確認開始
+[FAIL]  4/13  等稽核紀錄寫完：無法確認
+
+  系統解封過又再封存，無法確認稽核紀錄都已寫入。服務仍在運作。
+  請先解封系統，再執行一次同一個指令。
+  沒有做任何變更。
+#### upgrade-other
+[ OK ]  1/13  檢查環境                                      3 秒
+[ OK ]  2/13  取得並驗證新版映像                            41 秒
+[ OK ]  3/13  已確認開始
+[FAIL]  4/13  等稽核紀錄寫完：無法確認
+        讀不到待寫入筆數，也讀不到系統是否已封存（查詢被來源位址
+        限制擋下，或後端沒有回應）。
+
+  因無法確認待寫入紀錄，腳本已停止升級，服務仍在運作，沒有做任何
+  變更。
+  請先執行 sudo /opt/custodexa/custodexa.sh status --lang zh-TW 確認後端狀態；
+  若仍讀不到，請將這則錯誤與升級紀錄檔交給維運人員，檢查來源位址
+  限制（SEAL_UNSEAL_ALLOWED_CIDRS）後再重試。
+#### rollback-log
+[FAIL] 讀不到後端日誌，無法確認稽核紀錄都已寫入。服務仍在運作。
+       請先解封系統，再執行一次同一個指令。
+沒有做任何變更。
+#### rollback-again
+[FAIL] 系統解封過又再封存，無法確認稽核紀錄都已寫入。服務仍在運作。
+       請先解封系統，再執行一次同一個指令。
+沒有做任何變更。
+#### rollback-other
+[FAIL] 無法確認稽核佇列已排空；服務未停止。
+沒有做任何變更。
+#### resume-log
+[FAIL] 讀不到後端日誌，無法確認稽核紀錄都已寫入。服務仍在運作。
+       請先解封系統，再執行下面的指令。
+
+  目前狀態
+    - 目前版本：1.16.1
+    - 執行中的服務：postgres guacd backend frontend
+    - 資料、設定檔與憑證都沒有被改動
+  接續完成這次回到上一版：
+    sudo /opt/custodexa/custodexa.sh rollback --resume --lang zh-TW
+  或回到升級後的 1.16.2：
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang zh-TW
+  紀錄檔 /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### resume-again
+[FAIL] 系統解封過又再封存，無法確認稽核紀錄都已寫入。服務仍在運作。
+       請先解封系統，再執行下面的指令。
+
+  目前狀態
+    - 目前版本：1.16.1
+    - 執行中的服務：postgres guacd backend frontend
+    - 資料、設定檔與憑證都沒有被改動
+  接續完成這次回到上一版：
+    sudo /opt/custodexa/custodexa.sh rollback --resume --lang zh-TW
+  或回到升級後的 1.16.2：
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang zh-TW
+  紀錄檔 /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### resume-other
+[FAIL] 無法確認稽核佇列已排空；服務未停止。
+
+  目前狀態
+    - 目前版本：1.16.1
+    - 執行中的服務：postgres guacd backend frontend
+    - 資料、設定檔與憑證都沒有被改動
+  先查看後端日誌找原因：
+    sudo docker logs --tail 50 custodexa-backend
+  查明原因後，接續完成這次回到上一版：
+    sudo /opt/custodexa/custodexa.sh rollback --resume --lang zh-TW
+  或回到升級後的 1.16.2：
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang zh-TW
+  紀錄檔 /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### revert-log
+[FAIL] 讀不到後端日誌，無法確認稽核紀錄都已寫入。服務仍在運作。
+       請先解封系統，再執行下面的指令。
+
+  目前狀態
+    - 目前版本：1.16.1
+    - 執行中的服務：postgres guacd backend frontend
+    - 資料、設定檔與憑證都沒有被改動
+  接續回到升級後的 1.16.2：
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang zh-TW
+  紀錄檔 /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### revert-again
+[FAIL] 系統解封過又再封存，無法確認稽核紀錄都已寫入。服務仍在運作。
+       請先解封系統，再執行下面的指令。
+
+  目前狀態
+    - 目前版本：1.16.1
+    - 執行中的服務：postgres guacd backend frontend
+    - 資料、設定檔與憑證都沒有被改動
+  接續回到升級後的 1.16.2：
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang zh-TW
+  紀錄檔 /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### revert-other
+[FAIL] 無法確認稽核佇列已排空；服務未停止。
+
+  目前狀態
+    - 目前版本：1.16.1
+    - 執行中的服務：postgres guacd backend frontend
+    - 資料、設定檔與憑證都沒有被改動
+  先查看後端日誌找原因：
+    sudo docker logs --tail 50 custodexa-backend
+  接續回到升級後的 1.16.2：
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --resume --lang zh-TW
+  紀錄檔 /opt/custodexa/logs/rollback-20260930-101502-0.log

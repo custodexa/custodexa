@@ -1258,7 +1258,7 @@
    "query": {
     "scope_kind": "all",
     "period_start": "2026-01-01T00:00:00Z",
-    "period_end": "2026-12-31T00:00:00Z",
+    "period_end": "2099-12-31T23:59:59Z",
     "page": "1",
     "page_size": "20"
    },
@@ -4142,6 +4142,17 @@
   {
    "method": "GET",
    "path": "/api/v1/executor-host-jobs/:id",
+   "params": {
+    "id": "999999"
+   },
+   "subject_hint": "S01",
+   "body_mode": "minimal",
+   "reason": "Success requires an existing host action job, and the fixture has none; success, scope and ownership are covered by the route test.",
+   "note": "Callers that hold the dedicated account management key get the same not-found answer because no job exists."
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/executor-host-jobs/:id/debug-export",
    "params": {
     "id": "999999"
    },

@@ -101,6 +101,7 @@
       />
       <div class="pane-right">
         <DbConsoleEditor
+          ref="editor"
           class="pane-editor"
           :model-value="sql"
           :dialect="socket.dialect.value"
@@ -182,6 +183,7 @@ const socket = useDbConsoleSocket({
 })
 
 const sql = ref(props.initialSql)
+const editor = ref(null)
 const selection = ref({ eventId: props.pendingEventId || '', setIndex: 0 })
 const switching = ref(false)
 const treeLoading = ref(false)
@@ -323,7 +325,7 @@ onBeforeUnmount(() => {
   socket.dispose()
 })
 
-defineExpose({ reconnect, unsettled })
+defineExpose({ reconnect, unsettled, focus: () => editor.value?.focus() })
 </script>
 
 <style scoped>

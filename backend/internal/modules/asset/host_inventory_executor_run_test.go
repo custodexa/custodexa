@@ -225,7 +225,7 @@ func TestInventoryExecutorLockOrdering(t *testing.T) {
 		require.NoError(t, e.db.Model(&model.AssetAccount{}).Where("id = ?", mountID).Update("updated_at", time.Now()).Error)
 		assert.Less(t, time.Since(upd), time.Second)
 		var idle int64
-		require.NoError(t, e.db.Raw("SELECT count(*) FROM pg_stat_activity WHERE state = 'idle in transaction' AND pid <> pg_backend_pid()").Scan(&idle).Error)
+		require.NoError(t, e.db.Raw("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction' AND pid <> pg_backend_pid()").Scan(&idle).Error)
 		assert.Zero(t, idle, "等鎖期間沒有 idle in transaction 的連線")
 		e.svc.Wait()
 		assert.LessOrEqual(t, time.Since(start), 300*time.Millisecond+time.Second)

@@ -1092,6 +1092,15 @@ MSG_dg_unknown_what='書き込み待ちの記録を確認できないため、�
 確認してください。それでも読めない場合は、このエラーとアップグレードの
 記録ファイルを運用担当に渡し、送信元アドレスの制限
 （SEAL_UNSEAL_ALLOWED_CIDRS）を確認してから再試行してください。'
+MSG_dg_log_unreadable='バックエンドのログを読めないため、監査記録がすべて書き込まれたか
+確認できません。サービスは動作したままです。'
+MSG_dg_sealed_again='封印解除後に再び封印されたため、監査記録がすべて書き込まれたか
+確認できません。サービスは動作したままです。'
+MSG_dg_next_unseal='システムの封印を解除してから、同じコマンドを再実行してください。'
+MSG_dg_next_unseal_below='システムの封印を解除してから、次のコマンドを実行してください。'
+MSG_dg_next_log_guide='Docker のログ設定を変更してから、もう一度アップグレードして
+ください。手順は「デプロイとアップグレードの SOP」の
+「バックエンドのログを読めないとき」の節にあります。'
 # ---------- upgrade: stopping the old version ----------
 MSG_st_stop_failed='サービスの停止に失敗しました。一部だけ停止している可能性があります'
 MSG_st_log_unreadable='バックエンドのログを読めないため、停止時に監査記録がすべて
@@ -1589,6 +1598,7 @@ MSG_rb_state_links='記録上のバージョン：%s、current のリンク先�
 MSG_rb_state_services='実行中のサービス：%s'
 MSG_rb_unchanged_data='データ、設定ファイル、証明書は変更していません'
 MSG_rb_resume='原因を解消したら、前のバージョンに戻す処理を再開してください：'
+MSG_rb_resume_next='前のバージョンに戻す処理を再開してください：'
 MSG_rb_revert='または、アップグレード後のバージョン %s に戻してください：'
 MSG_rb_resume_revert='アップグレード後のバージョン %s に戻す処理を再開してください：'
 MSG_rb_refused='%s に直接戻せません。アップグレード後に %s が

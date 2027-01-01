@@ -643,6 +643,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/executor-host-jobs/:id/debug-export",
+      "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).ExportDebug-fm"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/executor-host-jobs/:id/items",
       "handler": "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Items-fm"
     },
@@ -4468,6 +4473,22 @@
         "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
         "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
         "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).Get-fm"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/executor-host-jobs/:id/debug-export",
+      "chain_stable": [
+        "github.com/gin-gonic/gin.LoggerWithConfig.func1",
+        "github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1",
+        "main.(*sealGate).Handle-fm",
+        "main.(*Metrics).HTTPMiddleware",
+        "github.com/gin-contrib/cors.New.func1",
+        "main.AgentRouteAllowlist",
+        "github.com/custodexa/backend/internal/middleware.(*apiTokenGate).Handle-fm",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.AuthMiddleware.func1",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).RegisterRoutes.EnforceRegistry.func2",
+        "github.com/custodexa/backend/internal/api.(*ExecutorHostJobHandler).ExportDebug-fm"
       ]
     },
     {

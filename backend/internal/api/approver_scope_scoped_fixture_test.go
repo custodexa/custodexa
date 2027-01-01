@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -234,7 +233,7 @@ func apsPG(t *testing.T, prefix string) (*gorm.DB, *gorm.DB) {
 // apsEnvFor 依 TEST_PG_DSN 選資料庫：有值走 PostgreSQL，否則 SQLite。
 func apsEnvFor(t *testing.T, prefix string) *apsEnv {
 	t.Helper()
-	if os.Getenv(testgate.EnvPGDSN) == "" && !testgate.RequireIntegration() {
+	if testgate.OptionalPGDSN(t) == "" && !testgate.RequireIntegration() {
 		return newAPSEnv(t, nil, nil)
 	}
 	db, obs := apsPG(t, prefix)

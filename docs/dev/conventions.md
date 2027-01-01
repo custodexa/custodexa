@@ -147,17 +147,18 @@ HTTP middleware 之外，各 WebSocket 入口（`/ssh` sshproxy、`/connect` pro
 `lifecycle_startup_shutdown_test.go` 守住。三個最危險的順序敏感點（失敗形態全部是「安靜」的）：
 
 1. **稽核蓋章 hook 的註冊時點**（見上節）。
-2. **`StopAlertNotifierForRelease` 依賴 `ResourceBag` LIFO 的隱含前提**：
-   「呼叫端先停排程器」無任何程式碼強制，成立僅因兩個排程器碰巧登記在推送器之後。
-   移動 bag 登記位置即靜默破壞，症狀是收束 panic（可見）或 in-flight 告警遺失（**不可見**）。
-3. **`keyManager.ZeroizeForRelease` 的釋放位置**：它是「封存」在記憶體層面唯一的實體動作。
-   登記位置變晚（＝執行變早）時，被丟棄的服務圖在其餘收束期間仍持有可用 codec，
-   「封存」退化為路由層的假象，**且這條路徑上沒有任何測試會自動變紅**。
+2. **`StopAlertNotifierForRelease` 要晚於持有推送器的排程器停止**：排程器在第一階段停止，
+   推送器列在 `releasedAfterKeys`、第四階段才釋放。把推送器移出那張清單，先後就不再有保證。
+3. **`keyManager.ZeroizeForRelease` 在第四階段的位置**：它覆寫記憶體中的根材料，依登記的反序
+   倒數第 3 個執行。登記位置變晚（＝執行變早）時，根材料已清而衍生材料仍在；
+   由 `TestLifecycleManifestOrderedSequencesMatch` 釘住。
 
-**已知排序張力（現況、誠實記載）**：`auditService.Shutdown` 執行序早於
-`connectionRegistry.CloseAll`。HTTP 路徑由 `main.go` 外層順序保證，但**協議連線（WS）
-不經 HTTP Shutdown**，理論上存在「稽核已 flush、連線仍在寫」的窗口；
-現況以 `TestLifecycleKnownUncoveredOrderingTension` 釘住相對序並明記未涵蓋。
+**收束分階段**（`cmd/server/release_phases.go`）：稽核列在寫入當下才簽章，所以先停背景工作
+與連線並等它們收完，再關閉稽核服務、收回金鑰，最後釋放其餘資源。新增的背景工作只要登記進
+`ResourceBag` 就會在金鑰仍可用時停止；它的停止函式要等進行中的那一輪結束，並遵守傳入的期限。
+停止函式回錯或逾時會讓運行中封存失敗，要重新啟動才能解封；等待時間取決於外部主機或目的地的工作，
+到期只記日誌、不回錯（`scheduler.stopRound` 是範例）。
+協議連線（WS）不經 HTTP Shutdown，由連線那一列關閉後等處理程序返回，上限 1 秒。
 
 ## 8. SQL 與資料層陷阱
 

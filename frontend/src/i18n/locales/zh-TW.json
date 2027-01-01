@@ -3089,8 +3089,8 @@
     "blockedTitle": "部分檔案操作已被安全政策禁止",
     "blockedDesc": "已禁止：{actions}。瀏覽與列目錄不受影響；如需開放請洽管理員調整資料傳輸管控政策",
     "streamDenied": "檔案傳輸已被安全政策禁止（資料傳輸管控）",
-    "clipboardSendDenied": "貼上至遠端已被安全政策禁止（僅圖形協議具強制力，改動需重新連線）",
-    "clipboardRecvDenied": "自遠端複製已被安全政策禁止（僅圖形協議具強制力，改動需重新連線）",
+    "clipboardSendDenied": "這條連線不允許把本機文字貼到遠端。安全政策若已調整，要重新連線才會生效。",
+    "clipboardRecvDenied": "這條連線不允許把遠端的文字取回本機。安全政策若已調整，要重新連線才會生效。",
     "action": {
       "file_upload": "上傳（含建立目錄）",
       "file_download": "下載",
@@ -3128,7 +3128,8 @@
     "login_banner_body": "純文字顯示，不支援 HTML 與連結；換行會保留。內文留空即不顯示告示，標題也不會單獨出現。登入前任何人都讀得到，勿寫入內部資訊。",
     "asset_secret_max_age_days": "輪替證據報告的全域適用天數；改密計劃可各自覆蓋。0＝不設定，報告會把該帳號列為無政策。",
     "host_privileged_groups_posix": "以逗號分隔的群組名稱，最多 32 個；屬於這些群組（含主要群組）的帳號在盤點時判為特權。留空表示不以群組判定。",
-    "executor_source_addresses": "平台連到主機的位址如果改變（例如換了網路設備或多了一個出口），而這份清單沒有先更新並重新部署，所有限定來源的主機會同時拒絕專用帳號登入，改密與盤點跟著停擺。\n救回方式：更新這份清單，再用原本的登入帳號對那些主機重新部署，選「套用現在的清單」。所以開了來源限定，就不要把那些登入帳號從主機或平台拿掉。\n哪些主機的清單與現在的不同，在該台資產的堡壘機專用帳號區塊看得到。"
+    "executor_source_addresses": "平台連到主機的位址如果改變（例如換了網路設備或多了一個出口），而這份清單沒有先更新並重新部署，所有限定來源的主機會同時拒絕專用帳號登入，改密與盤點跟著停擺。\n救回方式：更新這份清單，再用原本的登入帳號對那些主機重新部署，選「套用現在的清單」。所以開了來源限定，就不要把那些登入帳號從主機或平台拿掉。\n哪些主機的清單與現在的不同，在該台資產的堡壘機專用帳號區塊看得到。",
+    "executor_failure_probe_enabled": "會查：系統與 sudo 的版本、登入後的身分，以及 sudo 允不允許這個帳號執行平台需要的指令。不送密碼，不改主機上的任何東西，一個工作最多查 20 台。\n主機的登入紀錄可能多出同一個帳號的幾筆操作。少數改過 sudo 驗證設定的主機，可能多記一次驗證失敗。監控嚴格的環境可以關閉。\n關閉後，失敗的原因照常顯示，只是說明可能比較籠統。\n不論開或關，平台都會保存停在哪一步與 sudo 回應的類別。sudo 的回應歸不進已知類別時，另外保存遮蔽後的前 200 字。這些資訊 30 天後清除。"
   },
   "fileManager": {
     "mkdir": "新增目錄",
@@ -5438,9 +5439,13 @@
     "uploadFailed": "上傳「{name}」失敗（遠端可能未掛載 Shared 重導磁碟）",
     "uploading": "上傳中：{name}…（完成後在遠端「Shared」磁碟取用）",
     "uploadErrorGeneric": "上傳失敗：{message}",
-    "clipboardUnavailable": "剪貼簿不可用或尚未連線",
-    "pastedToRemote": "已送遠端剪貼簿，補送 Ctrl+V 貼上…",
-    "readClipboardFailed": "讀取剪貼簿失敗（權限或非安全環境）"
+    "clipboardUnavailable": "這個網址不是 HTTPS，瀏覽器不提供剪貼簿功能，沒有送出任何內容。請改用 HTTPS 網址，或請管理員協助。",
+    "pastedToRemote": "已送出。遠端沒有出現文字時，請點一下要貼上的位置，再用該程式的貼上方式（多數是 Ctrl+V）。",
+    "readClipboardFailed": "瀏覽器沒有允許讀取本機剪貼簿，沒有送出任何內容。請再按一次，出現詢問時選擇允許；沒有出現時，到網站設定開啟。",
+    "localClipboardNoText": "本機剪貼簿裡沒有文字，沒有送出任何內容。這裡只能貼文字，不能貼圖片或檔案。",
+    "remoteCopyNeedsHttps": "這個網址不是 HTTPS，瀏覽器不提供剪貼簿功能，遠端的文字沒有放進本機。請改用 HTTPS 網址，或請管理員協助。",
+    "remoteTextKept": "「{name}」有新複製的文字，還沒放進本機剪貼簿，以免蓋掉現有內容。要用時，請到「{name}」頁籤按「取遠端剪貼簿」。",
+    "sameNameTab": "{name}（第 {n} 個頁籤）"
   },
   "sshTerminal": {
     "preparing": "正在準備終端...",
@@ -6454,6 +6459,7 @@
     "RULE_EXECUTOR_HOST_REMOVE_COUNT": "要移除的內容變了。現在是由平台建立 {created} 台、接管而來 {adopted} 台，請重新確認。",
     "RULE_EXECUTOR_HOST_JOB_NOTHING_QUEUED": "這個工作已經沒有排隊中的主機，沒有可以取消的。",
     "RULE_EXECUTOR_HOST_JOB_NOT_ENDED": "這個工作還沒結束，結束後才能重試。",
+    "RULE_EXECUTOR_HOST_DEBUG_EXPORT_EMPTY": "沒有可匯出的偵錯資訊。",
     "RULE_EXECUTOR_HOST_RETRY_EMPTY": "這個工作沒有可以直接重試的主機。請在「重試…」裡選要重試哪幾類。",
     "INTERNAL_EXECUTOR_HOST_JOB": "伺服器發生錯誤，沒有完成。請稍後再試；持續發生請通知管理員。",
     "NOTFOUND_ASSET_EXECUTOR": "此資產尚未設定堡壘機專用帳號",
@@ -6584,7 +6590,8 @@
     "transport_vnc_level": "VNC 傳輸強制等級",
     "web_idle_minutes": "Web 工作階段閒置逾時",
     "web_max_session_hours": "Web 工作階段最長時數",
-    "mapping_revalidation_hours": "外部群組映射重新驗證時限"
+    "mapping_revalidation_hours": "外部群組映射重新驗證時限",
+    "executor_failure_probe_enabled": "拿不到 root 時自動查詢原因"
   },
   "policyUnit": {
     "chars": "字元",
@@ -8799,7 +8806,8 @@
     "file_delete_enabled": "立即生效，不需要重新連線。",
     "login_banner_title": "下一個打開登入頁的人就看到新的。",
     "login_banner_body": "下一個打開登入頁的人就看到新的，內文留空整段告示就不顯示。",
-    "executor_source_addresses": "儲存後，之後的部署才會用到。已經部署的主機仍是部署當時的清單，要重新部署並選「套用現在的清單」才會換。"
+    "executor_source_addresses": "儲存後，之後的部署才會用到。已經部署的主機仍是部署當時的清單，要重新部署並選「套用現在的清單」才會換。",
+    "executor_failure_probe_enabled": "儲存後，從下一台開始生效。正在執行的那一台照原本的設定做完。"
   },
   "policyPlain": {
     "alert_on_sensitive_reveal": "預設關閉；開啟後每次調閱原文都會產生一筆告警，適用於高機敏環境。",
@@ -8825,7 +8833,8 @@
     "break_glass_enabled": "開啟後，緊急時可以先連線再補審。",
     "break_glass_duration_minutes": "緊急連線的權限能用多久。",
     "break_glass_review_timeout_hours": "緊急連線後多久沒補審就告警。",
-    "executor_source_addresses": "這份清單決定：限定來源的主機只接受從哪些位址用專用帳號登入。沒有限定來源的主機不受影響。"
+    "executor_source_addresses": "這份清單決定：限定來源的主機只接受從哪些位址用專用帳號登入。沒有限定來源的主機不受影響。",
+    "executor_failure_probe_enabled": "這個設定決定：平台在主機上建立、重新部署或移除專用帳號，卻拿不到 root 時，要不要多執行幾條只讀的指令查原因。"
   },
   "policyClause": {
     "pci_dss_4_0_1": {
@@ -10990,7 +10999,7 @@
       "title": "將在主機上做的事",
       "show": "查看規則內容",
       "hide": "收合規則內容",
-      "s1": "以 {login} 登入，取得 root 權限。",
+      "s1": "以 {login} 登入，取得 root 權限。拿不到時，可能多執行幾條只讀的指令查原因，不會再送密碼。",
       "s2": "先檢查、不寫入：sudo 設定是否正常、主機上有沒有同名的 {account}、相關的檔案與目錄是否安全。任何一項沒過就停下，主機上不會有任何改動。",
       "s3": "建立帳號 {account} 與它的家目錄。這個帳號沒有可用的密碼，只能用平台的金鑰登入。",
       "s4": "把平台的公鑰放進 {account} 的登入金鑰清單。",
@@ -11707,7 +11716,8 @@
         "possible": "可能的原因",
         "next": "之後",
         "queued": "執行",
-        "skipped": "略過"
+        "skipped": "略過",
+        "probe": "拿不到 root 時的查詢"
       },
       "resultDone": "完成",
       "resultFailed": "失敗",
@@ -11738,7 +11748,14 @@
       "runningCount": "{running} 台（會照既定步驟做完）",
       "reusedSingle": "{asset_name} 沿用同一位址先前的主機金鑰紀錄（{address}）",
       "setterOther": "{user}，API token「{token_name}」，{time} 設定；這次連線不是由它發起",
-      "mismatch": "{trigger}時，{asset_name} 的主機金鑰與記錄不符，沒有送出憑證"
+      "mismatch": "{trigger}時，{asset_name} 的主機金鑰與記錄不符，沒有送出憑證",
+      "probe": {
+        "done": "已完成",
+        "incomplete": "沒有做完",
+        "skipped": "沒有執行"
+      },
+      "debugExportAction": "匯出偵錯資訊",
+      "debugExport": "匯出工作 #{id} 的偵錯資訊，{n} 台"
     },
     "requestFailedTitle": "不確定有沒有送出",
     "requestFailed": "沒有收到伺服器的回應。請先到「專用帳號部署」看有沒有新的工作，再決定要不要重送。",
@@ -11833,7 +11850,7 @@
       },
       "EXECUTOR_HOST_ESCALATION_DENIED": {
         "title": "登得進去，但不能取得 root",
-        "detail": "登入帳號沒有 sudo 權限，或 sudo 不允許它以 root 執行指令（包括設了 noexec）；到主機為它加上 sudo 權限，或改用其他登入帳號。"
+        "detail": "主機的 sudo 沒有允許這個帳號以 root 執行平台需要的 sh，或加了限制（例如 noexec）。請先向主機管理者確認規則與理由，再決定要不要放行；能執行 sh，就等於有完整的 root 權限。也可以改用其他登入帳號。"
       },
       "EXECUTOR_HOST_ESCALATION_NEEDS_PASSWORD": {
         "title": "sudo 要密碼，但平台只有這個帳號的金鑰",
@@ -11845,7 +11862,7 @@
       },
       "EXECUTOR_HOST_ESCALATION_UNAVAILABLE": {
         "title": "無法用免密碼的 sudo 取得 root，原因無法判斷",
-        "detail": "確認登入帳號在主機上的 sudo 設定（例如是否設了 noexec），或在帳號憑證庫補上它的密碼。"
+        "detail": "有偵錯資訊時，先看裡面 sudo 的回應。再請主機管理者確認：登入帳號的 sudo 規則有沒有設 noexec；登入殼層、啟動檔或 SSH 設定的強制指令會不會擋下非互動的指令。也可以改用其他登入帳號。"
       },
       "EXECUTOR_HOST_ROOT_NOT_READY": {
         "title": "登得進去，但一直等不到 root 權限",
@@ -12332,6 +12349,98 @@
       "verifyPassword": "測試登入時會把這組密碼送到這 {n} 台還沒核對過身分的主機，並記下各台目前的指紋。取消盤點仍會送出密碼。請確認這些主機位於可信的網路中，有疑慮時請取消這次操作。",
       "batchPassword": "這組密碼完成後將在 {n} 台主機上作為堡壘機專用帳號（含這批 {m} 台）。",
       "deploySubmit": "按下「送出」之後才會連到主機。送出後會開啟新工作的進度頁。"
+    },
+    "cause": {
+      "su_only": "主機的 sudo 允許這個帳號執行 su，但不允許平台需要的 sh。補上密碼沒有幫助。請主機管理者決定要不要加上免密碼（NOPASSWD）執行 sh 的規則；加上之後，這個帳號就有完整的 root 權限。也可以改用其他登入帳號。",
+      "shell_denied": "主機的 sudo 規則不讓這個帳號執行平台需要的 sh。這可能是刻意的限制，請先向主機管理者確認理由：能執行 sh，就等於有完整的 root 權限。不能放行時，請改用其他登入帳號。",
+      "noexec": "主機的 sudo 規則設了 noexec，這個帳號取得 root 之後不能再執行其他程式。這可能是刻意的限制，請先向主機管理者確認理由，再決定要不要為它解除；也可以改用其他登入帳號。",
+      "noninteractive": "這個帳號不接受非互動的指令，平台無法在這台主機上執行任何步驟。請主機管理者檢查它的登入殼層、啟動檔與 SSH 設定的強制指令，或改用其他登入帳號。"
+    },
+    "debug": {
+      "show": "展開偵錯資訊",
+      "hide": "收合偵錯資訊",
+      "note": "回報問題時可以附上（只有能管理這台專用帳號的人看得到，30 天後清除）",
+      "field": {
+        "path": "取得 root 的方式",
+        "message": "sudo 的回應",
+        "rules": "sudo 規則",
+        "system": "系統",
+        "sent": "這次動作的腳本"
+      },
+      "path": {
+        "sudo_key": "免密碼 sudo（平台只有金鑰）",
+        "sudo_password": "sudo（平台有密碼）",
+        "root": "直接以 root 登入"
+      },
+      "message": {
+        "password_required": "需要密碼",
+        "not_in_rules": "要求密碼，因為免密碼規則不含這個指令",
+        "not_allowed": "不允許執行這個指令",
+        "tty_required": "要求終端機",
+        "not_found": "找不到指令",
+        "permission_denied": "權限不足",
+        "other": "其他（複製時可以看到片段）",
+        "other_no_excerpt": "其他",
+        "none": "沒有回應"
+      },
+      "rules": {
+        "allow": "允許 {names}",
+        "deny": "不允許 {names}",
+        "noexec": "有設 noexec",
+        "not_checked": "沒有查",
+        "unknown": "無法判斷"
+      },
+      "sent": {
+        "no": "沒有送出，主機上沒有改動"
+      },
+      "ref": "項目 {item}",
+      "state": {
+        "incomplete": "查詢沒有做完（逾時或連線中斷），下面只有已經取得的資訊。上面的失敗原因不受影響。",
+        "skipped": {
+          "disabled": "沒有查詢這台主機：安全政策的「拿不到 root 時自動查詢原因」是關閉的。",
+          "job_limit": "沒有查詢這台主機：一個工作最多查 20 台。先看其他原因相同的主機。",
+          "no_time": "沒有查詢這台主機：這台已接近時限。",
+          "unreliable": "沒有查詢這台主機：連線沒有正常回應，再查也不可靠。"
+        }
+      },
+      "expired": "偵錯資訊已滿 30 天，已清除。",
+      "copy": {
+        "open": "複製偵錯資訊…",
+        "title": "複製偵錯資訊",
+        "reminder": "貼給別人之前，請先看過下面的文字。其中有一段主機回報的原文（sudo_message_excerpt）。平台已把它知道的帳號、主機名稱與位址換成代號，其他內部資訊仍可能留在裡面。",
+        "plain": "下面只有平台整理過的欄位，例如版本與結束碼，沒有主機回報的原文。",
+        "textLabel": "會複製的文字",
+        "submit": "複製",
+        "done": "已複製到剪貼簿",
+        "failed": "瀏覽器不允許複製。文字已經選取，請按 Ctrl+C（Mac 按 Command+C）。"
+      },
+      "system": {
+        "nonstandard": "不在標準路徑"
+      }
+    },
+    "debugExport": {
+      "open": "匯出偵錯資訊…",
+      "title": "匯出 {n} 台的偵錯資訊",
+      "body": "下載一個 JSON 檔，可以交給協助排查的人。",
+      "without": "另有 {n} 台沒有完成，但沒有偵錯資訊，例如沒有登入成功、取得 root 之後才失敗，或已滿 30 天清除。",
+      "codes": "檔案裡的主機以項目編號稱呼，順序與這一頁相同。每一台的編號就在「展開偵錯資訊」旁邊。",
+      "reminder": "其中 {n} 台含主機回報的原文，仍可能帶有內部資訊。交出去之前，請先打開檔案看過。",
+      "audited": "這次匯出會留下操作紀錄。",
+      "notEnded": "工作結束後，有偵錯資訊時可匯出",
+      "unavailable": {
+        "all_succeeded": "主機全部成功，沒有偵錯資訊可匯出",
+        "no_debug_info": "沒有完成的主機都沒有偵錯資訊，例如連不上、取得 root 之後才失敗，或已略過、取消",
+        "expired": "偵錯資訊已滿 30 天，已清除",
+        "before_upgrade": "這個工作執行時，平台還不會保存偵錯資訊",
+        "none_in_scope": "你管理範圍內的主機沒有可匯出的偵錯資訊；範圍外的主機，這裡無法判斷"
+      },
+      "submit": "匯出 {n} 台",
+      "running": "正在匯出…",
+      "done": "已匯出 {n} 台：{file}",
+      "failed": "沒有收到檔案：連線中斷，或等了 60 秒沒有回應。請檢查網路後再試一次。操作日誌可能已經有這次的紀錄。",
+      "error": "沒有匯出，請再試一次。持續發生時，請聯絡平台管理員。",
+      "forbidden": "沒有匯出：你目前沒有管理這些主機專用帳號的權限。",
+      "gone": "沒有匯出：這個工作的偵錯資訊已滿 30 天，已清除。"
     }
   },
   "hostInventory": {

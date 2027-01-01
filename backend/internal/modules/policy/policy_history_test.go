@@ -163,7 +163,7 @@ func waitingOnHistoryLock(t *testing.T, db *gorm.DB) int64 {
 	var n int64
 	key := policyHistoryLockKey
 	hi, lo := uint32(key>>32), uint32(key)
-	if err := db.Raw(`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = ? AND objid = ? AND objsubid = 1 AND NOT granted`, hi, lo).Scan(&n).Error; err != nil {
+	if err := db.Raw(`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = ? AND objid = ? AND objsubid = 1 AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`, hi, lo).Scan(&n).Error; err != nil {
 		t.Fatalf("查 pg_locks: %v", err)
 	}
 	return n

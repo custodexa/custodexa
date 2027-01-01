@@ -31,6 +31,15 @@ var errJobAuthorizationQuery = errors.New("查詢工作授權脈絡失敗")
 // hostAccountLockWait 等每帳號互斥的時限（登入帳號與專用帳號各一把）。
 const hostAccountLockWait = 10 * time.Second
 
+// hostStepWait 更新目前步驟只影響進行中的顯示，不能占用項目剩下的期限。
+const hostStepWait = 3 * time.Second
+
+// hostPolicyReader 主機動作讀取安全政策。GetStored 只回資料庫此刻的值，讀不到或不合法時回錯。
+type hostPolicyReader interface {
+	InventoryPolicyReader
+	GetStored(ctx context.Context, key string) (string, error)
+}
+
 // hostInventoryInitiator 發起一次盤點（HostAccountInventoryService 實作）。
 type hostInventoryInitiator interface {
 	Initiate(assetID uint, actor InventoryActor) (*model.HostAccountScan, error)
@@ -49,8 +58,13 @@ type ExecutorHostItemService struct {
 	inventory hostInventoryInitiator
 	// tokens 登錄專用帳號時重取 API token 當下的授權，由工作服務帶入
 	tokens APITokenRecheckPort
+	// policies 與 version 由工作服務帶入：偵錯查詢的開關，以及寫進偵錯資訊的平台版本
+	policies hostPolicyReader
+	version  string
 
 	lockWait time.Duration
+	// stepWait 取得 root 之後更新目前步驟的時限
+	stepWait time.Duration
 	// runHost 撥號、提權並執行腳本；測試可替換
 	runHost func(ctx context.Context, q hostRequest, dc HostKeyDialContext) hostRunResult
 }
@@ -60,7 +74,7 @@ type ExecutorHostItemService struct {
 func NewExecutorHostItemService(db *gorm.DB, executors *AssetExecutorService, assets inventoryCredentialFetcher,
 	hostKeys *HostKeyService, checks hostLoginChecker, inventory hostInventoryInitiator) *ExecutorHostItemService {
 	return &ExecutorHostItemService{db: db, executors: executors, checks: checks, inventory: inventory,
-		lockWait: hostAccountLockWait,
+		lockWait: hostAccountLockWait, stepWait: hostStepWait,
 		runHost: func(ctx context.Context, q hostRequest, dc HostKeyDialContext) hostRunResult {
 			return q.execute(ctx, assets, hostKeys, dc)
 		}}
@@ -150,6 +164,11 @@ type hostItemRun struct {
 	checked bool
 	// reported 撥號得到的結果；還沒有結果時為 nil
 	reported *hostRunResult
+	// settled 偵錯查詢之前已定案並保存的結果
+	settled *hostRunResult
+	// probe 與 debug 寫進結束稽核的查詢狀態，以及寫進項目的偵錯資訊；不在範圍內時為空
+	probe string
+	debug *model.ExecutorHostDebugInfo
 	// ending 主機動作以外的收尾要寫的內容，寫入失敗時照同一份再寫
 	ending map[string]any
 }
@@ -310,6 +329,27 @@ func (r *hostItemRun) enter(step string) error {
 	return r.update(r.s.db, map[string]any{"current_step": step})
 }
 
+// enterHost 主機已確認取得 root，目前步驟由連線改為主機。在連線的收訊 goroutine 執行，所以只寫這一欄、不碰 r.steps，
+// 並自己攔下 panic；寫不進去或逾時只影響進行中的顯示。
+func (r *hostItemRun) enterHost() {
+	defer func() {
+		if recover() != nil {
+			log.Printf("[ExecutorHostItem] item=%d step panic recovered", r.item.ID)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(r.ctx, r.s.stepWait)
+	defer cancel()
+	// 明寫交易：途中 panic 時才會回滾並放回資料庫連線
+	err := r.s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return tx.Model(&model.ExecutorHostJobItem{}).
+			Where("id = ? AND status = ?", r.item.ID, model.ExecutorHostItemRunning).
+			Update("current_step", model.ExecutorHostStepHost).Error
+	})
+	if err != nil {
+		log.Printf("[ExecutorHostItem] item=%d step not saved: %v", r.item.ID, err)
+	}
+}
+
 func (r *hostItemRun) endFields(status, step, reason string) map[string]any {
 	return map[string]any{"status": status, "current_step": "", "failed_step": step, "reason_code": reason, "ended_at": time.Now()}
 }
@@ -345,7 +385,7 @@ func (r *hostItemRun) closeUnexpected() error {
 		res := hostFailure(model.ExecutorHostUnexpected)
 		res.ScriptSent, res.Unknown = r.touched, r.touched
 		if r.reported != nil {
-			res.Origin, res.UID, res.Home, res.Connected, res.Secret = r.reported.Origin, r.reported.UID, r.reported.Home, r.reported.Connected, r.reported.Secret
+			res.Origin, res.UID, res.Home, res.Secret = r.reported.Origin, r.reported.UID, r.reported.Home, r.reported.Secret
 		}
 		return r.closeHost(res)
 	}

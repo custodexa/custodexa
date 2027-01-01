@@ -179,7 +179,7 @@ func TestExecutorHostItemRemove(t *testing.T) {
 					assert.Equal(t, tc.wantUID, q.remove.HostUID != nil && q.remove.HostHome == home)
 					assert.Equal(t, tc.wantKey, q.remove.DeployedPublicKey)
 					assert.NotNil(t, e.mount(), "主機成功之前平台資料不動")
-					return hostRunResult{Phase: "write", ScriptSent: true, EndReceived: true, Connected: true}
+					return hostRunResult{Phase: "write", ScriptSent: true, EndReceived: true}
 				}
 				before := e.state(t)
 				item := e.run(e.item(model.ExecutorHostActionRemove, nil))
@@ -240,7 +240,7 @@ func TestExecutorHostItemRemove(t *testing.T) {
 		e.preset(created(model.ExecutorHostStatePending, false))
 		e.host = func(hostRequest) hostRunResult {
 			scope.denied = true
-			return hostRunResult{Phase: "write", ScriptSent: true, EndReceived: true, Connected: true, UID: &uid, Home: home}
+			return hostRunResult{Phase: "write", ScriptSent: true, EndReceived: true, UID: &uid, Home: home}
 		}
 		item := e.run(e.item(model.ExecutorHostActionRemove, nil))
 		assert.Equal(t, model.ExecutorHostItemFailed, item.Status)

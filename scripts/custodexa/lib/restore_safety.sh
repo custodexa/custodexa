@@ -203,7 +203,7 @@ cx_rs_safety_take() {
   cx_rs_progress_begin verify
   cx_rs_safety_verify "$CX_PB_FINAL" "$fp" >"$CX_RS_DIR/safety-check.log" 2>&1 || rc=$?
   if [ "$rc" != 0 ]; then
-    CX_RS_SAFETY_REASON=$(sed -n 's/^\[FAIL\] *//p' "$CX_RS_DIR/safety-check.log" | head -n 1)
+    CX_RS_SAFETY_REASON=$(sed -n '/^\[FAIL\] */{s///p;q;}' "$CX_RS_DIR/safety-check.log")
     if [ "$rc" = 2 ]; then cx_rs_safety_failed unusable
     else cx_rs_safety_failed read; fi
     return 1

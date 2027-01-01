@@ -2,6 +2,9 @@
 # about: the restore procedure of the operations guide (docs/ops/backup-and-restore.md, sections 5.2 and 5, and the passphrase checks of 3.8), taken from the guide at run time and run as written on real backup files: an unencrypted one in place, an encrypted one on a fresh install; the database comes back equal to snapshot.txt and the service starts with the restored master key
 # needs: package
 # images:
+# Runs on the default release images. The database is compared with snapshot.txt before step 6, while only
+# postgres runs; the permission summary in a snapshot of 1.18.0 or later comes from a running backend, so
+# CX_IT_VERSION has to stay below 1.18.0 here.
 
 readonly DC_DOC=/src/docs/ops/backup-and-restore.md
 readonly DC_PASS='it-test-only passphrase 0008'
@@ -81,7 +84,9 @@ dc_restore() {
   it_check "$label: no command printed an error" \
     bash -c '! grep -Eiq "error|no such|not found|cannot|denied|failed|refused" "$1"' _ "$IT_WORK/$label.out"
   it_check "$label: step 1 set the database it found aside, and postgres started from an empty folder" \
-    test -d "$root/data/postgres.before-restore-$stamp"
+    bash -c 'test -d "$1/data/postgresql.before-restore-$2" || test -d "$1/data/postgres.before-restore-$2"' _ "$root" "$stamp"
+  it_check "$label: step 5 found the database password in .env to be the right one" \
+    grep -qx 'database password: ok' "$IT_WORK/$label.out"
   it_same "$label: step 4 put the proxy template back where .env names it, as it was" \
     "$(sha256sum <"$IT_WORK/proxy.conf.template")" "$(sha256sum <"$root/custom/proxy.conf.template")"
 

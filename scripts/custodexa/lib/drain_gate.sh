@@ -11,6 +11,8 @@
 #     anything else (403 from the source address       the state is unknown: stop
 #     limit, no answer, another status, unreadable,
 #     unsealed, unsealed earlier and sealed again)
+#                                                       Sealed with a log that cannot be read, and
+#                                                       unsealed earlier, have their own screens
 #   the backend container is stopped                    nothing in memory to wait for
 #   no backend container at all                         the same, with a warning
 # Only a running backend whose queue cannot be read stops the run. Every stop leaves the services running and nothing changed. --yes does not skip the gate.
@@ -23,6 +25,10 @@ readonly CX_DG_LIMIT=120 CX_DG_EVERY=2
 readonly CX_DG_UNSEALED_MARK='[Seal] 已解封並換上完整路由'
 
 CX_DG_BODY="" CX_DG_CODE=""
+# CX_DG_WHY: why a sealed system is not known to be empty, as the message that says so
+# (dg_log_unreadable or dg_sealed_again); "" for every other reason.
+# CX_DG_NEXT: the way out in service mode. A caller that prints a command below sets another one.
+CX_DG_WHY="" CX_DG_NEXT=dg_next_unseal
 
 # cx_dg_get <path>: GET inside the backend container. CX_DG_BODY = the body, CX_DG_CODE = the HTTP
 # status the server answered ("" when none: no answer, timeout, no container).
@@ -42,7 +48,7 @@ cx_dg_depth() {
   local v
   cx_dg_get /metrics
   [ "$CX_DG_CODE" = 200 ] || return 1
-  v=$(printf '%s\n' "$CX_DG_BODY" | awk '$1 ~ /^custodexa_audit_queue_depth({.*})?$/ { print $2; exit }')
+  v=$(printf '%s\n' "$CX_DG_BODY" | awk '$1 ~ /^custodexa_audit_queue_depth({.*})?$/ && !n++ { print $2 }')
   # Prometheus writes a gauge as a float; a queue depth is a whole number.
   v=${v%.0}
   [[ $v =~ ^[0-9]+$ ]] || return 1
@@ -50,9 +56,10 @@ cx_dg_depth() {
 }
 
 # cx_dg_sealed_empty: the seal state was read (HTTP 200) as sealed, sealed-faulted or unsealing,
-# and the backend has not logged an unseal since the container started.
+# and the backend has not logged an unseal since the container started. Sets CX_DG_WHY.
 cx_dg_sealed_empty() {
-  local state started
+  local state started n
+  CX_DG_WHY=""
   cx_dg_get /api/v1/seal/status
   [ "$CX_DG_CODE" = 200 ] || { cx_log DRAIN "seal status http=${CX_DG_CODE:-none}"; return 1; }
   state=$(cx_seal_state "$CX_DG_BODY") || { cx_log DRAIN "seal status unreadable"; return 1; }
@@ -63,8 +70,15 @@ cx_dg_sealed_empty() {
   esac
   started=$(docker container inspect --format '{{.State.StartedAt}}' custodexa-backend 2>/dev/null) || return 1
   [ -n "$started" ] || return 1
-  if docker logs --since "$started" custodexa-backend 2>&1 | grep -qF "$CX_DG_UNSEALED_MARK"; then
+  # The whole log is read: a reader that stops at the first match can make the pipe fail, which
+  # would read as "never unsealed". A log that cannot be read leaves the state unknown; pipefail is
+  # set here, so that does not depend on the caller's options.
+  n=$(set -o pipefail; docker logs --since "$started" custodexa-backend 2>&1 |
+    LC_ALL=C awk -v m="$CX_DG_UNSEALED_MARK" 'index($0, m) { n++ } END { print n + 0 }') \
+    || { cx_log DRAIN "backend log unreadable"; CX_DG_WHY=dg_log_unreadable; return 1; }
+  if [ "$n" != 0 ]; then
     cx_log DRAIN "unsealed earlier since $started"
+    CX_DG_WHY=dg_sealed_again
     return 1
   fi
 }
@@ -77,7 +91,24 @@ cx_dg_manual() {
   cx_cmd "  wget -qO- ${hdr}http://localhost:8080/metrics | grep custodexa_audit_queue_depth"
 }
 
-# cx_dg_wait <step number> [service]: shared decision loop with the caller's progress text.
+# cx_dg_refuse_sealed <step number> <mode>: the screen for CX_DG_WHY, with its way out. An unseal is
+# not enough for an upgrade when the log cannot be read: step 5 reads it again after the stop.
+cx_dg_refuse_sealed() {
+  local next=dg_next_unseal
+  if [ "$2" = service ]; then
+    cx_line FAIL "$(cx_msg "$CX_DG_WHY")"$'\n'"$(cx_msg "$CX_DG_NEXT")"
+    return
+  fi
+  [ "$CX_DG_WHY" != dg_log_unreadable ] || next=dg_next_log_guide
+  cx_up_step_line FAIL "$1" "$(cx_msg dg_unknown)"
+  printf '\n'
+  cx_up_par "$(cx_msg "$CX_DG_WHY")"
+  cx_up_par "$(cx_msg "$next")"
+  cx_up_par "$(cx_msg pre_nothing_changed)"
+}
+
+# cx_dg_wait <step number> [service]: shared decision loop with the caller's progress text. Returns
+# 0 to go on, 2 when the screen named the cause (CX_DG_WHY), 1 for every other reason to stop.
 cx_dg_wait() {
   local n=$1 mode=${2:-upgrade} t0 depth last="" shown=0
   t0=$(cx_now)
@@ -104,6 +135,7 @@ cx_dg_wait() {
         else cx_up_step_line OK "$n" "$(cx_msg dg_sealed)"; fi
         return 0
       fi
+      if [ -n "$CX_DG_WHY" ]; then cx_dg_refuse_sealed "$n" "$mode"; return 2; fi
       if [ "$mode" = service ]; then cx_line FAIL "$(cx_msg svc_drain_fail)"; return 1; fi
       cx_up_step_line FAIL "$n" "$(cx_msg dg_unknown)"
       printf '%s\n\n' "$(cx_msg dg_unknown_detail)"

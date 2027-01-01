@@ -6,9 +6,9 @@
 ## Requirements
 ### Requirement: 模組邊界只經對外介面
 
-後端核心領域 SHALL 切分為七個模組（`asset`／`identity`／`authz`／`policy`／`audit`／`session`／`keyvault`），跨模組存取 SHALL 只經各模組的對外介面：模組的未匯出符號 SHALL NOT 被其他模組使用，且模組間的 import 邊 SHALL 限於已核可的依賴矩陣（拆環後無環）。依賴矩陣 SHALL 由自動化守衛以完整包載入（`packages.Load`）方式比對，SHALL NOT 以字串或路徑子字串比對代替。守衛 SHALL 具備三項防假綠措施：載入包數下限斷言、載入錯誤（`len(pkg.Errors) > 0`）即測試失敗而非跳過、以及對比對邏輯本身的突變自檢（餵入違規邊表 SHALL 使測試變紅）。
+後端核心領域 SHALL 切分為七個模組（`asset`／`identity`／`authz`／`policy`／`audit`／`session`／`keyvault`），跨模組存取 SHALL 只經各模組的對外介面：未匯出符號 SHALL NOT 被其他模組使用，import 邊 SHALL 限於已核可的依賴矩陣（無環）。依賴矩陣 SHALL 由自動化守衛以 `packages.Load` 載入完整包比對，SHALL NOT 以字串或路徑子字串比對代替。守衛 SHALL 具備三項防假綠措施：載入包數下限斷言、載入錯誤（`len(pkg.Errors) > 0`）即失敗而非跳過、比對邏輯的突變自檢（餵入違規邊表 SHALL 使測試變紅）。
 
-**保護層級的誠實分列**（SHALL NOT 混稱為單一「編譯器可證」）：(a) **可見性**由編譯器強制（未匯出識別字跨包不可引用）；(b) **方向矩陣**由守衛測試維持，非語言級隔離——合法方向上，模組仍得使用彼此任意已匯出的具體 API；(c) **窄 port 與資料層權限**未被強制，交易物件交出後的寫入目標、以及經共用資料模型包的直接讀寫，型別系統皆無從驗證。
+**保護層級的誠實分列**（SHALL NOT 混稱為單一「編譯器可證」）：(a) 可見性由編譯器強制（未匯出識別字跨包不可引用）；(b) 方向矩陣由守衛測試維持，非語言級隔離，合法方向上仍得使用對方任意已匯出的 API；(c) 窄 port 與資料層權限未被強制，交易物件交出後的寫入目標與經共用資料模型包的直接讀寫，型別系統皆無從驗證。
 
 #### Scenario: 違規 import 被守衛擋下
 
@@ -27,7 +27,7 @@
 
 ### Requirement: 資料表所有權守衛
 
-每張資料表 SHALL 有唯一的擁有模組；非擁有模組 SHALL NOT 直接讀寫該表。守衛 SHALL 涵蓋四種存取形態：GORM 型別引數（`Create`／`Find` 等）、SQL 字面量中的 `FROM`／`JOIN`、GORM 關聯載入（`Preload`／`Joins`，SHALL 以關聯名解析回表名，跨模組關聯載入 SHALL 判為違規）、以及以變數或格式化字串決定的動態表名（SHALL 以程式中的表名登記表本身作為守衛資料來源，SHALL NOT 依賴 AST 抽取）。跨模組的審計寫入輔助函式（`model.RecordAssetChange`／`RecordAssetNodeChange`／`RecordAssetAccountChange`）SHALL 被識別字禁令封鎖，模組 SHALL 改經審計模組的交易內寫入介面。首批白名單 SHALL 由掃描器產生後逐條人工審視，SHALL NOT 手工列舉。既有的跨模組存取 SHALL 以現況為基線登記並只准縮不准增（ratchet）；**登記表數字變小 SHALL NOT 被表述為耦合已消除**（同一存取可能只是自掃描面消失）。
+每張資料表 SHALL 有唯一的擁有模組；非擁有模組 SHALL NOT 直接讀寫該表。守衛 SHALL 涵蓋四種存取形態：GORM 型別引數（`Create`／`Find` 等）、SQL 字面量中的 `FROM`／`JOIN`、GORM 關聯載入（`Preload`／`Joins`，SHALL 以關聯名解析回表名，跨模組關聯載入 SHALL 判為違規）、以變數或格式化字串決定的動態表名（SHALL 以程式中的表名登記表本身作為守衛資料來源，SHALL NOT 依賴 AST 抽取）。跨模組的審計寫入輔助函式（`model.RecordAssetChange`／`RecordAssetNodeChange`／`RecordAssetAccountChange`）SHALL 被識別字禁令封鎖，模組 SHALL 改經審計模組的交易內寫入介面。首批白名單 SHALL 由掃描器產生後逐條人工審視，SHALL NOT 手工列舉。既有跨模組存取 SHALL 以現況為基線登記並只准縮不准增（ratchet）；**登記表數字變小 SHALL NOT 被表述為耦合已消除**（存取可能只是自掃描面消失）。
 
 #### Scenario: 跨模組 Preload 被擋
 
@@ -60,7 +60,7 @@
 
 ### Requirement: 啟停等價與生命週期登記
 
-系統 SHALL 維護生命週期登記（lifecycle manifest），逐條記載所有包級全域狀態、`init` 行為、hook 與 setter 註冊點、單例建立、啟動順序、停止順序、重設與金鑰清除（zeroize）順序，每條標注所屬模組與順序敏感理由。登記與實際程式碼 SHALL 具雙向完備性（登記項必存在、實際項必登記）。系統 SHALL 具備整合測試涵蓋三段：完整啟動後順序符合登記、任一順序敏感相依注入失敗時啟動 fail-close 且已建立資源被反向釋放、正常關閉時停止與 zeroize 以啟動的反序發生。
+系統 SHALL 維護生命週期登記（lifecycle manifest），逐條記載所有包級全域狀態、`init` 行為、hook 與 setter 註冊點、單例建立、啟動順序、停止順序、重設與金鑰清除（zeroize）順序，每條標注所屬模組與順序敏感理由。登記與實際程式碼 SHALL 具雙向完備性（登記項必存在、實際項必登記）。系統 SHALL 具備整合測試涵蓋三段：完整啟動後順序符合登記、任一順序敏感相依注入失敗時啟動 fail-close 且已建立資源被反向釋放、正常關閉時依四個階段收束。四個階段 SHALL 依序為：停止背景工作與連線並在期限內等其收完、關閉審計服務並寫出佇列、收回金鑰、依登記的反序釋放其餘資源並清除金鑰材料。第一階段的各項 SHALL 同時停止，登記中有先後約定者 SHALL 依登記的反序停止。某一項失敗或逾時 SHALL NOT 使後續階段被略過；仍有金鑰借用者未歸還時，第四階段 SHALL 留待下一次收束。
 
 #### Scenario: 啟動順序符合登記
 
@@ -72,10 +72,15 @@
 - **WHEN** 任一順序敏感相依（審計 sink、告警 sink、hook 註冊）未注入
 - **THEN** 啟動失敗並回報缺漏項，SHALL NOT 靜默降級為無操作；已建立的資源被反向釋放
 
-#### Scenario: 反向關閉與金鑰清除
+#### Scenario: 分階段關閉與金鑰清除
 
 - **WHEN** 服務正常關閉
-- **THEN** 停止與 zeroize 動作以啟動的反序執行，且登記中標為順序敏感者無遺漏
+- **THEN** 背景工作與連線先停止，審計佇列在收回金鑰之前寫出，金鑰材料在其後的釋放中清除，且登記中標為順序敏感者無遺漏
+
+#### Scenario: 背景工作逾時不擋後續階段
+
+- **WHEN** 服務正常關閉，而某一項背景工作沒有在期限內停止
+- **THEN** 系統記錄該項未完成，並繼續寫出審計佇列、收回金鑰與釋放其餘資源
 
 ### Requirement: 重構期間對外行為不變
 

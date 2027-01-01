@@ -2,7 +2,7 @@
 # shellcheck disable=SC2154 # NEW_ROOT, OLD_ROOT and STAMP are set by the guide's blocks
 # about: the procedure "Switching to an external database" (docs/ops/backup-and-restore.md 5.4), its ten command blocks taken from the guide at run time and run as written in one shell, on a source deployment and on a package deployment that start with the bundled database and data: the switch (the external database holds the last row written, the bundled database is kept, nothing starts on the old one), going back after the switch, a check that does not match (a package deployment goes back to the original), and going back after the data folder was set aside (a source deployment)
 # needs: package
-# images: pg16 openssl-3.5.4
+# images: pg18 openssl-3.5.4
 
 readonly DM_DOC=/src/docs/ops/backup-and-restore.md
 readonly DM_PORT=15520
@@ -108,7 +108,10 @@ dm_olddata() { # <dir>: what the guide records for the old data folder
   (cd "$1" && find . | wc -l | tr -d ' ' && du -sk . | cut -f1)
 }
 
-# dm_recorded <file>: the file the guide writes (a count, then "<KiB><tab>postgres") as "count KiB".
+# dm_db_dir <root>: the database folder the release under test uses: postgresql from 1.23.0, postgres before it.
+dm_db_dir() { if [ -d "$1/data/postgresql" ]; then echo postgresql; else echo postgres; fi; }
+
+# dm_recorded <file>: the file the guide writes (a count, then "<KiB><tab><folder>") as "count KiB".
 dm_recorded() { awk 'NR == 1 { c = $1 } NR == 2 { k = $1 } END { print c, k }' "$1"; }
 
 dm_tree_sha() { # <root>: state file, .env and every file of the data folder
@@ -127,6 +130,8 @@ dm_reset() {
 # dm_start_source: a source deployment with the bundled database, a changed administrator password and some rows.
 dm_start_source() {
   qs_tree "$DM_SRC"
+  # The postgres reference carries a digest, which a loaded image cannot satisfy (as qs_guacd_by_tag says for guacd).
+  sed -i 's|image: \(postgres:[^@]*\)@sha256:[0-9a-f]*|image: \1|' "$DM_SRC/docker-compose.yml"
   qs_env "$DM_SRC" KEK_PROVIDER=env TLS_MODE=selfsigned "DB_USER=$EX_USER" "DB_NAME=$EX_DB" "DB_PASSWORD=$EX_PASS"
   qs_run "$DM_SRC" --up
   it_same "quickstart.sh --up exits 0" 0 "$QS_RC"
@@ -154,7 +159,7 @@ dm_seed() {
 
 # one path: <form> <flow>   form: source | package   flow: forward | mismatch | aside
 dm_path() {
-  local form=$1 flow=$2 root env stamp old_sha n
+  local form=$1 flow=$2 root env stamp old_sha n db_dir
   case $form in source) root=$DM_SRC ;; *) root=$DM_PKG ;; esac
   it_step "path: $form, $flow"
   ex_db_sql ext "$EX_DB" "SELECT 1" >/dev/null
@@ -169,7 +174,7 @@ dm_path() {
     dm_src 1 "$root"
     dm_ok it_same "block 1 ran" 0 "$DM_RC"
     dm_ok it_check "it printed the two server versions, the empty database count and the free space" bash -c \
-      '[ "$(grep -c "^PostgreSQL 16" "$1")" = 2 ] && tail -n 1 "$1" | grep -qx 0 && grep -q "^Filesystem" "$1"' _ "$DM_OUTF"
+      '[ "$(grep -c "^PostgreSQL 18" "$1")" = 2 ] && tail -n 1 "$1" | grep -qx 0 && grep -q "^Filesystem" "$1"' _ "$DM_OUTF"
     dm_ok it_check "no command printed an error" bash -c '! grep -Eiq "error|no such|not found|denied|refused|failed" "$1"' _ "$DM_OUTF"
     dm_ok it_check "DATA_PATH is read from .env" grep -Eq '^DATA_PATH=.+' "$DM_OUTF"
 
@@ -223,6 +228,7 @@ dm_path() {
     dm_ok it_same "the external database has the last row" "last-write-before-stop,the-very-last-row" "$(dm_sql_x 'SELECT string_agg(v, $$,$$ ORDER BY v) FROM it_sentinel')"
 
     it_step "step 5: keep the old data"
+    db_dir=$(dm_db_dir "$root")
     dm_src 5 "$root"
     dm_ok it_same "block 5 ran" 0 "$DM_RC"
     dm_ok it_same "no container of the stack is left" "" "$(docker ps -aq --filter name=custodexa-)"
@@ -230,12 +236,12 @@ dm_path() {
     it_say "   recorded for the old data folder (files, size in KiB):$n"
     if [ "$form" = source ]; then
       dm_ok it_check "the data folder was renamed, not copied or emptied" bash -c \
-        'cd "$1/data" && test -d "postgres.before-external-$2" && ! test -e postgres' _ "$root" "$stamp"
+        'cd "$1/data" && test -d "$3.before-external-$2" && ! test -e "$3"' _ "$root" "$stamp" "$db_dir"
       dm_ok it_same "renamed folder: the same file count and size" "$(dm_recorded "custodexa-olddata-${stamp}.txt")" \
-        "$(dm_olddata "$root/data/postgres.before-external-$stamp" | paste -sd' ')"
+        "$(dm_olddata "$root/data/$db_dir.before-external-$stamp" | paste -sd' ')"
     else
       old_sha=$(dm_tree_sha "$root")
-      dm_ok it_check "the deployment folder keeps its data folder (not renamed)" test -d "$root/data/postgres"
+      dm_ok it_check "the deployment folder keeps its data folder (not renamed)" test -d "$root/data/$db_dir"
     fi
 
     if [ "$flow" = aside ]; then
@@ -243,7 +249,7 @@ dm_path() {
       dm_src 9 "$root"
       dm_ok it_same "block 9 ran" 0 "$DM_RC"
       dm_healthy
-      dm_ok it_check "the data folder has its name again" bash -c 'test -d "$1/data/postgres" && ! test -e "$1/data/postgres.before-external-$2"' _ "$root" "$stamp"
+      dm_ok it_check "the data folder has its name again" bash -c 'test -d "$1/data/$3" && ! test -e "$1/data/$3.before-external-$2"' _ "$root" "$stamp" "$db_dir"
       dm_ok it_same "the original deployment has the last row" "last-write-before-stop,the-very-last-row" "$(dm_sql_b 'SELECT string_agg(v, $$,$$ ORDER BY v) FROM it_sentinel')"
       dm_ok it_same "and all its accounts" "$DM_USERS" "$(dm_users dm_sql_b)"
       dm_ok it_same "the backend uses the bundled database" postgres "$(docker inspect custodexa-backend --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^DB_HOST=//p')"
@@ -292,7 +298,7 @@ dm_path() {
     echo "   (the administrator, whose password was changed on the original deployment, signs in on the new one)"
     if [ "$form" = source ]; then
       dm_ok it_same "the renamed data folder still has the recorded file count and size" "$(dm_recorded "custodexa-olddata-${stamp}.txt")" \
-        "$(dm_olddata "$root/data/postgres.before-external-$stamp" | paste -sd' ')"
+        "$(dm_olddata "$root/data/$db_dir.before-external-$stamp" | paste -sd' ')"
     else
       dm_ok it_same "the old deployment folder is still unchanged" "$old_sha" "$(dm_tree_sha "$DM_PKG")"
     fi
@@ -310,7 +316,7 @@ dm_path() {
     dm_ok it_same "and all its accounts" "$DM_USERS" "$(dm_users dm_sql_b)"
     if [ "$form" = source ]; then
       dm_ok it_same ".env is the one copied in step 3" "$(sha256sum <"custodexa-env-${stamp}.bak" | cut -d' ' -f1)" "$(sha256sum <"$env" | cut -d' ' -f1)"
-      dm_ok it_check "the data folder has its name again" bash -c 'test -d "$1/data/postgres" && ! test -e "$1/data/postgres.before-external-$2"' _ "$root" "$stamp"
+      dm_ok it_check "the data folder has its name again" bash -c 'test -d "$1/data/$3" && ! test -e "$1/data/$3.before-external-$2"' _ "$root" "$stamp" "$db_dir"
     fi
     dm_ok dm_login "$env"
   ) || it_die "path $form $flow failed"
@@ -322,7 +328,7 @@ scenario() {
   qs_images
   it_step "the guide has ten bash blocks in this section"
   it_same "block count" 10 "$(dm_count)"
-  ex_pg_start ext 16 "$DM_PORT" tls-only
+  ex_pg_start ext 18 "$DM_PORT" tls-only
   ex_db_create ext
   dm_path source forward
   dm_path package forward

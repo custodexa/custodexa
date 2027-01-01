@@ -320,7 +320,7 @@ func TestScopedTemplateSeed(t *testing.T) {
 
 	t.Run("chain_rerun", func(t *testing.T) {
 		// 固定升級前備份是 PostgreSQL 的 plain dump，只能還原到 PostgreSQL；未設 TEST_PG_DSN 時本子案例不跑（REQUIRE_INTEGRATION=1 時轉失敗）。
-		if os.Getenv(testgate.EnvPGDSN) == "" {
+		if testgate.OptionalPGDSN(t) == "" {
 			t.Log("本子案例從固定升級前備份（PostgreSQL plain dump）還原起跑，SQLite 無法還原該備份")
 		}
 		testgate.Value(t, testgate.EnvPGDSN)

@@ -288,6 +288,7 @@ var apiTokenRouteRegistry = map[string]APITokenRouteClass{
 	"POST /api/v1/executor-host-jobs":                                               {RouteAccessOpen, RouteNatureWrite, RouteOutboundImmediate},
 	"GET /api/v1/executor-host-jobs/:id":                                            {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"POST /api/v1/executor-host-jobs/:id/cancel":                                    {RouteAccessOpen, RouteNatureWrite, RouteOutboundNone},
+	"GET /api/v1/executor-host-jobs/:id/debug-export":                               {RouteAccessClosed, RouteNatureUnclassified, RouteOutboundUnclassified},
 	"GET /api/v1/executor-host-jobs/:id/items":                                      {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},
 	"POST /api/v1/executor-host-jobs/:id/retry":                                     {RouteAccessOpen, RouteNatureWrite, RouteOutboundImmediate},
 	"POST /api/v1/executor-host-jobs/precheck":                                      {RouteAccessOpen, RouteNatureRead, RouteOutboundNone},

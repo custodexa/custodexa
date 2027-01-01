@@ -5,7 +5,9 @@
 // 讓事後查紀錄的人以為真的發生過傳輸。
 //
 // 雙向驗：只驗「禁止時不送」會被「永遠不送」矇混過去，那等於把自動同步整個
-// 拿掉；故允許時必須仍會送。另驗方向不得混淆——禁止送出不影響遠端→本機補寫。
+// 拿掉；故允許時必須仍會送。另驗方向不得混淆——禁止送出不影響遠端→本機。
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
@@ -101,6 +103,7 @@ describe('GuacamoleClient focus 自動同步遵守剪貼簿送出能力', () => 
 
   const mountClient = () =>
     mount(GuacamoleClient, {
+      attachTo: document.body,
       props: { assetId: 77, protocol: 'rdp', assetName: '測試 RDP' },
       global: { plugins: [ElementPlus] },
     })
@@ -170,19 +173,30 @@ describe('GuacamoleClient focus 自動同步遵守剪貼簿送出能力', () => 
     wrapper.unmount()
   })
 
-  it('禁止送出不影響遠端→本機的補寫（方向不得混淆）', async () => {
+  it('禁止送出不影響遠端→本機：留在視窗內操作時照常放入，離開過則保留本機並提示（方向不得混淆）', async () => {
     const wrapper = await mountConnected(caps({ clipboard_send: false }))
-    clipboardMock.writeText.mockRejectedValueOnce(new Error('not focused'))
-
-    const stream = {}
-    wrapper.vm.handleRemoteClipboard(stream, 'text/plain')
-    stream.__reader.emit('deferred-text')
+    const receive = async (text) => {
+      const stream = {}
+      wrapper.vm.handleRemoteClipboard(stream, 'text/plain')
+      stream.__reader.emit(text)
+      await flushPromises()
+    }
     await flushPromises()
+    // 回到視窗後的第一下只算點回視窗
+    for (let i = 0; i < 2; i++) wrapper.find('.display-container').element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
 
-    clipboardMock.writeText.mockResolvedValue(undefined)
+    await receive('while-working')
+    expect(clipboardMock.writeText.mock.calls).toEqual([['while-working']])
+    expect(wrapper.find('[data-test="remote-text-notice"]').exists()).toBe(false)
+
+    window.dispatchEvent(new Event('blur'))
+    await receive('while-away')
     await wrapper.vm.syncClipboardOnFocus()
+    await flushPromises()
+    expect(clipboardMock.writeText).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-test="remote-text-notice"]').exists()).toBe(true)
 
-    expect(clipboardMock.writeText).toHaveBeenLastCalledWith('deferred-text')
+    expect(clipboardMock.readText).not.toHaveBeenCalled()
     expect(clientMock.createClipboardStream).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -213,8 +227,8 @@ describe('GuacamoleClient focus 自動同步遵守剪貼簿送出能力', () => 
         const changed = caps({ clipboard_send: !send, clipboard_recv: send, file_upload: false, file_download: true })
         const { wrapper, client } = await start(protocol, baseline)
         const initialQueries = getTransferCapabilities.mock.calls.length
-        expect(button(wrapper, '貼上到遠端').element.disabled).toBe(!send)
-        expect(button(wrapper, '取遠端剪貼簿').element.disabled).toBe(send)
+        expect(button(wrapper, '貼上到遠端').attributes('aria-disabled') === 'true').toBe(!send)
+        expect(button(wrapper, '取遠端剪貼簿').attributes('aria-disabled') === 'true').toBe(send)
         getTransferCapabilities.mockResolvedValue(changed)
         await button(wrapper, '上傳檔案').trigger('click')
         await flushPromises()
@@ -426,5 +440,134 @@ describe('GuacamoleClient focus 自動同步遵守剪貼簿送出能力', () => 
       failed.unmount()
     }
   }, 30000)
+})
 
+// 伺服器告知的設定由隨附的真實程式庫收下：它在建立 Client 時才裝上處理函式，
+// 替身測不出包裝的時機對不對
+describe('以伺服器告知的剪貼簿設定為準', () => {
+  const source = readFileSync(resolve(process.cwd(), 'public/guacamole-1.5.5.min.js'), 'utf8')
+  const SEND_DENIED = '這條連線不允許把本機文字貼到遠端。安全政策若已調整，要重新連線才會生效。'
+  const RECV_DENIED = '這條連線不允許把遠端的文字取回本機。安全政策若已調整，要重新連線才會生效。'
+  const encode = (...parts) => `${parts.map((part) => `${String(part).length}.${part}`).join(',')};`
+
+  let sockets
+  let resizeCallback
+  let wrapper
+  let original
+  let readText
+
+  beforeEach(() => {
+    sockets = []
+    original = { ...window.Guacamole }
+    vi.stubGlobal('WebSocket', class {
+      static OPEN = 1
+      constructor() {
+        this.readyState = 1
+        this.sent = []
+        sockets.push(this)
+      }
+      send(data) { this.sent.push(data) }
+      close() {}
+    })
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback) { this.callback = callback }
+      observe(element) { if (element.classList.contains('display-container')) resizeCallback = this.callback }
+      unobserve() {}
+      disconnect() {}
+    })
+    // happy-dom 沒有畫布；這裡不看畫面內容
+    const context = new Proxy({}, { get: (_target, key) => (key === 'canvas' ? null : () => ({ data: [] })), set: () => true })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context)
+    Object.assign(window.Guacamole, new Function(`${source}; return Guacamole;`)())
+    // 這個版本沒有匯出狀態常數，正式頁面在 index.html 補上
+    window.Guacamole.Client.State = original.Client.State
+    readText = vi.fn().mockResolvedValue('local-text')
+    Object.defineProperty(navigator, 'clipboard', { value: { readText, writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true })
+    createConnectTokenWithConsent.mockResolvedValue({ connect_token: 'test' })
+    window.dispatchEvent(new Event('focus'))
+  })
+  afterEach(() => {
+    wrapper.unmount()
+    Object.assign(window.Guacamole, original)
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const button = (name) => wrapper.find(`[data-test="${name}-button"]`)
+  const states = () => ['paste', 'copy-remote'].map((name) => button(name).attributes('aria-disabled') !== 'true')
+  const receive = (data) => sockets.at(-1).onmessage({ data })
+  const sentOpcodes = () => sockets.at(-1).sent.join('').split(';').filter(Boolean).map((text) => text.split(',')[0].replace(/^\d+\./, ''))
+
+  // 每輪都走完整流程：建線、會話編號、告知、第一個圖形指令
+  async function start(settings) {
+    resizeCallback([{ contentRect: { width: 800, height: 600 } }])
+    await flushPromises()
+    receive(encode('', '42'))
+    if (settings) receive(encode('custodexa-clipboard', ...settings))
+    receive(encode('size', 0, 800, 600) + encode('sync', 1000))
+    await flushPromises()
+  }
+  const open = (settings) => {
+    wrapper = mount(GuacamoleClient, { attachTo: document.body, props: { assetId: 7, protocol: 'rdp', assetName: 'win' }, global: { plugins: [ElementPlus] } })
+    return start(settings)
+  }
+
+  it('查詢失敗但告知不允許送出：按鈕停用並說明原因，不讀本機、不送出任何內容', async () => {
+    getTransferCapabilities.mockReset().mockRejectedValue(new Error('network'))
+    await open(['0', '1'])
+    expect(states()).toEqual([false, true])
+    expect(button('paste').attributes('aria-label')).toBe(`貼上到遠端 ${SEND_DENIED}`)
+    await button('paste').trigger('click')
+    await flushPromises()
+    expect(readText).not.toHaveBeenCalled()
+    expect(sentOpcodes()).not.toContain('clipboard')
+    expect(sentOpcodes()).not.toContain('key')
+    expect(document.body.textContent).not.toContain('已送出')
+  })
+
+  it('不允許取回時另一顆停用並說明原因，仍可用鍵盤移到', async () => {
+    getTransferCapabilities.mockReset().mockResolvedValue(caps())
+    await open(['1', '0'])
+    expect(states()).toEqual([true, false])
+    expect(button('copy-remote').attributes('aria-label')).toBe(`取遠端剪貼簿 ${RECV_DENIED}`)
+    expect(button('copy-remote').attributes('disabled')).toBeUndefined()
+    button('copy-remote').element.focus()
+    expect(document.activeElement).toBe(button('copy-remote').element)
+  })
+
+  it('告知與建線前的查詢不同時以告知為準；告知與現行政策相同就不提示重新連線', async () => {
+    getTransferCapabilities.mockReset().mockResolvedValueOnce(caps({ clipboard_send: false })).mockResolvedValue(caps())
+    await open(['1', '1'])
+    expect(states()).toEqual([true, true])
+    expect(sentOpcodes()).toContain('clipboard')
+    expect(wrapper.find('.policy-notice').exists()).toBe(false)
+  })
+
+  it('告知與現行政策不同就提示重新連線，即使建線前沒有查到', async () => {
+    getTransferCapabilities.mockReset().mockRejectedValueOnce(new Error('network')).mockResolvedValue(caps())
+    await open(['0', '1'])
+    expect(states()).toEqual([false, true])
+    expect(wrapper.find('.policy-notice').exists()).toBe(true)
+  })
+
+  it.each([['沒有告知', null], ['告知的值看不懂', ['yes', '1']]])('%s時用建線前的查詢值，連線照常', async (_name, settings) => {
+    getTransferCapabilities.mockReset().mockResolvedValue(caps({ clipboard_recv: false }))
+    await open(settings)
+    expect(states()).toEqual([true, false])
+    expect(sentOpcodes()).toContain('sync')
+  })
+
+  it('重新連線後換成新的告知值；新的一輪沒有告知時不沿用上一條的', async () => {
+    getTransferCapabilities.mockReset().mockResolvedValue(caps())
+    await open(['0', '0'])
+    expect(states()).toEqual([false, false])
+    for (const [settings, expected] of [[['1', '0'], [true, false]], [null, [true, true]]]) {
+      await wrapper.findAll('.client-toolbar button').find((item) => item.text() === '斷線').trigger('click')
+      await flushPromises()
+      await wrapper.findAll('.client-toolbar button').find((item) => item.text() === '連線到 win').trigger('click')
+      await start(settings)
+      expect(states()).toEqual(expected)
+    }
+    expect(sockets).toHaveLength(3)
+  })
 })

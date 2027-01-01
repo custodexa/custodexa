@@ -85,13 +85,13 @@ func (c *Connection) handshake() error {
 	}
 
 	if argsInst.Opcode != "args" {
-		return fmt.Errorf("預期 args，收到: %s", argsInst.Opcode)
+		return fmt.Errorf("預期 args，收到: %s", logText(argsInst.Opcode))
 	}
 
 	log.Printf("[Handshake] 收到 args: %d 個參數", len(argsInst.Args))
 	if len(argsInst.Args) >= 3 {
 		log.Printf("[Handshake] VERSION: %s, 參數: %s, %s, ...",
-			argsInst.Args[0], argsInst.Args[1], argsInst.Args[2])
+			logText(argsInst.Args[0]), logText(argsInst.Args[1]), logText(argsInst.Args[2]))
 	}
 
 	// 3. 發送客戶端能力聲明
@@ -151,7 +151,7 @@ func (c *Connection) handshake() error {
 	}
 
 	log.Printf("[Handshake] 發送 connect (%d 參數): hostname=%s, port=%s, username=%s",
-		len(connectArgs), c.Params["hostname"], c.Params["port"], c.Params["username"])
+		len(connectArgs), logText(c.Params["hostname"]), logText(c.Params["port"]), logText(c.Params["username"]))
 
 	connectInst := guacamole.NewInstruction("connect", connectArgs...)
 	if err := c.GuacClient.WriteInstruction(connectInst); err != nil {
@@ -173,11 +173,11 @@ func (c *Connection) handshake() error {
 		if len(readyInst.Args) > 0 {
 			errorMsg = readyInst.Args[0]
 		}
-		return fmt.Errorf("guacd 回傳錯誤: %s", errorMsg)
+		return fmt.Errorf("guacd 回傳錯誤: %s", logText(errorMsg))
 	}
 
 	if readyInst.Opcode != "ready" {
-		return fmt.Errorf("預期 ready，收到: %s", readyInst.Opcode)
+		return fmt.Errorf("預期 ready，收到: %s", logText(readyInst.Opcode))
 	}
 
 	log.Printf("[Handshake] 收到 ready，交握成功！")

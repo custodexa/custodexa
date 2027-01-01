@@ -56,7 +56,7 @@ cx_pc_services() {
   [ "$CX_UP_PRE_EXTERNAL_DB" = 1 ] || want+=" postgres"
   out=$(cx_compose ps --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null) || out=""
   for s in $want; do
-    line=$(printf '%s\n' "$out" | awk -v s="$s" '$1 == s { print; exit }')
+    line=$(printf '%s\n' "$out" | awk -v s="$s" '$1 == s && !n++')
     case $s:$line in
       postgres:"postgres running healthy") ;;
       postgres:*) bad+="${bad:+ }$s" ;;
@@ -70,9 +70,9 @@ cx_pc_services() {
 # cx_pc_empty: the new version runs on a fresh database. 0 = it does.
 cx_pc_empty() {
   local before=$1 after=$2
-  if printf '%s\n' "$CX_PC_LOG" | grep -qF "$CX_PC_BASELINE"; then
-    return 0
-  fi
+  # The log is compared by the shell, here and for the lock: a pipe into a command that stops at
+  # the first match can fail under pipefail and read as "not in the log".
+  [[ $CX_PC_LOG != *"$CX_PC_BASELINE"* ]] || return 0
   [[ $before =~ ^[0-9]+$ ]] && [[ $after =~ ^[0-9]+$ ]] && [ "$before" -gt 1 ] && [ "$after" -le 1 ]
 }
 
@@ -125,9 +125,9 @@ cx_pc_data() {
 
 # cx_pc_lock: the single-instance lock, from the log of this start.
 cx_pc_lock() {
-  if printf '%s\n' "$CX_PC_LOG" | grep -qF "$CX_PC_LOCK_OTHER"; then
+  if [[ $CX_PC_LOG == *"$CX_PC_LOCK_OTHER"* ]]; then
     cx_pc_row FAIL pc_lock_other
-  elif printf '%s\n' "$CX_PC_LOG" | grep -qF "$CX_PC_LOCK_HELD"; then
+  elif [[ $CX_PC_LOG == *"$CX_PC_LOCK_HELD"* ]]; then
     cx_pc_row OK pc_lock_held
   else
     cx_pc_row WARN pc_lock_unknown

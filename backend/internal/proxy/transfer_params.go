@@ -49,6 +49,16 @@ func applyTransferParams(params map[string]string, protocol string, caps policy.
 	}
 }
 
+// applyResolvedTransfer 套用一次解析的結果，並回傳實際套用的那一份；解析失敗時套用全禁。
+// 告知客戶端與寫進紀錄的都用回傳值，不重新查詢，才會與圖形閘道收到的一致。
+func applyResolvedTransfer(params map[string]string, protocol string, resolved policy.TransferCapabilities, err error) policy.TransferCapabilities {
+	if err != nil {
+		resolved = policy.TransferCapabilities{}
+	}
+	applyTransferParams(params, protocol, resolved)
+	return resolved
+}
+
 // disableChannelDownload 一律關閉圖形閘道自己的下載：檔案由後端另外提供，不經圖形通道。
 // 與政策無關，所以不在 applyTransferParams 之內，由 fillDefaults 對每條連線寫入。
 func disableChannelDownload(params map[string]string, protocol string) {

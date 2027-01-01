@@ -74,6 +74,7 @@ func routeRegistryEntries() []RouteEntry {
 		{Method: "POST", Path: "/api/v1/executor-host-jobs", Base: BasePerm, Perm: PermAssetExecutorManage},
 		{Method: "GET", Path: "/api/v1/executor-host-jobs/:id", Base: BasePerm, Perm: PermAssetExecutorManage},
 		{Method: "POST", Path: "/api/v1/executor-host-jobs/:id/cancel", Base: BasePerm, Perm: PermAssetExecutorManage},
+		{Method: "GET", Path: "/api/v1/executor-host-jobs/:id/debug-export", Base: BasePerm, Perm: PermAssetExecutorManage},
 		{Method: "GET", Path: "/api/v1/executor-host-jobs/:id/items", Base: BasePerm, Perm: PermAssetExecutorManage},
 		{Method: "POST", Path: "/api/v1/executor-host-jobs/:id/retry", Base: BasePerm, Perm: PermAssetExecutorManage},
 		{Method: "POST", Path: "/api/v1/executor-host-jobs/precheck", Base: BasePerm, Perm: PermAssetExecutorManage},

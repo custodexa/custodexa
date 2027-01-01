@@ -16,9 +16,13 @@ type hostRunResult struct {
 	UID                              *int64
 	Home, Origin, Diagnostic         string
 	ScriptSent, EndReceived, Unknown bool
-	// Connected 登入帳號已登入主機；Secret 這次登入送的是金鑰或密碼，沒有撥號時為空
-	Connected bool
-	Secret    string
+	// Secret 這次登入送的是金鑰或密碼，沒有撥號時為空
+	Secret string
+	// Cause 比原因碼更細的說明依據；Debug 偵錯資訊，只有登入主機之後、取得 root 之前就失敗時才有
+	Cause string
+	Debug *model.ExecutorHostDebugInfo
+	// stored 項目上已有這份偵錯資訊，收尾時不再寫
+	stored bool
 }
 
 // succeeded 主機明確回報全部完成。

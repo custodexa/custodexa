@@ -174,7 +174,8 @@ const reportJob = (over = {}) => ({
   id: 91,
   status: 'done',
   requested_at: '2026-09-01T01:00:00Z',
-  expires_at: '2027-09-01T01:00:00Z',
+  // 相對於現在，才不會有一天變成已過期
+  expires_at: new Date(Date.now() + 30 * 24 * 3600_000).toISOString(),
   artifact_size: 4096,
   report: { schedule_name: '月報', scope_kind: 'all' },
   ...over,

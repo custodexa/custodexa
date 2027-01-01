@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +37,7 @@ type alsWriter struct {
 }
 
 func TestAuthorizationScopeLockOrder(t *testing.T) {
-	if os.Getenv(testgate.EnvPGDSN) == "" && !testgate.RequireIntegration() {
+	if testgate.OptionalPGDSN(t) == "" && !testgate.RequireIntegration() {
 		t.Skipf("%s 未設：本測試只在 PostgreSQL 跑", testgate.EnvPGDSN)
 	}
 	testgate.Value(t, testgate.EnvPGDSN)

@@ -362,13 +362,11 @@ func (h *ConnectionHandler) HandleConnect(c *gin.Context) {
 	// 失敗方向必須是擋住而非放行
 	var transferCaps policy.TransferCapabilities
 	if h.dataTransfer != nil {
-		var capErr error
-		transferCaps, capErr = h.dataTransfer.EffectiveTransfer(reqCtx, userID, assetIDUint, policy.TransferChannelWeb)
+		resolved, capErr := h.dataTransfer.EffectiveTransfer(reqCtx, userID, assetIDUint, policy.TransferChannelWeb)
 		if capErr != nil {
 			log.Printf("[Handler] 傳輸能力解析失敗（fail-close 全禁）: userID=%d, assetID=%d, err=%v", userID, assetIDUint, capErr)
-			transferCaps = policy.TransferCapabilities{}
 		}
-		applyTransferParams(params, protocol, transferCaps)
+		transferCaps = applyResolvedTransfer(params, protocol, resolved, capErr)
 	}
 
 	// 添加默認參數
@@ -507,6 +505,9 @@ func (h *ConnectionHandler) HandleConnect(c *gin.Context) {
 	}
 	tunnel := NewTunnel(ws, conn, sendTap, recvTap, fileTap)
 	tunnel.SetSessionID(sess.ID)
+	if h.dataTransfer != nil { // 沒有政策服務時圖形閘道採自身預設，平台不知道實際值，不告知
+		tunnel.SetClipboardCapabilities(transferCaps)
+	}
 
 	// 檔案清單與下載：收線的第一步就中止進行中的下載，早於共用磁碟停止讀取
 	if live := h.registerFiles(sess, assetRow, clientIP, drive, fileTap, tunnel); live != nil {
@@ -639,7 +640,7 @@ func sftpRootForUser(username string) string {
 	return "/home/" + username
 }
 
-// maskSensitiveParams 日誌用參數遮罩（密鑰絕不落日誌）
+// maskSensitiveParams 日誌用參數遮罩（密鑰絕不落日誌）；其餘的值含網址參數與資產設定，以 logText 跳脫
 func maskSensitiveParams(params map[string]string) map[string]string {
 	masked := make(map[string]string, len(params))
 	for k, v := range params {
@@ -651,7 +652,7 @@ func maskSensitiveParams(params map[string]string) map[string]string {
 			}
 			continue
 		}
-		masked[k] = v
+		masked[k] = logText(v)
 	}
 	return masked
 }

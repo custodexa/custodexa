@@ -1042,6 +1042,16 @@ Run sudo %s status%s first to check the
 backend. If it still cannot be read, hand this error and the
 upgrade log file to operations to check the source address limit
 (SEAL_UNSEAL_ALLOWED_CIDRS) before trying again.'
+MSG_dg_log_unreadable='The backend log could not be read, so it is not known whether all
+audit records were written. The services are still running.'
+MSG_dg_sealed_again='The system was unsealed and then sealed again, so it is not known
+whether all audit records were written. The services are still
+running.'
+MSG_dg_next_unseal='Unseal the system first, then run the same command again.'
+MSG_dg_next_unseal_below='Unseal the system first, then run the command below.'
+MSG_dg_next_log_guide='Change the Docker logging settings first, then upgrade again. The
+steps are in the Deployment and Upgrade SOP, section "When the
+backend log cannot be read".'
 # ---------- upgrade: stopping the old version ----------
 MSG_st_stop_failed='Stopping the services failed; some of them may be stopped'
 MSG_st_log_unreadable='The backend log could not be read, so it is not known whether all
@@ -1524,6 +1534,7 @@ MSG_rb_state_links='Recorded version: %s; current link: %s'
 MSG_rb_state_services='Running services: %s'
 MSG_rb_unchanged_data='The data, the settings file and the certificates were not changed'
 MSG_rb_resume='Once the cause is fixed, finish going back to the previous version:'
+MSG_rb_resume_next='Finish going back to the previous version:'
 MSG_rb_revert='Or return to %s, the version after the upgrade:'
 MSG_rb_resume_revert='Finish returning to %s, the version after the upgrade:'
 MSG_rb_refused='Cannot go straight back to %s: %s has already changed the

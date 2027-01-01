@@ -27,7 +27,8 @@ CX_UP_RESUME=none CX_PGR_WHY="" CX_PGR_STATE=""
 cx_pgr_record_stop() {
   local svc id ids=""
   for svc in $(cx_up_services); do
-    id=$(cx_compose ps -aq "$svc" 2>/dev/null | head -n 1)
+    id=$(cx_compose ps -aq "$svc" 2>/dev/null)
+    id=${id%%$'\n'*}
     [[ $id =~ ^[0-9a-f]{12,64}$ ]] || { ids=""; break; }
     ids+="${ids:+ }$svc=$id"
   done

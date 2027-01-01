@@ -130,7 +130,7 @@
       <JobNotices :job="job" />
 
       <div
-        v-if="job.auto_stop || job.can_retry"
+        v-if="job.auto_stop || job.can_retry || canExportDebug(job)"
         class="acts"
       >
         <el-button
@@ -163,6 +163,11 @@
             data-test="job-retry-note"
           >{{ joinSentences([!job.auto_stop && note.text, job.api_token && t('executorHost.token.byWhoever')]) }}</span>
         </template>
+        <JobDebugExport
+          v-if="canExportDebug(job)"
+          :key="job.id"
+          :job="job"
+        />
       </div>
       <AttachResults
         v-if="job.status === 'completed' && job.action === 'attach' && job.attach_counts"
@@ -316,6 +321,7 @@ import { cancelHostJob, getHostJob, listHostJobItems } from '@/api/executorHostJ
 import { useJobPoller } from '@/composables/useJobPoller'
 import { previewWrite as vPreviewWrite } from '@/directives/previewWrite'
 import { isHostJobActive, jobStatusView } from '@/constants/executorHostJobs'
+import { canExportDebug } from '@/utils/executorHostDebugExport'
 import { hostJobError } from '@/utils/executorHostRequest'
 import { actionLabel, joinList, joinSentences } from '@/utils/executorHostText'
 import { tokenName, groupView, jobMeta, reasonTitle, retryNote } from '@/utils/executorHostJobView'
@@ -324,6 +330,7 @@ import { formatDateTime } from '@/utils/format'
 import HostConfirmDialog from '@/components/executor-host/HostConfirmDialog.vue'
 import HostNotice from '@/components/executor-host/HostNotice.vue'
 import HostStatePanel from '@/components/executor-host/HostStatePanel.vue'
+import JobDebugExport from '@/components/executor-host/JobDebugExport.vue'
 import JobCountBar from '@/components/executor-host/JobCountBar.vue'
 import JobItemsTable from '@/components/executor-host/JobItemsTable.vue'
 import JobNotices from '@/components/executor-host/JobNotices.vue'

@@ -17,7 +17,7 @@
 ## 1. 備份由部署方以標準工具執行
 
 備份與還原走 `pg_dump`、`pg_restore` 與 `tar`，本文提供完整程序。以安裝包部署時，管理腳本 `custodexa.sh`
-會代為執行 §3.2 的停機備份（§3.8）；還原一律依第 5 節手動進行。
+會代為執行 §3.2 的停機備份（§3.8），1.16.0 起也會還原備份檔（第 5 節）。
 備份的保存位置、保留週期、加密與異地複製屬部署方的資料治理範圍。
 
 ---
@@ -29,7 +29,7 @@
 
 | 落點 | 容器內路徑 | 內容 | 掛載者 |
 |---|---|---|---|
-| `${DATA_PATH}/postgres` | `/var/lib/postgresql/data` | PostgreSQL 資料目錄（全部業務資料、稽核紀錄、加密後的憑證與金鑰包裹） | postgres |
+| `${DATA_PATH}/postgresql`（1.22.x 與更早是 `${DATA_PATH}/postgres`） | `/var/lib/postgresql`（1.22.x 與更早是 `/var/lib/postgresql/data`） | PostgreSQL 資料目錄（全部業務資料、稽核紀錄、加密後的憑證與金鑰包裹） | postgres |
 | `${DATA_PATH}/recordings` | `/var/lib/custodexa/recordings` | 會話錄影檔 | backend、guacd（共掛） |
 | `${DATA_PATH}/audit` | `/var/log/custodexa/audit` | 稽核降級檔案、封存期留痕 journal、鍵盤紀錄（`keystrokes/`，密文檔案；無法從備份排除） | backend |
 | `${DATA_PATH}/exports` | `/var/lib/custodexa/exports` | 非同步匯出的產物（證據包、輪替證據報告、合規報告）。**跨容器重建保留，但不在備份指令範圍內**（見下文） | backend |
@@ -43,7 +43,7 @@
 > 資料庫裡的保管帳冊（哪一份錄影的副本在哪個儲存桶、哪個 key、上傳當下的雜湊）
 > **隨資料庫備份一起走**，所以帳冊與遠端物件的對應，取決於兩者的時點是否對得上（見 §3.1）。
 
-> **內建資料庫的資料放在哪裡，依版本而定。** 1.22.x 與更早的版本使用 `${DATA_PATH}/postgres`，掛載到 `/var/lib/postgresql/data`，如上表所示。自 1.23.0 起資料庫是 PostgreSQL 18，資料夾是 `${DATA_PATH}/postgresql`，掛載到 `/var/lib/postgresql`，資料在其下的 `18/docker`。升級把部署換到 1.23.0 時，會把舊的 `postgres` 資料夾留在原處。第 5 節與 §5.1 的手動還原指令中，寫到 `postgres` 資料夾的部分是依第一種配置寫的；1.23.0 或更新版的部署請使用 `restore` 與 `rollback`，它們知道各版本使用哪個資料夾。
+> **內建資料庫的資料放在哪裡，依版本而定。** 1.22.x 與更早的版本使用 `${DATA_PATH}/postgres`，掛載到 `/var/lib/postgresql/data`，資料直接放在裡面。自 1.23.0 起資料庫是 PostgreSQL 18，資料夾是 `${DATA_PATH}/postgresql`，掛載到 `/var/lib/postgresql`，資料在其下的 `18/docker`。升級把部署換到 1.23.0 時，會把舊的 `postgres` 資料夾留在原處。手動建立空資料夾時，權限要符合該版本的需要：`postgres` 是 `0700`，`postgresql` 是 `0755`，因為 PostgreSQL 18 的映像會以自己的使用者在裡面建立 `18/docker`。第 5 節、§5.1 與 §5.4 的手動指令兩種配置都能處理。
 
 **預設情況下，上表除最後一列外全部為 bind mount，沒有 named volume**。唯一的例外是 `RDP_SHARED_PATH=rdp-shared-memory`，
 它以 named volume 把 Shared 的檔案放在主機記憶體，裡面沒有平台的持久資料，但可能有使用者還沒取回的檔案。兩個直接後果：
@@ -54,6 +54,8 @@
 資產的改密通道設定（含 WinRM 通道上傳的 CA 憑證）存在資料庫的資產表內，隨上表第一列一起備份，沒有另外的落點。
 
 **1.21.0 新增的資料**全部在資料庫內，§3.2 的備份與 §3.8 的備份檔都會一併帶走，備份指令沒有變動。資產的堡壘機專用帳號是 `asset_accounts` 中以用途標記的一列，它的秘密（密碼或私鑰，含平台產生的金鑰）與其他資產帳號的秘密一樣存成憑證的密文版本，以信封加密保護。主機帳號盤點結果（`host_account_scans`、`host_account_findings`）與每個堡壘機專用帳號最近一次的測試登入結果（`executor_login_checks`）是新表，改密紀錄另加了記錄每次改密執行方式的欄位。還原的前提與先前相同：備份當時的版本，以及第 4 節的 KEK。沒有 KEK，堡壘機專用帳號的秘密就無法解密，與其他資產憑證同一條件。盤點與測試登入的資料表不存任何秘密。
+
+**部署工作的主機訊息與偵錯資訊**（`executor_host_job_items` 的 `diagnostic` 與 `debug_info`）在資料庫內，每一份資料庫備份都會包含。平台在主機的工作結束 30 天後清除這些內容，但清除不到備份裡的副本。其中可能有主機的內部資訊，請據此保護備份並訂定保存期限。還原之後，超過 30 天的內容不會顯示，平台也會再次清除。
 
 **Shared 目錄不是備份對象**：`${DATA_PATH}/rdp-shared` 放的是使用者在 RDP 連線中傳輸的檔案。
 `custodexa.sh backup` 與 §3 的指令都不含它。把整個 `DATA_PATH` 一起複製的備份（例如檔案系統快照）會把它帶進去，
@@ -313,7 +315,7 @@ tar -tzf "custodexa-files-${STAMP}.tar.gz" | head
 
 ### 3.4 不要做的事
 
-- **不要在服務執行中，以檔案層複製 `${DATA_PATH}/postgres` 目錄**。
+- **不要在服務執行中，以檔案層複製資料庫目錄（`${DATA_PATH}/postgresql`，1.22.x 與更早是 `${DATA_PATH}/postgres`）**。
   執行中的 PostgreSQL 資料目錄不是可安全複製的檔案集合，複製出來的副本可能無法啟動。
   要做檔案層備份就必須先把 postgres 容器停掉。
 - **不要只備份資料庫**。KEK 材料（第 4 節）、錄影檔與稽核降級檔案都不在資料庫裡。
@@ -585,7 +587,7 @@ printf '%s\n' "$CX_PASS" | docker run --rm -i --network none \
 - `authz.count.<集合>`：上述狀態各部分的筆數，其中 `authz.count.role_defs` 與 `authz.count.role_perms` 對應角色定義。
 - `authz.refs`：`ok`；資料過不了還原時的檢查（§5「還原後的權限與登入」）時為 `findings:<數量>`，例如指派、成員或映射指向不存在的東西，來源或範圍不是有效值，內建角色缺少或重複，角色定義帶有產品清單以外的權限鍵或不能經角色發放的保留權限鍵、指向不存在的角色或範本來源、定義版本為負數，或在內建角色與升級前就存在的角色上有權限列，或沒有本地超級管理員。已刪除帳號保留、沒有範圍節點的節點範圍指派不算發現。
 
-權限模型之前的資料只有一行 `authz.model=legacy`，也不讀它的權限表；升到 1.18.0 時那次升級所做的備份就是這一種。資料有權限模型、指令卻給不出全部的行時，備份在第 2 步失敗，不產生備份檔。`authz.refs` 為 `findings:` 時備份仍會完成，但 `usable=false`，`unusable=` 那一行列有 `authz:refs`：這份留作診斷，`restore` 會拒絕它。請在運作中的系統上修正資料後再備份一次。
+權限模型之前的資料只有一行 `authz.model=legacy`，也不讀它的權限表；升到 1.18.0 時那次升級所做的備份就是這一種。資料有權限模型、指令卻給不出全部的行時，備份在第 2 步失敗，不產生備份檔。第 6 步會照 `restore` 的規則（§5）再核對一次摘要：缺了任何一行，或版本是腳本讀不懂的，備份就在這一步失敗，不產生備份檔。`authz.refs` 為 `findings:` 時備份仍會完成，但 `usable=false`，`unusable=` 那一行列有 `authz:refs`：這份留作診斷，`restore` 會拒絕它。請在運作中的系統上修正資料後再備份一次。
 
 **保管**：備份檔或資料夾含 §3.5 所列的全部內容，除非檔案已加密，否則也包括明文的 `.env`，而且和運作中的 `.env` 在同一台主機。
 請加密後另存到別處。模式 B 與 C 要與 KEK 材料分開保管；模式 A 的 KEK 材料就在檔內，所以要與加密它的密語或金鑰分開保管。
@@ -757,6 +759,7 @@ KEK_KMS_PROVIDER=aws
 - **不是單一備份檔的備份**：§3.2 的那組檔案，或升級到 1.16.0 之前的發行版時留下的 `backups/<STAMP>/` 資料夾（§3.8）。這類備份沒有 `backup-manifest.json`。請在原主機手動還原，或先把原主機升級到 1.16.0 以上，再重新備份。
 - **資料屬於 1.16.0 之前版本的備份檔**（`product.version`）：也就是升級時替 1.13 到 1.15 的部署做的升級前備份。這些版本解封後不會回報主金鑰識別，腳本無法確認還原後的主金鑰是否正確。請先照 §5.2 取出各檔；要在這台回到那個版本，接著照 §5.1；要還原到另一台主機，接著照下方的步驟。
 - **沒有主金鑰指紋的備份檔**（`kek.fingerprint_status` 不是 `ok`，備份當時讀不到唯一的值）。請手動還原，並照 §6 第 6 項核對金鑰清冊。
+- **1.18.0 起、但缺少權限摘要的備份檔**：`snapshot.txt` 裡有 `migration=20261017_permission_state_attestation` 這一行，同時又有 `authz.model=legacy`。兩行互相矛盾：資料已有權限模型，摘要卻沒有記下來。備份裡的資料庫、檔案與設定不受影響。製作備份的系統還在運作時，請以 1.31.0 或更新版重新備份，改用新的備份；否則請手動還原這一份，步驟 5a 也要做。畫面會顯示「快照裡的權限摘要不完整或格式不符」。1.31.0 之前的腳本不一定會拒絕這種檔案，所以請先查有沒有這兩行（指令見「手動還原」），有的話不要對它執行 `restore`。
 - **主金鑰模式是 `hsm` 的備份檔**：本版沒有可用的 HSM 實作。
 - **內建資料庫授權給 `DB_USER`、`PUBLIC` 與內建 `pg_` 角色以外的角色**：新的資料庫只有 `DB_USER`。拒絕訊息會列出這些角色。
 
@@ -769,7 +772,7 @@ KEK_KMS_PROVIDER=aws
 | 主機 | `restore` 做什麼 |
 |---|---|
 | 已安裝（`status` 顯示版本） | 取代這台的資料。開始覆蓋之前先備份目前的資料（安全備份，見下）。在這台還原別台主機做的備份也是同一種做法，預覽會警告備份來自另一台主機 |
-| 尚未安裝 | 先安裝備份當時的版本，再還原進去。這台必須是空的：所選 `DATA_PATH` 下沒有 `postgres` 與 `audit`，或只是空資料夾。`recordings` 裡已有的檔案不影響，保持原樣 |
+| 尚未安裝 | 先安裝備份當時的版本，再還原進去。這台必須是空的：所選 `DATA_PATH` 下沒有資料庫資料夾（`postgresql`，1.22.x 與更早是 `postgres`）與 `audit`，或只是空資料夾。`recordings` 裡已有的檔案不影響，保持原樣 |
 
 沒有終端機時，依主機狀態帶 `--same-host`（已安裝）或 `--new-host`（尚未安裝），並帶 `--yes`；已安裝的主機另需 `--confirm-data-loss`。1.16.0 之前的部署沒有 `restore`：先升級到 1.16.0 以上。
 
@@ -858,7 +861,7 @@ KEK_KMS_PROVIDER=aws
 自 1.23.0 起，內建資料庫是 PostgreSQL 18；在它之前的版本使用 PostgreSQL 16。`restore` 依備份決定資料庫版本，而不是依這台主機目前執行的版本：
 
 - 備份檔記錄了資料庫的大版本（`db.server_major`）。內建資料庫的備份，這個值必須等於備份所屬版本所帶的內建資料庫大版本：1.23.0 是 18，1.22.x 與更早的版本是 16。兩者不同時，檔案本身不一致，`restore` 在停止任何服務之前就拒絕，不做任何變更。
-- 資料庫用備份所屬版本的 PostgreSQL 映像匯入，匯入到該版本使用的資料夾：1.23.0 是 `postgresql`，更早的版本是 `postgres`。
+- 資料庫用備份所屬版本的 PostgreSQL 映像匯入，匯入到該版本使用的資料夾：1.23.0 起是 `postgresql`，更早的版本是 `postgres`。
 - 目前部署使用的資料夾與備份所屬版本使用的不同時，例如在執行 1.23.0 的主機上還原 1.22.x 的備份，兩個資料夾都會在做完安全備份之後改名為 `<名稱>.before-restore-<STAMP>` 保留，不刪除。還原後的部署只留下它的版本使用的資料夾。
 - 預覽會寫明備份的資料庫版本、這次還原使用的版本，以及部署回到的版本。上述例子裡，它會說部署回到 1.22.x 與 PostgreSQL 16，目前的 PostgreSQL 18 資料會先移到一旁。服務啟動之前，腳本會核對它建出的資料夾是備份所屬版本的資料庫版本。
 - 之後再升級到 1.23.0，會從 PostgreSQL 16 重新轉換資料。保留資料夾裡的 PostgreSQL 18 資料不會合併回來。
@@ -871,7 +874,7 @@ KEK_KMS_PROVIDER=aws
 
 - `restore --resume` 從沒有完成的那一步接續。
 - 已安裝的主機，`restore --revert` 還原回去。還沒有覆蓋任何資料時，它清掉這次還原的紀錄並啟動原本的服務，服務就緒後才算完成。已開始覆蓋時，它以同樣的步驟還原安全備份，不再另做安全備份；這次還原放進來的資料改名為 `*.partial-restore-<STAMP>` 保留。改用自備備份時，它印出你登記的還原程序。
-- 新主機，`restore --abandon` 放棄這次還原。它停止這次還原啟動的服務，把放進來的資料（`postgres`、`audit`、`tls/` 與 `.env`）改名為 `*.abandoned-<STAMP>`，`current` 指回腳本的版本、保留 `releases/<版本>/`，並刪除暫存目錄裡的明文。它不動 `recordings` 資料夾，那裡可能有你先複製過來的檔案。之後這台回到尚未安裝。
+- 新主機，`restore --abandon` 放棄這次還原。它停止這次還原啟動的服務，把放進來的資料（資料庫資料夾、`audit`、`tls/` 與 `.env`）改名為 `*.abandoned-<STAMP>`，`current` 指回腳本的版本、保留 `releases/<版本>/`，並刪除暫存目錄裡的明文。它不動 `recordings` 資料夾，那裡可能有你先複製過來的檔案。之後這台回到尚未安裝。
 
 安全備份沒有完成時，還沒有覆蓋任何資料：可以接續重做安全備份、改用自備備份接續（在終端機上選擇，或在 `restore --resume` 加上 `--backup-ref`、`--backup-time`、`--backup-restore`；時間不能早於這次還原停止服務的時間），或還原回去。還原回去或放棄本身被中斷時，再執行一次同一條指令即可接著做完。
 
@@ -913,7 +916,7 @@ KEK_KMS_PROVIDER=aws
 
 **確認。**資料庫不是空的時，確認方式改為輸入資料庫名稱，取代已安裝主機上的輸入版本、新主機上的 `y`。沒有終端機時，兩種主機都要帶 `--yes` 與 `--confirm-data-loss`。
 
-**已安裝的主機**，安全備份也包含外接資料庫：腳本以與伺服器主版本相同的用戶端把它匯出到同一個備份檔。沒有 `postgres` 目錄可以改名：資料庫是原地清空並匯入，原本的內容在安全備份裡。其他連線在三個時點嚴格檢查：服務停止之後（第 2 步「停止服務（外接資料庫不受影響）」）、這台的任何東西改名之前（第 5 步「確認沒有其他連線」），以及送出交易之前（第 6 步「清空並匯入資料庫（同一個交易）」）。找到其他連線時，該步失敗並列出來源與應用程式名稱，服務維持停止，外接資料庫沒有被變更。請找出並結束那個連線（確認不是備援主機接手），再執行 `restore --resume`，或以 `restore --revert` 還原回去。已開始覆蓋之後，`restore --revert` 照上面的說明還原安全備份，其中的資料庫同樣以一個交易匯回。
+**已安裝的主機**，安全備份也包含外接資料庫：腳本以與伺服器主版本相同的用戶端把它匯出到同一個備份檔。沒有資料庫資料夾可以改名：資料庫是原地清空並匯入，原本的內容在安全備份裡。其他連線在三個時點嚴格檢查：服務停止之後（第 2 步「停止服務（外接資料庫不受影響）」）、這台的任何東西改名之前（第 5 步「確認沒有其他連線」），以及送出交易之前（第 6 步「清空並匯入資料庫（同一個交易）」）。找到其他連線時，該步失敗並列出來源與應用程式名稱，服務維持停止，外接資料庫沒有被變更。請找出並結束那個連線（確認不是備援主機接手），再執行 `restore --resume`，或以 `restore --revert` 還原回去。已開始覆蓋之後，`restore --revert` 照上面的說明還原安全備份，其中的資料庫同樣以一個交易匯回。
 
 **新主機**的安全備份取決於資料庫：
 
@@ -931,7 +934,19 @@ KEK_KMS_PROVIDER=aws
 
 #### 手動還原
 
-**資料夾名稱。** 下面的指令寫的是 1.22.x 與更早版本的 `postgres` 資料夾。1.23.0 或更新版的部署把資料庫放在 `postgresql`（見第 2 節的說明），並需要 PostgreSQL 18 來載入；那種部署請使用 `restore` 與 `rollback`，它們知道各版本使用哪個資料夾。
+**什麼時候用這些步驟。** 平常用 `restore` 還原，升級後退回用 `rollback`（§5.1）。下面的步驟用在第 5 節開頭列出的情形。其中一種要看備份檔的內容才知道：
+
+```sh
+tar -xOf /path/to/custodexa-backup-<版本>-<STAMP>.tar snapshot.txt | grep -E '^(migration=20261017_permission_state_attestation|authz\.model=legacy)$'
+```
+
+- **兩行都印出來**：這份備份請照下面的步驟還原。
+- **只有 `authz.model=legacy`**：資料來自 1.18.0 之前的版本，屬正常，不是這種情形。
+- **只有 `migration=` 那一行，或什麼都沒有**：不是這種情形。
+
+加密的備份檔（`.tar.enc`）請用 §3.8「核對檔案與密語」中適合你的 openssl 的那條指令，把 `tar -tvf -` 換成 `tar -xOf - snapshot.txt`，後面接同一個 `grep`。備份資料夾則直接對其中的 `snapshot.txt` 執行 `grep`。
+
+**資料夾名稱。** 1.23.0 起的版本把資料庫放在 `postgresql`，更早的版本放在 `postgres`（第 2 節）。步驟 1 會從 compose 檔讀出已安裝版本使用哪一個，把它移到旁邊，再以正確的權限建立空資料夾。在製作備份的主機或另一台主機上，步驟都相同；外接資料庫也一樣，只是那個資料夾會保持空的、用不到。
 
 **以管理腳本升級後要回到舊版**（腳本畫面會指到這裡）：請先讀 §5.1。它說明下列步驟之前與之後要做什麼，
 以及如何用 `backups/` 下的資料夾填入這些步驟。
@@ -955,16 +970,23 @@ STAMP=YYYYMMDD-HHMM
 #    備份檔所在的資料夾：檔案就在目前目錄時為 .，腳本的備份資料夾為 backups/<STAMP>
 BACKUP_DIR=.
 
-# 1. 停掉全部服務。目標環境的 ${DATA_PATH}/postgres 必須為空目錄
+# 1. 停掉全部服務。目標環境的資料庫資料夾必須為空目錄
 #    （postgres 容器只有在資料目錄為空時才會初始化出乾淨的資料庫）。
+#    資料夾在 1.23.0 起是 postgresql，更早是 postgres；下面幾行會讀出已安裝版本掛載的是哪一個。
 #    沒清空時，postgres 沿用目錄裡原有的資料庫，不會初始化。在另一台主機上，那個資料庫的密碼（與帳號）是那台安裝時設的，
 #    和還原回來的 .env 對不上，後端連不進資料庫；在同一台主機上，備份裡沒有的資料表等物件會留在資料庫裡。
-#    確認這台是還原用的環境。下面幾行把現有的資料庫移到旁邊，不刪除；第 6 節通過後再刪 postgres.before-restore-<STAMP>。
+#    確認這台是還原用的環境。下面幾行把現有的資料庫移到旁邊，不刪除；第 6 節通過後再刪 <資料庫資料夾>.before-restore-<STAMP>。
 docker compose --project-directory . down
+case "$(docker compose --project-directory . --profile bundled-db config)" in
+  *"target: /var/lib/postgresql/data"*) DB_DIR=postgres DB_DIR_MODE=700 ;;
+  *"target: /var/lib/postgresql"*) DB_DIR=postgresql DB_DIR_MODE=755 ;;
+  *) DB_DIR="" DB_DIR_MODE="" ;;
+esac
+echo "database folder: ${DB_DIR:?compose 檔裡找不到資料庫資料夾；不要繼續}, mode ${DB_DIR_MODE}"
 DATA_NOW="$(sed -n 's/^[[:space:]]*DATA_PATH=//p' "${ENV_FILE:-./.env}" | tail -n 1)"
 ( cd "${DATA_NOW:?.env 裡找不到 DATA_PATH；不要繼續}" && pwd )
-[ ! -d "${DATA_NOW:?}/postgres" ] || mv "${DATA_NOW:?}/postgres" "${DATA_NOW:?}/postgres.before-restore-${STAMP:?}"
-mkdir -m 700 "${DATA_NOW:?}/postgres"
+[ ! -d "${DATA_NOW:?}/${DB_DIR:?}" ] || mv "${DATA_NOW:?}/${DB_DIR:?}" "${DATA_NOW:?}/${DB_DIR:?}.before-restore-${STAMP:?}"
+mkdir -m "${DB_DIR_MODE:?}" "${DATA_NOW:?}/${DB_DIR:?}"
 
 # 2. 先還原部署層設定（KEK 模式 A 必要；模式 B 不含材料，模式 C 不含 KMS 憑證）。
 #    這一步排在取值之前，是因為它會整份覆蓋 .env——若先取值再覆蓋，
@@ -1033,7 +1055,17 @@ done
 # 最後再明確確認一次；這行非 0 就不要往下做（灌進半就緒的服務端只會得到一份殘缺的資料庫）
 docker compose exec -T postgres psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c 'select 1'
 
-docker compose exec -T postgres \
+# 還原回來的 .env 裡的密碼，必須是這個資料庫建立時的密碼。容器內的連線（socket、127.0.0.1）不會問密碼，
+# 所以上面幾行不論密碼對不對都會通過；這一行走容器網路，和後端的連法相同。
+# 沒有顯示 ok 時不會載入任何東西。原因是步驟 1 沒有備妥這個版本使用的資料夾，postgres 沿用了先前的資料庫，
+# 或是 .env 不是這份備份的。修正後從步驟 1 重做。
+CX_DB_LOGIN=""
+docker compose exec -T postgres sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"' >/dev/null \
+  && CX_DB_LOGIN=ok
+[ "$CX_DB_LOGIN" = ok ] && echo "database password: ok" || echo "database password: 與 .env 不符；停在這裡，不要執行步驟 5a 與 6"
+
+[ "$CX_DB_LOGIN" = ok ] && docker compose exec -T postgres \
   pg_restore -U "${DB_USER:?未取得 DB_USER，請先執行步驟 3}" \
              -d "${DB_NAME:?未取得 DB_NAME，請先執行步驟 3}" --clean --if-exists \
   < "${BACKUP_DIR:?}/custodexa-db-${STAMP}.dump"
@@ -1046,6 +1078,7 @@ docker compose exec -T postgres \
 #           兩邊的 .env 都要先放入同一個值，才可以啟動任何一台。
 #       (3) 在已載入的資料上，執行「平台自身特權憑證輪替 §7」中「撤銷長效登入」的語句（三條；1.24.0 起的備份為四條），
 #           並確認每條都回報了更動的列數。
+#     (3) 撤銷了 agent 憑證時，啟動後會出現一則憑證狀態的告警；核對方式見第 6 節。
 #     (1) 到 (3) 只要有一項失敗，就不要啟動服務。修正後重做；這些語句可以重複執行。
 
 # 6. 起其餘服務
@@ -1174,7 +1207,9 @@ sudo /opt/custodexa/releases/<升級後版本>/custodexa.sh rollback --revert   
 
 #### 手動回到上一版
 
-**資料夾名稱。** 下面的指令寫的是 1.22.x 與更早版本的 `postgres` 資料夾。1.23.0 或更新版的部署把資料庫放在 `postgresql`（見第 2 節的說明），並需要 PostgreSQL 18 來載入；那種部署請使用 `restore` 與 `rollback`，它們知道各版本使用哪個資料夾。
+**什麼時候用這些步驟。** 平常用 `rollback` 退回；`rollback` 說要還原備份時用 `restore`（見上文）。下面的步驟用在 `restore` 拒絕的情形，清單在第 5 節開頭。
+
+**資料夾名稱。** 1.23.0 起的版本把資料庫放在 `postgresql`，更早的版本放在 `postgres`（第 2 節）。C 會把這兩個資料夾中存在的都移到旁邊，再建立 `OLD` 那一版使用的資料夾。
 
 本程序還原升級第 7 步所做的備份。升級畫面會列出它：腳本做了備份時是備份檔 `backups/custodexa-backup-<版本>-<STAMP>.tar`；升級的是 1.16.0 之前的版本時是資料夾 `backups/<STAMP>/`（§3.8）。**該次備份之後記錄的一切都會遺失**，
 這也是備份在服務停止時進行的原因。
@@ -1197,13 +1232,20 @@ test ! -e "${BACKUP_DIR}/INCOMPLETE" && ( cd "${BACKUP_DIR}" && sha256sum -c SHA
 # B. 停止並移除新版的容器（DATA_PATH 內的資料不受影響）
 docker compose --project-directory . down
 
-# C. 保留新版用過的資料庫目錄，而不是清空它（第 5 節步驟 1）。
-#    外接資料庫沒有 postgres 目錄：跳過下面四行，並依 §5.3 的說明
+# C. 保留新版用過的資料庫目錄，而不是清空它（第 5 節步驟 1），並為 OLD 那一版建立空資料夾：
+#    1.23.0 起是 postgresql，更早是 postgres。
+#    外接資料庫沒有資料庫資料夾：跳過下面各行，並依 §5.3 的說明
 #    把新版的資料庫保留在伺服器上。
 DATA_NOW="$(sed -n 's/^[[:space:]]*DATA_PATH=//p' .env | tail -n 1)"
 ( cd "${DATA_NOW:?}" && pwd )           # 看清楚：這是本部署的資料根
-mv "${DATA_NOW:?}/postgres" "${DATA_NOW:?}/postgres.before-restore-${STAMP}"
-mkdir -m 700 "${DATA_NOW:?}/postgres"
+for CX_D in postgres postgresql; do
+  [ ! -d "${DATA_NOW:?}/$CX_D" ] || mv "${DATA_NOW:?}/$CX_D" "${DATA_NOW:?}/$CX_D.before-restore-${STAMP:?}"
+done
+if [ "$(printf '%s\n' 1.23.0 "${OLD:?}" | sort -V | head -n 1)" = 1.23.0 ]; then
+  mkdir -m 755 "${DATA_NOW:?}/postgresql"
+else
+  mkdir -m 700 "${DATA_NOW:?}/postgres"
+fi
 ```
 
 **D. 把上一版的檔案放回原位。** 指令依升級前的部署方式而定。
@@ -1218,7 +1260,7 @@ set -a; . ./current/images.env; set +a
 
 **E. 備份檔請先依 §5.2 取出其中的檔案**（在這個 shell 執行，不要做它的 `sudo -s`）。它的步驟 G 會檢查 `current` 現在指向的版本就是備份的版本，並設好 `STAMP` 與 `BACKUP_DIR`。**接著，兩種備份都在同一個 shell 執行第 5 節的步驟 2 到 5**，`STAMP` 與 `BACKUP_DIR` 沿用設好的值；不要從步驟 1 開始，因為 B 與 C 已經做了它的事。外接資料庫時，以 §5.3 取代步驟 5。**在步驟 5a 停下**：所有應用服務仍然停止的狀態下，更換步驟 2 放回的 `.env` 裡的 `JWT_SECRET`，並在已載入的資料上撤銷長效登入，依停止點與[平台自身特權憑證輪替 §7](./privileged-credential-rotation.md#撤銷長效登入回到舊版時)所述。這些都成功之後才執行步驟 6；任何一部分失敗，就不要啟動服務。`docker compose` 經由 `current` 啟動上一個安裝包版本。接著逐項完成第 6 節；第 6 項的指紋（不含被步驟 5a 換掉的 `JWT_SECRET`，見該項），以及 `users`、`sessions` 的筆數，都與 `${BACKUP_DIR}/snapshot.txt` 比對。
 
-**F. 之後。** 第 6 節全部通過、也確定不再需要新版的資料後，再刪除 `postgres.before-restore-${STAMP}`（外接資料庫時是留在伺服器上的那個資料庫）。
+**F. 之後。** 第 6 節全部通過、也確定不再需要新版的資料後，再刪除 C 保留的資料夾，即 `postgresql.before-restore-${STAMP}` 與 `postgres.before-restore-${STAMP}` 中存在的（外接資料庫時是留在伺服器上的那個資料庫）。
 上一版的映像必須還在主機上；腳本不會刪除映像，缺少時升級預覽已經警告過。
 
 安裝包部署時，腳本自己的紀錄 `state.json` 仍描述較新的版本與那次升級：`status` 顯示的是新版，
@@ -1322,7 +1364,7 @@ echo "5.2: ${CX_52}"
 
 自 1.16.0 起，`restore` 會自行載入這類資料庫（第 5 節「外接資料庫部署的還原」）。下面的載入用於手動還原（第 5 節列出的情形），以及換到另一台資料庫伺服器或另一個資料庫。
 
-清單的 `db.location` 為 `external` 的備份檔，裝的是部署之外某台伺服器上的資料庫匯出檔（§3.8）。對它而言，第 5 節步驟 5（啟動並載入內建資料庫）改為下面的載入；然後先做步驟 5a，才做步驟 6。這個形態下步驟 1 只停止服務：它準備的 `postgres` 目錄用不到。
+清單的 `db.location` 為 `external` 的備份檔，裝的是部署之外某台伺服器上的資料庫匯出檔（§3.8）。對它而言，第 5 節步驟 5（啟動並載入內建資料庫）改為下面的載入；然後先做步驟 5a，才做步驟 6。這個形態下步驟 1 只停止服務：它準備的資料庫資料夾用不到。
 
 載入之前，營運資料庫伺服器的人要先備妥：
 
@@ -1348,7 +1390,7 @@ for h in $(sed -n 's/^ *"db\.extra_grant_roles_hex": "\([0-9a-f ]*\)".*/\1/p' "$
 done
 ```
 
-接著載入，從部署目錄、在第 5 節的 shell 裡進行（`env_get`、`DB_USER`、`DB_NAME`、`STAMP` 與 `BACKUP_DIR` 沿用那裡設好的值）。它執行發行版中伺服器主版本的用戶端（這個形態的安裝已取得），並依 `.env` 以備份當時的方式連線：即 §3.8 的表，CA 檔用備份裡的 `db-ca.pem`。只有結束碼 0 才算數；其他結果都表示資料庫不完整，不要接著做步驟 6。
+接著載入，從部署目錄、在第 5 節的 shell 裡進行（`env_get`、`DB_USER`、`DB_NAME`、`STAMP` 與 `BACKUP_DIR` 沿用那裡設好的值）。它執行發行版中伺服器主版本的用戶端（這個形態的安裝已取得），並依 `.env` 以備份當時的方式連線：即 §3.8 的表，CA 檔用備份裡的 `db-ca.pem`。它詢問密碼時，請輸入 `.env` 裡 `DB_PASSWORD` 的值：後端也用這個密碼登入，所以載入成功同時表示 `.env` 與伺服器相符。只有結束碼 0 才算數；其他結果都表示資料庫不完整，不要接著做步驟 6。
 
 ```bash
 # 發行版中伺服器主版本的用戶端，依安裝或升級時記下的映像 ID
@@ -1481,13 +1523,15 @@ diff "custodexa-check-${STAMP}.txt" "custodexa-check-external-${STAMP}.txt" && e
 
 ```bash
 docker compose --project-directory . down
-( cd "${DATA_PATH:?}" && find postgres | wc -l && du -sk postgres ) | tee "custodexa-olddata-${STAMP}.txt"
+( cd "${DATA_PATH:?}" && for CX_D in postgresql postgres; do [ ! -d "$CX_D" ] || { find "$CX_D" | wc -l; du -sk "$CX_D"; }; done ) | tee "custodexa-olddata-${STAMP}.txt"
 if [ ! -f state.json ]; then
-  mv "${DATA_PATH:?}/postgres" "${DATA_PATH:?}/postgres.before-external-${STAMP}"
+  for CX_D in postgresql postgres; do
+    [ ! -d "${DATA_PATH:?}/$CX_D" ] || mv "${DATA_PATH:?}/$CX_D" "${DATA_PATH:?}/$CX_D.before-external-${STAMP}"
+  done
 fi
 ```
 
-原始碼部署會把資料目錄改名為 `postgres.before-external-<時間>`，內容不動。安裝包部署整個部署目錄維持原樣（狀態檔、`.env`、資料目錄），只移除它的容器，因為已有同名容器的地方，`install` 會拒絕啟動。
+資料庫資料夾是 `postgresql`，1.23.0 之前是 `postgres`；從更早版本升級上來的部署可能兩個都還在，這個區塊會處理每一個存在的資料夾。原始碼部署會把它們改名為 `<資料夾>.before-external-<時間>`，內容不動。安裝包部署整個部署目錄維持原樣（狀態檔、`.env`、資料目錄），只移除它的容器，因為已有同名容器的地方，`install` 會拒絕啟動。
 
 **步驟 6. 切換。** 這一步的服務一旦運行，就開始接受寫入外接資料庫，原部署絕不能再與它並存啟動。`set_env` 負責填 `.env`：該行存在就取代，不存在就接手範本中註解掉的那一行，最後才在檔尾附加。
 
@@ -1552,7 +1596,9 @@ grep -E '^(sessions|audit_logs)\|' "${OLD_ROOT:-.}/custodexa-check-${STAMP}.txt"
 
 ```bash
 cd "${OLD_ROOT:-.}"
-[ ! -d "${DATA_PATH:?}/postgres.before-external-${STAMP}" ] || mv "${DATA_PATH:?}/postgres.before-external-${STAMP}" "${DATA_PATH:?}/postgres"
+for CX_D in postgresql postgres; do
+  [ ! -d "${DATA_PATH:?}/$CX_D.before-external-${STAMP}" ] || mv "${DATA_PATH:?}/$CX_D.before-external-${STAMP}" "${DATA_PATH:?}/$CX_D"
+done
 if [ -f state.json ] && [ -x ./custodexa.sh ]; then
   ./custodexa.sh start
 else
@@ -1568,7 +1614,9 @@ if [ -f "${OLD_ROOT:-.}/state.json" ]; then
   cd "${OLD_ROOT:?}" && ./custodexa.sh start
 else
   docker compose --project-directory . down
-  mv "${DATA_PATH:?}/postgres.before-external-${STAMP}" "${DATA_PATH:?}/postgres"
+  for CX_D in postgresql postgres; do
+    [ ! -d "${DATA_PATH:?}/$CX_D.before-external-${STAMP}" ] || mv "${DATA_PATH:?}/$CX_D.before-external-${STAMP}" "${DATA_PATH:?}/$CX_D"
+  done
   cp "custodexa-env-${STAMP}.bak" "$ENV_FILE"
   bash scripts/quickstart.sh --up
 fi
@@ -1608,6 +1656,12 @@ fi
 > 在被備份的那套系統裡，不在這一套。
 >
 > 還原之後，檢查點驗證頁的角色指派比對是以備份內最新一個「存證當下比對相符」的檢查點為基準（存證時已有不符的檢查點不會被當成起算點）；還原後第一次比對相符的存證會成為新的起算點。
+>
+> **手動還原後，步驟 5a 若撤銷了 agent 憑證，會出現一則憑證狀態的告警，這是預期的。** 步驟 5a 的語句直接改資料庫，沒有留下稽核紀錄，所以與檢查點鏈比對時會回報「主體與憑證狀態完整性」，成因是「主體或憑證狀態與檢查點鏈不符」。備份裡沒有尚未撤銷的 agent 憑證（已過期的也算）時，不會有這則告警。核對方式：開啟完整性驗證頁，「自動化帳號憑證狀態」那一列的識別值，必須和下面這條查詢的結果完全相同，而且「角色指派」與「帳號種類與擁有者」兩列都相符：
+>
+> `SELECT id FROM agent_tokens WHERE revoke_note = 'restore' ORDER BY id;`
+>
+> 核對無誤後，在變更紀錄註明是這次還原造成的。這筆事件會一直開著，因為之後不會再有這次撤銷的稽核紀錄；日後 agent 憑證有變動時會再通報一次，屆時請再核對一次識別值。出現其他識別值，或另外兩列有不符，就不是步驟 5a 造成的，請調查。以 `restore` 回到 1.18.0 之前的版本（§5.1）後，也可能出現同樣的告警，因為它用同一條語句撤銷 agent 憑證。
 
 ---
 

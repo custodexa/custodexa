@@ -3,7 +3,6 @@ package identity
 import (
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/custodexa/backend/internal/model"
 	"github.com/custodexa/backend/internal/modules/audit"
 	"github.com/custodexa/backend/internal/modules/authz"
+	"github.com/custodexa/backend/internal/testgate"
 )
 
 // 只有審核者角色的指派斷言：直接三入口拒絕結果為此狀態者；群組三入口只拒轉入者。
@@ -30,7 +30,7 @@ type approverOnlyEnv struct {
 func newApproverOnlyEnv(t *testing.T) *approverOnlyEnv {
 	t.Helper()
 	var base *roleDefEnv
-	if dsn := os.Getenv("TEST_PG_DSN"); dsn != "" {
+	if dsn := testgate.OptionalPGDSN(t); dsn != "" {
 		schema := fmt.Sprintf("aog_%d", time.Now().UnixNano())
 		admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
 		require.NoError(t, err)

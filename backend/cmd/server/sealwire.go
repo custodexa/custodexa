@@ -302,7 +302,7 @@ func publishStage2(published seal.ServiceGraph, machine *seal.Machine,
 		log.Fatalf("[Seal] 已發佈的服務圖不具備段 2 router（型別 %T）：段 2 契約已被破壞，拒絕以不可路由的解封狀態續存", published)
 		return
 	}
-	swap.Set(g.engine)
+	swap.Set(g.sockets.count(g.engine))
 	log.Printf("[Seal] 已解封並換上完整路由（generation=%d）", machine.Snapshot().Generation)
 
 	if writeSealAudit(g) {
@@ -487,8 +487,7 @@ func bootstrapKeyVersions(g *appGraph) []string {
 // **納入服務圖的收束袋**：一條沒有主的 goroutine 不在 machine.WaitCleanup()
 // 的涵蓋範圍內，行程收尾與測試清理都等不到它——實測形態是測試偶發
 // 「TempDir RemoveAll: directory not empty」（journal 目錄仍被寫）。
-// 登記於 bag 且**最後登記**：LIFO 使它最先被等待，於是稍後才收的審計服務
-// 仍在，回灌中的列不會落空。
+// 它在收束的第一階段被等待，審計服務在第二階段才關閉，回灌中的列不會落空。
 //
 // 失敗不阻服務、不清 checkpoint（Replay 自身保證），走既有審計失效告警族。
 func startSealJournalReplay(j *sealjournal.Journal, g *appGraph) {

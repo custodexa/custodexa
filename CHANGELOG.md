@@ -2,6 +2,225 @@
 
 All notable changes to Custodexa will be documented in this file.
 
+## 1.31.0 — debug info for failed host deployments, and fixes for the remote desktop clipboard (2027-01-02)
+
+Schema change. 1.31.0 adds one migration, which adds a column; no existing row is rewritten. A
+1.17.x to 1.30.x package deployment upgrades with `custodexa.sh upgrade 1.31.0`.
+
+### What you need to do
+
+Before the upgrade:
+
+- **From 1.29.x or earlier,** the upgrade also runs the migrations of the releases in between. Read
+  "What you need to do" in the 1.30.0 notes below, and in the notes of each release in between.
+- **From 1.29.0 or later, make sure no deployment job is running.** Check the **Account deployment**
+  page, and do not submit new jobs until the upgrade is complete. The page shows only the jobs you may
+  see, so let someone who may manage bastion service accounts on all assets check. To shorten the
+  wait, cancel the queued hosts and retry them after the upgrade. The version you have now can leave
+  the last audit records of a running job without a signature when it stops. See [Before upgrading to
+  1.31.0][1310-sop-before].
+- **Check that the backend log can be read.** If it cannot, the upgrade stops. Unless the system is
+  sealed, this happens only after the services have been stopped. The command and the steps are in
+  [When the backend log cannot be read][1310-sop-log].
+- **Decide whether the new check on hosts may run.** It is on by default. Depending on the sudo and
+  SSH settings of a host, it can add log entries, including a failed sudo attempt, send an email to
+  the host administrator, and run a forced command again. To keep it from running at all, finish or
+  cancel all deployment jobs before the upgrade. After it, turn off **Check why root is not
+  available** in the security policies before you submit or retry a job. See [When the platform cannot
+  get root][1310-sop-no-root].
+- **Update integrations that read deployment jobs or audit records** if they rely on one of the two
+  values listed under "API".
+- **Update rules that search or parse the backend log** if they read lines of RDP and VNC sessions.
+  See "Escaped text" under "Changes".
+
+After the upgrade:
+
+- **Check the backup files you keep from 1.18.0 or later.** On rare occasions, a backup was made with
+  the wrong permission summary. [Restoring by hand][1310-br-hand] has a command that looks for two
+  lines in the file. If it prints both, do not use `restore` with this file, even if an earlier script
+  accepts it. The data in it is not affected. Make a new backup with this release. If you need the
+  data of that time, or the original system is gone, follow the steps in that section, including step
+  5a.
+
+### Going back
+
+Do not start an earlier release on the upgraded database. Going back means restoring the backup taken
+before the upgrade: what was recorded after it is lost, and changes made on hosts stay.
+
+1. [Keep records of the hosts][1310-records] while 1.31.0 still runs.
+2. **If you go back to 1.28.x or earlier,** also follow [Going back to a release before
+   1.29.0][1310-back-1290]. Service accounts deployed since the upgrade stay on the hosts, and the
+   earlier release cannot remove them. Ask users to save their files from Shared as well.
+3. Restore the backup as the final screen of the upgrade says ([details][1310-sop-upgrade]).
+   `custodexa.sh rollback` works only if the same upgrade also converted the database to PostgreSQL 18
+   and the final screen shows it. It loses the same data.
+
+### New capabilities
+
+These apply to deployment jobs that create, redeploy or remove a bastion service account, when the
+platform can sign in to a host but cannot get root.
+
+- **Clearer reasons.** The job can now say that sudo allows `su` but not `sh`, that the rules do not
+  allow `sh`, that they set `noexec`, or that the account rejects non-interactive commands. It also
+  says what to ask the host administrator.
+- **A read-only check on the host.** To find the reason, the platform can run a few read-only commands
+  after the failure. It sends no password and checks at most 20 hosts in a job.
+- **Debug info for each host.** People who may manage the bastion service account of the host can show
+  and copy it. The platform deletes it after 30 days; backups and exported files keep it. The account,
+  host names and addresses the platform knows, and text that looks like a key, are masked. Other
+  internal information may remain, so read it before you share it.
+- **Export for a whole job.** After the job has ended, download the debug info of the hosts you may
+  manage as one JSON file. The file lists hosts by item number, without asset names, addresses or
+  account names. Text reported by a host can still contain them, so read the file before you share it.
+  Each export is recorded in the operation logs.
+
+### Changes
+
+Remote desktop clipboard (RDP and VNC):
+
+- **Text from a remote desktop goes to your clipboard by itself only if you last worked in that
+  session.** Clicking in the remote desktop and pressing a copy or cut shortcut there count, except
+  for the first click after you return to the browser window. Otherwise your clipboard stays as it is
+  and a notice names the tab that has the new text. To take it, select **Get Remote Clipboard** in
+  that tab.
+- **Text that arrives while you are in another window always waits for Get Remote Clipboard** if the
+  session allows copying from the remote desktop but not pasting to it, or if the browser does not
+  allow reading your clipboard.
+- **The clipboard buttons show what the session allows.** A button for a direction that is not allowed
+  is disabled and gives the reason. The settings are the ones the session started with.
+
+Backend log:
+
+- **Clipboard transfers.** Each transfer in an RDP or VNC session adds a line that starts with
+  `[Clipboard]`. It has the session number, the direction, the number of bytes and whether the
+  platform passed the text on, but never the text. `forwarded=true` does not confirm that the text
+  reached the other clipboard.
+- **Escaped text.** In the lines of RDP and VNC sessions, text that comes from the browser, the
+  graphics gateway or the asset settings is now escaped. Line breaks and invisible characters become
+  escape sequences, `[` and `]` become `\x5b` and `\x5d`, and a backslash or double quote gets a
+  backslash in front. For example, `CORP\alice` is now `CORP\\alice`. Text longer than 128 bytes
+  after that is cut and ends with `...(N bytes)`, where N is the original size in bytes.
+- **Unsigned audit records.** A line with `金鑰已收回，稽核列沒有簽章` gives the action, resource and
+  time of an audit record that was stored without a signature.
+
+Management script:
+
+- **Backups check their own permission summary** with the same rules as `restore`. If it is
+  incomplete, the backup fails and no file is made. Upgrades and restores take their backups the same
+  way.
+- **`stop`, `rollback` and `upgrade` need a readable backend log while the system is sealed.** Without
+  it, the script cannot confirm that the audit records were written, so it leaves the services
+  running and says why. An upgrade also needs it when the system is not sealed.
+
+### API
+
+Changed values, in the job endpoints, in `latest_host_item` of `GET /api/v1/assets/:id/executor` and
+in audit records:
+
+- **Reason code.** When sudo works for the sign-in account but its rules do not cover the command the
+  platform needs, the reason code is now `EXECUTOR_HOST_ESCALATION_DENIED` instead of
+  `EXECUTOR_HOST_ESCALATION_UNAVAILABLE`. The old code is still used when the reason is not known, so
+  handle both.
+- **Step.** When a host fails after sign-in but before the platform has root, `failed_step` is now
+  `connect` instead of `host`. In `steps`, the result of `connect` is now `failed` instead of `ok`,
+  and there is no entry for `host`. In audit records, `host_action.step` changes in the same way.
+  **`connect` therefore no longer means only that the host could not be reached or refused the
+  sign-in. Use the reason code to tell these cases apart.**
+- Items that failed before the upgrade keep the old values.
+
+New fields and values:
+
+- Job items and `latest_host_item` add `cause`, `debug_info` and `debug_info_expired`, and the job
+  summary adds `debug_export`. Requests with an API token do not receive these fields.
+- `GET /api/v1/executor-host-jobs/:id/debug-export` returns the debug info of an ended job as a JSON
+  file. It does not accept API tokens. If there is nothing to export, the answer is 409
+  `RULE_EXECUTOR_HOST_DEBUG_EXPORT_EMPTY` with the reason in `params.unavailable_reason`.
+- Audit records add `host_action.probe` for hosts that fail after sign-in but before the platform has
+  root. An export has the operation `executor_host_job_debug_export`.
+- The security policies add the key `executor_failure_probe_enabled`, `true` by default.
+- On the `/api/v1/connect` WebSocket, the server sends a new instruction, `custodexa-clipboard`, for
+  RDP and VNC sessions. It says whether the session can send text to the remote clipboard and receive
+  text from it. Other clients can ignore it.
+- See [deployment jobs][1310-api-jobs] and [the export][1310-api-export] in the API reference (in
+  Chinese).
+
+### Fixes
+
+- **Older text from a remote desktop could replace what you had just copied.** This happened when you
+  copied text on your computer and then returned to an RDP or VNC session where something had been
+  copied in the meantime. **Paste to Remote** then sent the older text. Two cases remain; see "Known
+  limitations".
+- **Paste to Remote** showed nothing when your clipboard held no text, and could report success in a
+  session that does not allow pasting. It now says that the text was sent and what to do if it does
+  not appear, or that nothing was sent and why.
+- **Audit records of deployment jobs that finish while the service stops are now signed.** Before,
+  **Integrity Verification** could count them as mismatched. A host that is still in progress when the
+  time limit for stopping is reached is marked **Interrupted** at the next start, with a signed
+  record. In rare cases, other work that runs past the limit can still leave a record without a
+  signature. Records that an earlier version stored without one stay mismatched; [the upgrade
+  guide][1310-sop-before] explains how to recognize them.
+- **Checks in the deployment scripts** could, on rare occasions, miss text that was there. A backup
+  could get the wrong permission summary, and `restore` could refuse a good backup. The checks in
+  backup, restore, rollback, upgrade and quickstart now read their input in full.
+- **The steps for restoring by hand** named the database folder that releases before 1.23.0 use. With
+  a later release, the database that was already on the host stayed in use, without an error. The
+  steps now find the folder of the installed release, and with the bundled database they load nothing
+  if the password does not match. The folder name is also corrected in the steps for going back by
+  hand and for switching to an external database. Use the guide of this release, also for older
+  backups.
+
+### Known limitations
+
+The following have not been verified. Try the ones you use before you rely on them:
+
+- **Remote desktop clipboard:** Windows hosts; RDP was tested with an xrdp host only. Regular browser
+  windows, Firefox and Safari; only headless Chrome was tested. The steps in which a browser asks for
+  permission to read the clipboard.
+- **The check on hosts:** x86-64 hosts, and accounts or sudo rules from a directory service.
+- **The steps for a backend log that cannot be read** were followed on a package deployment inside
+  a test container. Restarting Docker through systemd, and source deployments, were not tested.
+- **Upgrades from releases before 1.30.1,** and upgrades on x86-64 hosts, were not rehearsed for this
+  release.
+
+Other limits to know about:
+
+- **Text from a remote desktop can still replace text you copied, without a notice,** in two cases:
+  - You copied text on your computer or in a text terminal tab, went back to the remote desktop and
+    clicked or copied there, and text that was copied there earlier arrives only then. Remote text can
+    take a few seconds to arrive.
+  - You copied text, then worked in the remote desktop, and a program there or another person who
+    shares that desktop changes its clipboard. This can happen at any time until you work elsewhere on
+    the platform page or copy something new on your computer.
+- **Long text is cut when you paste it to a remote desktop, without a message.** An RDP session passes
+  on the first 131,072 characters, a VNC session the first 262,144 bytes (UTF-8). **Paste to Remote**
+  still says that the text was sent. Use **Upload File** for longer text. 1.30.1 has the same limit.
+- **Long text with Chinese or other non-ASCII characters can arrive garbled on hosts with an older
+  xrdp.** With xrdp 0.9.17 this happened from 16,380 characters, in 1.30.1 as well. Other versions
+  were not tested. Upload the text as a file, or paste it in parts of up to 16,000 characters.
+- **In RDP and VNC tabs, the notice and the toolbar need a mouse.** The Tab key goes to the remote
+  desktop. In a text terminal tab, you can reach the notice with the Tab key.
+- **Sealing the system without waiting usually leaves the audit records of the last few seconds without
+  a signature.** Opening the **Key Management** page is itself recorded, so this happens even when
+  nobody else is using the system. The records are kept, but **Integrity Verification** counts them as
+  mismatched. To make this less likely, seal when nobody else is using the system and no job is
+  running: open the page, wait 10 seconds, then select **Seal**. To stop the service, you do not need
+  to seal it first.
+- **Sealing can fail while another background task is stuck,** for example while it waits for the
+  database. The state then shows **Sealed (faulted)**, and unsealing again does not succeed. Clear the
+  cause, restart the backend, then unseal. 1.30.1 has the same limit.
+
+The known limitations of 1.30.0 still apply.
+
+[1310-api-export]: docs/API_SPEC.md#匯出偵錯資訊
+[1310-api-jobs]: docs/API_SPEC.md#專用帳號主機工作-api
+[1310-back-1290]: docs/ops/upgrade-sop.md#going-back-to-a-release-before-1290
+[1310-br-hand]: docs/ops/backup-and-restore.md#restoring-by-hand
+[1310-records]: docs/ops/upgrade-sop.md#before-a-restore-or-a-rollback-keep-records
+[1310-sop-before]: docs/ops/upgrade-sop.md#before-upgrading-to-1310
+[1310-sop-log]: docs/ops/upgrade-sop.md#when-the-backend-log-cannot-be-read
+[1310-sop-no-root]: docs/ops/upgrade-sop.md#when-the-platform-cannot-get-root
+[1310-sop-upgrade]: docs/ops/upgrade-sop.md#upgrading-to-1310
+
 ## 1.30.1 — code cleanup, no change in behavior (2026-12-27)
 
 No schema change. A 1.30.0 package deployment upgrades with `custodexa.sh upgrade 1.30.1` and

@@ -15,16 +15,13 @@ package main
 //     （internal/service/post_unseal_guard_test.go:308），不釘「先於全部審計寫入」。
 //     → TestLifecycleAuditStampHookPrecedesAuditProducingSteps（結構）
 //     ＋ TestLifecycleFullStartupThenReverseShutdown 的全列蓋章斷言（行為）。
-//  2. `StopAlertNotifierForRelease` 依賴 LIFO 的隱含前提：「呼叫端 SHALL 先停
-//     排程器」無任何程式碼強制，成立僅因兩個排程器碰巧登記在推送器之後。
-//     → 釋放登記序斷言（推送器必須早於兩排程器登記 ⇒ 晚於它們釋放）。
-//  3. `keyManager.ZeroizeForRelease` 的釋放位置：它是「封印」在記憶體層面唯一的
-//     實體動作。被移到更晚登記（＝更早執行）時，被丟棄的服務圖在其餘收束期間
-//     仍持有可用 codec，「封印」退化為路由層假象，**且這條路徑上沒有任何既有
-//     測試會變紅**。→ 登記序斷言（必須第一個登記 ⇒ 最後執行）＋收束後 codec
-//     實際不可用的行為斷言。
+//  2. `StopAlertNotifierForRelease` 要晚於持有推送器的排程器停止。排程器在第一階段
+//     停止、推送器在第四階段釋放，先後由 release_phases.go 保證；登記序斷言是第二道。
+//  3. `keyManager.ZeroizeForRelease` 在第四階段的位置：它覆寫記憶體中的根材料。
+//     被移到更晚登記（＝更早執行）時，根材料已清而衍生材料仍在。
+//     → 登記序斷言（前三個登記 ⇒ 最後三個執行）＋收束後 codec 實際不可用的行為斷言。
 //
-// **誠實界定（未涵蓋項）見本檔末的 TestLifecycleKnownUncoveredOrderingTension**。
+// 收束各階段的先後（背景工作與連線、稽核服務、金鑰）由 release_phases_test.go 涵蓋。
 //
 // 沿用 seal_integration_test.go 的環境（檔案型 sqlite、真的跑段 2）：後續各波
 // 擴充本檔即可，不需另建一套 harness。
@@ -67,7 +64,7 @@ var expectedReleaseRegistration = []string{
 	"auditIntegrity",                // R-5　SetAuditCreateHooks(nil,nil) ＋ 解單例
 	"sharedDrive",                   // R-5b 晚於 connectionRegistry 執行：連線都關閉後才刪除其目錄
 	"connectionRegistry",            // R-6
-	"auditService",                  // R-7　已知排序張力，見本檔末
+	"auditService",                  // R-7　收束時晚於連線與背景工作關閉，見 release_phases.go
 	"alertMatcher",                  // R-8
 	"alertNotifier",                 // R-9　必須早於兩排程器登記 ⇒ 晚於其停止（危險點 2）
 	"exportSigning",                 // R-10 衍生材料，早於根材料執行
@@ -85,19 +82,17 @@ var expectedReleaseRegistration = []string{
 	"reconcileScheduler",            // 迴圈登記
 	"checkpointScheduler",           // 迴圈登記（audit-checkpoint-chain 第 4 組）
 	"chainVerifyScheduler",          // 迴圈登記
-	// offsiteUploader 登記於 auditExportJobWorker **之前** ⇒ LIFO 下停在它之後：
-	// 上傳 worker 讀 export 產物，先停打包器才不會有「產物還在寫、上傳已停」以外的順序
-	"offsiteUploader",      // 迴圈登記（evidence-offsite-storage）
-	"auditExportJobWorker", // 迴圈登記
-	// rotationReportScheduler 登記於 auditExportJobWorker **之後** ⇒ LIFO 下停在它之前：
-	// 先停止建新工作單，打包器才不會在收束途中又領到新件
+	// offsiteUploader、auditExportJobWorker、rotationReportScheduler 在第一階段排在同一列，
+	// 依登記的反序停：先停止建新工作單，再停打包器，最後停讀取產物的上傳 worker
+	"offsiteUploader",         // 迴圈登記（evidence-offsite-storage）
+	"auditExportJobWorker",    // 迴圈登記
 	"rotationReportScheduler", // 迴圈登記（rotation-evidence-report）
-	// systemAlertOutboxWorker 登記於 starts 末位：恢復封章先於所有 worker，
-	// 且 LIFO 下它最先停（不在資料庫關閉之後還送信）
+	// systemAlertOutboxWorker 登記於 starts 末段：恢復封章先於所有 worker。
+	// 它與下面三項都在第一階段和其他背景工作同時停止
 	"systemAlertOutboxWorker", // 迴圈登記（系統安全告警持久投遞）
-	"executorHostJobWorkers",  // 迴圈登記：最晚登記的背景工作 ⇒ 最先停止認領新的主機動作
+	"executorHostJobWorkers",  // 迴圈登記
 	"metricsRefresher",        // R-13 段 2 最後登記（接替 perfMonitor）
-	"sealJournalReplay",       // R-1　publishStage2 內登記 ⇒ 最先被等待
+	"sealJournalReplay",       // R-1　publishStage2 內登記
 }
 
 // lifecycleProbeRef 是 zeroize 行為探針用的列身分（任意合法表／欄即可）。
@@ -240,7 +235,7 @@ func TestLifecycleFullStartupThenReverseShutdown(t *testing.T) {
 		}
 	}
 
-	// —— 關閉側：釋放登記序即釋放序的反序（ResourceBag LIFO）——
+	// —— 關閉側：登記序。同一列與第四階段內依它的反序釋放（release_phases.go）——
 	names := g.bag.Names()
 	if len(names) != len(expectedReleaseRegistration) {
 		t.Fatalf("釋放登記 %d 項、期望 %d 項\n  實際=%v\n  期望=%v\n"+
@@ -250,7 +245,7 @@ func TestLifecycleFullStartupThenReverseShutdown(t *testing.T) {
 	for i := range names {
 		if names[i] != expectedReleaseRegistration[i] {
 			t.Errorf("釋放登記第 %d 位不符：實際=%q、期望=%q\n"+
-				"　　順序即契約：釋放以 LIFO 進行，登記序被重排等同於釋放序被重排",
+				"　　順序即契約：同一列與第四階段內依登記的反序釋放",
 				i+1, names[i], expectedReleaseRegistration[i])
 		}
 	}
@@ -265,13 +260,11 @@ func TestLifecycleFullStartupThenReverseShutdown(t *testing.T) {
 		}
 	}
 
-	// 危險點 2：StopAlertNotifierForRelease 的 LIFO 前提——推送器必須早於兩個
-	// 排程器登記，才會晚於它們停止。無任何程式碼強制此事，只有本斷言。
+	// 推送器早於持有它的排程器登記。停止的先後由收束的階段保證（排程器第一階段、推送器
+	// 第四階段），登記序是這張清單之外的第二道。
 	for _, sched := range []string{"changeSecretScheduler", "changeSecretRetryScheduler", "accessRequestScheduler"} {
 		if indexOfRelease(names, "alertNotifier") >= indexOfRelease(names, sched) {
-			t.Errorf("alertNotifier 未早於 %s 登記 ⇒ 推送器會先於排程器停止："+
-				"in-flight 的 Enqueue 將對已關閉的佇列 send 而 panic"+
-				"（stage2_release.go:48 的「呼叫端 SHALL 先停排程器」只靠這個 LIFO 巧合成立）", sched)
+			t.Errorf("alertNotifier 未早於 %s 登記：推送器要晚於持有它的排程器釋放", sched)
 		}
 	}
 
@@ -280,10 +273,10 @@ func TestLifecycleFullStartupThenReverseShutdown(t *testing.T) {
 		t.Error("syslogForwarder 未早於 auditIntegrity 登記 ⇒ 會先停轉發器再解 hook：" +
 			"其間佇列中的列無人消費")
 	}
-	// R-1：回灌等待點最後登記 ⇒ 最先被等待，此時審計服務（R-7）仍在。
+	// R-1：回灌於發布服務圖之後才登記，所以在最後一位；它在第一階段被等待，審計服務在第二階段才關。
 	if idx := indexOfRelease(names, "sealJournalReplay"); idx != len(names)-1 {
-		t.Errorf("sealJournalReplay 登記於第 %d 位（期望最後一位 ⇒ 最先被等待）："+
-			"回灌中的列會落在已收束的審計服務上", idx+1)
+		t.Errorf("sealJournalReplay 登記於第 %d 位（期望最後一位）："+
+			"它應在發布服務圖之後才登記", idx+1)
 	}
 
 	// —— 收束前的正向前提：材料確實可用（否則收束後的「不可用」斷言是空的）——
@@ -545,49 +538,4 @@ func TestLifecycleAuditStampHookPrecedesAuditProducingSteps(t *testing.T) {
 			}
 		}
 	}
-}
-
-// TestLifecycleKnownUncoveredOrderingTension 誠實界定：本檔涵蓋不到的一項。
-//
-// **未涵蓋項**：`auditService.Shutdown`（R-7）執行序早於 `connectionRegistry.CloseAll`
-// （R-6）。HTTP 路徑由 main.go:212「先關 HTTP server、再收束段 2 資源」的外層順序
-// 保證請求已停；但**協議連線（WS）不經 HTTP Shutdown**，理論上存在「審計已 flush、
-// 連線仍在寫審計」的窗口。
-//
-// **為何本檔驗不了**：這個 harness 以 httptest.Recorder 送請求，從不建立真正的
-// WebSocket／SSH 連線，因此那個窗口在此根本不會被執行到——跑綠不構成該張力
-// 不存在的證據（phase-b-baseline.md §5.1.2 對 e2e 亦作同一判定：e2e 全程不停
-// backend，該路徑同樣未被執行）。
-//
-// **建議的替代驗證**：一個在 WS 連線存活期間觸發 backend 優雅關閉、並比對關閉
-// 前後審計列數的專用測試（e2e 現有 14 段皆不含此形態）；目前尚未實作，屬已知缺口。
-//
-// 本測試因此只做一件事：**把現況釘住**。若哪一波把 R-6／R-7 的相對序改掉了
-// （不論改對改錯），這裡會轉紅，強迫改動者說明理由，而不是讓它靜靜地變。
-func TestLifecycleKnownUncoveredOrderingTension(t *testing.T) {
-	env := newSealIntegrationEnv(t)
-	if w := env.do(http.MethodPost, "/api/v1/seal/unseal", initPayload(testInitialKEK)); w.Code != http.StatusOK {
-		t.Fatalf("初始化解封回 %d", w.Code)
-	}
-	g, ok := env.machine.Snapshot().Services.(*appGraph)
-	if !ok || g == nil {
-		t.Fatalf("服務圖型別為 %T", env.machine.Snapshot().Services)
-	}
-	names := g.bag.Names()
-
-	registry, audit := indexOfRelease(names, "connectionRegistry"), indexOfRelease(names, "auditService")
-	if registry < 0 || audit < 0 {
-		t.Fatalf("釋放登記中找不到 connectionRegistry／auditService：%v", names)
-	}
-	if registry >= audit {
-		t.Errorf("connectionRegistry 登記於第 %d 位、auditService 於第 %d 位——相對序已與基線"+
-			"（§5.1.2／manifest R-6·R-7）不同。\n"+
-			"　　現況是 auditService.Shutdown 先執行、connectionRegistry.CloseAll 後執行；"+
-			"若這是刻意改的方向，SHALL 於 manifest 更新並說明理由，"+
-			"不得反向遷就程式碼", registry+1, audit+1)
-	}
-	t.Logf("已知排序張力（未涵蓋、僅釘住現況）：auditService.Shutdown 於第 %d 位釋放、"+
-		"connectionRegistry.CloseAll 於第 %d 位釋放；WS 連線不經 HTTP Shutdown 的窗口"+
-		"需另建專用測試才可證實或推翻",
-		len(names)-audit, len(names)-registry)
 }

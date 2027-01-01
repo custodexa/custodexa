@@ -167,17 +167,20 @@ cx_rb_dur() {
 }
 
 cx_rb_main() {
-  local drain rc=0 text result t0 dur
+  local drain sealed="" rc=0 text result t0 dur
   # Do not change the recorded step before the drain passes: a resumed attempt can have
   # switched already, and an unconfirmed drain must keep that recovery information.
-  if ! drain=$(cx_dg_wait 0 service); then
+  [ "$CX_RB_FRESH" = 1 ] || CX_DG_NEXT=dg_next_unseal_below
+  drain=$(cx_dg_wait 0 service) || rc=$?
+  if [ "$rc" != 0 ]; then
     printf '%s\n' "$drain"
     if [ "$CX_RB_FRESH" = 1 ]; then
       cx_finish cancelled
       printf '%s\n' "$(cx_msg pre_nothing_changed)"
       return "$CX_EXIT_REFUSED"
     fi
-    cx_rb_failed
+    [ "$rc" != 2 ] || sealed=sealed
+    cx_rb_failed "$sealed"
     return "$CX_EXIT_FAILED"
   fi
   cx_rb_at 1 stop || return 1

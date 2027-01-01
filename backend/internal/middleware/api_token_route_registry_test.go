@@ -275,6 +275,9 @@ func TestAPITokenDialOutRoutesClosed(t *testing.T) {
 func TestAPITokenExecutorRoutesClassified(t *testing.T) {
 	read, write := RouteNatureRead, RouteNatureWrite
 	none, immediate, deferred := RouteOutboundNone, RouteOutboundImmediate, RouteOutboundDeferred
+	if v := LookupAPITokenRoute(http.MethodGet, "/api/v1/executor-host-jobs/:id/debug-export"); v.Open {
+		t.Error("偵錯資訊的匯出不接受 API token")
+	}
 	dials := 0
 	for key, want := range map[string]APITokenRouteClass{
 		"PUT /api/v1/assets/:id/executor":                 {RouteAccessOpen, write, deferred},

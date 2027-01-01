@@ -50,6 +50,7 @@ cx_run_command_of() {
 # cx_recovery_hint <interrupted command>: the command that finishes the interrupted run. install
 # and load are safe to repeat; upgrade and rollback add their own per-step table; until then the
 # hint is status plus the log.
+# cx_recovery_hint rollback [message]: the line above the command that finishes going back.
 cx_recovery_hint() {
   local bundle newer
   case $1 in
@@ -62,7 +63,7 @@ cx_recovery_hint() {
         printf '  %s\n' "$(cx_msg rb_resume_revert "$(cx_state_get last_rollback.from)")"
         cx_cmd "sudo $newer rollback --resume$(cx_status_lang_arg)"
       else
-        printf '  %s\n' "$(cx_msg rb_resume)"
+        printf '  %s\n' "$(cx_msg "${2:-rb_resume}")"
         cx_cmd "sudo $CX_ROOT/custodexa.sh rollback --resume$(cx_status_lang_arg)"
       fi
       if cx_fg_pending; then

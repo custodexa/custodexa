@@ -61,12 +61,24 @@ type hostConnection struct {
 	ctx          context.Context
 	close        context.CancelFunc
 	readyTimeout time.Duration
-	output       atomic.Int64
+	// ready 收到 root 就緒字串之後、送出腳本之前呼叫；可為 nil
+	ready  func()
+	output atomic.Int64
+	// settle 失敗定案之後、偵錯查詢之前呼叫，見 hostRequest；為 nil 時不產生偵錯資訊，也不查詢
+	settle func(hostRunResult) (proceed bool, skip string)
+	names  hostNames
+	// dialed 連線並登入的耗時；began 開始取得 root 的時刻
+	dialed time.Duration
+	began  time.Time
+	// probeTimeout 與 probeWith 測試接縫：查詢的時限，以及代替查詢的函式
+	probeTimeout time.Duration
+	probeWith    func(rules bool) hostProbeResult
 }
 
 type hostSession struct {
 	exit, prompts                                  int
-	needsPassword, denied, tty                     bool
+	needsPassword, denied, notAllowed, tty         bool
+	ready                                          func()
 	mu                                             sync.Mutex
 	timer                                          *time.Timer
 	deadline                                       time.Time
@@ -75,7 +87,7 @@ type hostSession struct {
 	in                                             io.WriteCloser
 	cmd                                            hostCommand
 	sent, rejected, passwordSent, incorrect, ended bool
-	began                                          atomic.Bool
+	began, exited                                  atomic.Bool
 	lingering                                      sync.Once
 	finish                                         *time.Timer
 	prefix                                         string
@@ -83,6 +95,14 @@ type hostSession struct {
 	pending                                        []byte
 	stdout                                         bytes.Buffer
 	reason                                         string
+	// passwordBegun 已開始寫出密碼，可能只寫出一部分；passwordSent 是整段都寫出
+	passwordBegun bool
+	// raw 主機在標準錯誤的開頭一段，只在記憶體中供分類與取片段；overflow 表示後面還有
+	raw      []byte
+	overflow bool
+	// reached 收到過就緒字串；validated 為確認原因時另外執行的 hostValidate
+	reached   bool
+	validated *hostSession
 }
 
 // 兩條輸出串流與同一次連線的所有步驟共用上限。超量時關閉連線，解除可能阻塞的輸入。
@@ -105,8 +125,9 @@ func (s *hostSession) stderr(password []byte) func([]byte) {
 	const tty = "must have a tty to run sudo"
 	const need = "a password is required"
 	const deny = "may not run sudo on"
+	const notAllowed = "is not allowed to execute"
 	const incorrect = "incorrect password attempt"
-	const keep = max(len(incorrect), len(tty), len(need), len(deny), len(hostPrompt)) - 1
+	const keep = max(len(incorrect), len(tty), len(need), len(deny), len(notAllowed), len(hostPrompt)) - 1
 	var tail []byte
 	return func(p []byte) {
 		s.mu.Lock()
@@ -114,11 +135,14 @@ func (s *hostSession) stderr(password []byte) func([]byte) {
 		if s.sent || s.rejected {
 			return
 		}
+		n := min(len(p), hostMessageKeep-len(s.raw))
+		s.raw, s.overflow = append(s.raw, p[:n]...), s.overflow || n < len(p)
 		data := append(tail, p...)
 		s.incorrect = s.incorrect || bytes.Contains(data, []byte(incorrect))
 		s.tty = s.tty || bytes.Contains(data, []byte(tty))
 		s.needsPassword = s.needsPassword || bytes.Contains(data, []byte(need))
 		s.denied = s.denied || bytes.Contains(data, []byte(deny))
+		s.notAllowed = s.notAllowed || bytes.Contains(data, []byte(notAllowed))
 		start := max(0, len(tail)-len(hostPrompt)+1)
 		s.prompts += bytes.Count(data[start:], []byte(hostPrompt))
 		if s.cmd == hostPassword && s.prompts > 0 && s.active() {
@@ -128,6 +152,7 @@ func (s *hostSession) stderr(password []byte) func([]byte) {
 				s.in.Close()
 			} else if password != nil && !s.ended {
 				line := append(bytes.Clone(password), '\n')
+				s.passwordBegun = true
 				_, err := s.in.Write(line)
 				clear(line)
 				password = nil
@@ -184,6 +209,15 @@ func (s *hostSession) receive(p, script []byte) {
 		if !s.active() || !s.timer.Stop() {
 			return
 		}
+		s.reached = true
+		if s.ready != nil {
+			s.ready()
+		}
+		// 通知要寫資料庫，期間連線可能已關閉、指令可能已結束。結束通知的處理在等這把鎖，所以看 exited 而不是 ended
+		if s.ctx.Err() != nil || s.exited.Load() {
+			s.reason = model.ExecutorHostRootNotReady
+			return
+		}
 		s.began.Store(true)
 		n, err := s.in.Write(append([]byte("CXP_BEGIN\n"), script...))
 		s.sent = n > 0
@@ -201,7 +235,7 @@ func (s *hostSession) receive(p, script []byte) {
 }
 
 func (c *hostConnection) run(ctx context.Context, cmd hostCommand, password, script []byte, prefix string) *hostSession {
-	r := &hostSession{prefix: prefix, exit: -1, ctx: c.ctx, cmd: cmd, timeout: c.readyTimeout}
+	r := &hostSession{raw: make([]byte, 0, hostMessageKeep), prefix: prefix, exit: -1, ctx: c.ctx, cmd: cmd, timeout: c.readyTimeout, ready: c.ready}
 	switch cmd {
 	case hostRoot, hostPassword, hostNoPassword, hostValidate:
 	default:
@@ -351,6 +385,7 @@ func (s *hostSession) serve(requests <-chan *ssh.Request) <-chan int {
 				req.Reply(false, nil)
 				continue
 			}
+			s.exited.Store(true)
 			s.linger()
 			select {
 			case exits <- code:
@@ -373,11 +408,17 @@ func (c *hostConnection) notReady(ctx context.Context, s *hostSession) string {
 		return model.ExecutorHostEscalationDenied
 	case s.exit == 127:
 		return model.ExecutorHostSudoMissing
+	case s.cmd == hostPassword && s.notAllowed:
+		return model.ExecutorHostEscalationDenied
 	case s.cmd == hostNoPassword:
 		v := c.run(ctx, hostValidate, nil, nil, "")
+		s.validated = v
 		switch {
 		case v.reason != "":
 			return v.reason
+		case v.exit == 0 && (s.needsPassword || s.notAllowed):
+			// 有免密碼的規則，但不含平台要執行的指令
+			return model.ExecutorHostEscalationDenied
 		case v.needsPassword:
 			return model.ExecutorHostEscalationNeedsPassword
 		case v.denied:

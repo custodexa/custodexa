@@ -27,6 +27,12 @@ var (
 		Descriptor{ZhFallback: "這個工作還沒結束，結束後才能重試。"})
 	CodeExecutorHostRetryEmpty = register("RULE_EXECUTOR_HOST_RETRY_EMPTY",
 		Descriptor{ZhFallback: "這個工作沒有可以直接重試的主機。請在「重試…」裡選要重試哪幾類。"})
+	// 原因只給程式判讀，值同工作摘要；不說範圍外有幾台
+	CodeExecutorHostDebugExportEmpty = register("RULE_EXECUTOR_HOST_DEBUG_EXPORT_EMPTY", Descriptor{
+		ZhFallback: "沒有可匯出的偵錯資訊。",
+		Params: []ParamSpec{{Key: "unavailable_reason", Kind: ParamEnum, WireOnly: true,
+			ZhLabels: identityLabels("none_in_scope", "expired", "before_upgrade", "all_succeeded", "no_debug_info")}},
+	})
 	// 移除的內容依來源不同，兩個數字都是現在的台數
 	CodeExecutorHostRemoveCount = register("RULE_EXECUTOR_HOST_REMOVE_COUNT", Descriptor{
 		ZhFallback: "要移除的內容變了。現在是由平台建立 {created} 台、接管而來 {adopted} 台，請重新確認。",

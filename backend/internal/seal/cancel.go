@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -112,6 +113,36 @@ func (b *ResourceBag) Names() []string {
 		out[i] = it.name
 	}
 	return out
+}
+
+// BagItem 從 ResourceBag 取出、由呼叫端負責釋放的一項資源。
+type BagItem struct{ item bagItem }
+
+// Name 登記時的名稱。
+func (i BagItem) Name() string { return i.item.name }
+
+// Release 釋放這一項。錯誤與 panic 的處理和 ResourceBag.Release 相同。
+func (i BagItem) Release(ctx context.Context) error { return releaseOne(ctx, i.item) }
+
+// Take 取出名稱符合 match 的項目，依釋放順序（登記的反序）排列；其餘留給 Release。
+//
+// 供收束需要分階段時使用：有些資源要先停，有些要留到最後。取出後由呼叫端釋放，
+// 本體不再持有。已釋放過時回傳空的清單。
+func (b *ResourceBag) Take(match func(name string) bool) []BagItem {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var taken []BagItem
+	var left []bagItem
+	for _, it := range b.items {
+		if match(it.name) {
+			taken = append(taken, BagItem{item: it})
+		} else {
+			left = append(left, it)
+		}
+	}
+	b.items = left
+	slices.Reverse(taken)
+	return taken
 }
 
 // Released 回傳是否已釋放過。

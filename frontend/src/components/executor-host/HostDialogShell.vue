@@ -12,14 +12,18 @@
     :close-on-click-modal="false"
     :close-on-press-escape="!submitting"
     :show-close="!submitting"
-    :before-close="(done) => { if (!submitting) done() }"
+    :before-close="beforeClose"
     class="host-job-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
+    @opened="emit('opened')"
     @closed="emit('closed')"
   >
-    <template #header>
+    <template #header="{ titleId, titleClass }">
       <div class="head">
-        <span class="el-dialog__title">{{ title }}</span>
+        <span
+          :id="titleId"
+          :class="titleClass"
+        >{{ title }}</span>
         <span
           v-if="$slots.subtitle"
           class="sub"
@@ -45,14 +49,21 @@
 </template>
 
 <script setup>
-defineProps({
+const props = defineProps({
   modelValue: { type: Boolean, default: false },
   title: { type: String, required: true },
   width: { type: String, default: '620px' },
   note: { type: String, default: '' },
   submitting: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:modelValue', 'closed'])
+// closing：右上角或 Esc 剛按下。update:modelValue 要等關閉動畫結束才會發出
+const emit = defineEmits(['update:modelValue', 'opened', 'closing', 'closed'])
+
+function beforeClose(done) {
+  if (props.submitting) return
+  emit('closing')
+  done()
+}
 </script>
 
 <style scoped>

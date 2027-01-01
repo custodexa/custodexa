@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -98,7 +97,7 @@ func raceModels() ([]any, []any) {
 // openRaceDB 未設 PG 連線字串時開 SQLite；設了開獨立 schema 的 PostgreSQL。
 func openRaceDB(t *testing.T) (*gorm.DB, string) {
 	t.Helper()
-	dsn := os.Getenv(testgate.EnvPGDSN)
+	dsn := testgate.OptionalPGDSN(t)
 	if dsn == "" {
 		db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
 		require.NoError(t, err)
@@ -384,7 +383,7 @@ func TestNodeTopologyRace(t *testing.T) {
 		assert.Nil(t, live)
 	})
 
-	if !t.Failed() && os.Getenv(testgate.EnvPGDSN) != "" {
+	if !t.Failed() && testgate.OptionalPGDSN(t) != "" {
 		fmt.Println("EVIDENCE dialect=postgres")
 		t.Log("EVIDENCE dialect=postgres")
 	}

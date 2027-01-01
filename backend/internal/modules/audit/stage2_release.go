@@ -12,8 +12,8 @@ import (
 // 封印期間仍被 GORM 直寫路徑呼叫；不歸零材料，被丟棄的服務圖仍握著 KEK 衍生
 // 明文。兩者都是要擋的「兩份服務圖同時持有資源」的實際形態。
 //
-// 兩個阻擋項（changeSecretScheduler 的 Stop 不等 in-flight、以及各 Stop() 的
-// 冪等性）屬另一批工作的範圍，本檔不代辦；AlertNotifier 的停止路徑已於下方補上。
+// 收束的先後見 `cmd/server/release_phases.go`：背景工作（含改密排程器進行中的一輪）先停，
+// 稽核服務寫完佇列、金鑰收回之後，才輪到本檔的函式。每一項只釋放一次由 `seal.ResourceBag` 保證。
 //
 // **拆檔紀錄**：原檔 `:92-131` 的兩個 keyvault
 // 型別方法（`(*KeyManagerService).ZeroizeForRelease`／`(*ExportSigningService).ZeroizeForRelease`）

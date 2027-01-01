@@ -1,6 +1,7 @@
 # Custodexa - 資料庫規格文件
 
-> **最後更新**：2026-12-26（`20261226_executor_bulk_operations` 新增批次掛載與可空的 `run_login_check`，接續 `20261225_executor_token_access`：以 API token 使用專用帳號能力所需的欄位。`host_account_scans` 加 `api_token_id`、`api_token_name`，`status` 值域加 `cancelled`（約束重建，見第 76 節）；`assets` 加 `address_token_id`、`address_token_name`、`address_token_at`（見第 3 節）；`executor_host_jobs` 加五欄、`executor_host_job_items` 加十欄與一條 CHECK（見第 86、87 節）。新欄位皆可為空、不回填；不提供 Down。migration 共七十四條（baseline 加七十三條增量），表數不變）
+> **最後更新**：2026-12-31（`20261231_executor_host_item_debug_info`：`executor_host_job_items` 加 `debug_info`（見第 87 節），不回填；不提供 Down。安全政策新增鍵 `executor_failure_probe_enabled`（無 schema 變更）。migration 共七十五條（baseline 加七十四條增量），表數不變）
+> 前次更新：2026-12-26（`20261226_executor_bulk_operations` 新增批次掛載與可空的 `run_login_check`，接續 `20261225_executor_token_access`：以 API token 使用專用帳號能力所需的欄位。`host_account_scans` 加 `api_token_id`、`api_token_name`，`status` 值域加 `cancelled`（約束重建，見第 76 節）；`assets` 加 `address_token_id`、`address_token_name`、`address_token_at`（見第 3 節）；`executor_host_jobs` 加五欄、`executor_host_job_items` 加十欄與一條 CHECK（見第 86、87 節）。新欄位皆可為空、不回填；不提供 Down。migration 共七十四條（baseline 加七十三條增量），表數不變）
 > 前次更新：2026-12-24（告警分級調整的交易與投遞規則；專用帳號主機動作四條增量：`20261224_executor_host_source_mode` 把工作的 `restrict_source` 換成 `source_mode` 與 `source_unknown_mode`，項目加 `source_restriction`，佈署紀錄加 `source_uncertain`；`20261224_executor_host_item_account_origin` 在項目加 `source_account_origin`；`20261224_executor_host_item_provision_origin` 與 `20261224_executor_host_item_provision_ref` 在項目加 `provision_origin`、`provision_ref`，記移除時確認過的對象（見第 85 到 87 節）。皆不提供 Down。migration 共七十二條（baseline 加七十一條增量），表數不變）
 > 前次更新：2026-12-22（`20261222_executor_host_jobs`：專用帳號主機動作三張新表 `executor_host_provisions`（佈署紀錄，見第 85 節）、`executor_host_jobs`（工作，見第 86 節）、`executor_host_job_items`（逐台項目，見第 87 節）；`credential_job_authorizations.source_kind` 值域加入 `executor_host`（約束重建）。純新增加約束重建，無資料步驟；不提供 Down。安全政策新增鍵 `executor_source_addresses`（無 schema 變更）。migration 共六十八條（baseline 加六十七條增量）、應用資料表 99 張、全庫 102 張表）
 > 前次更新：2026-12-21（系統安全告警明細加 `skipped_channels`，migration 共六十七條，表數不變）
@@ -214,7 +215,7 @@ agent 稽核四表 `agent_tool_calls`／`agent_task_reports`／`agent_probe_even
 （守衛基準見 `baseline_pg_test.go` 的 `TestBaselineOnEmptySchemaPostgres`）。
 baseline 的 DDL 總數為 **188 條**（46 建表 ＋ 26 外鍵 ＋ 116 索引），
 另有 **162 條索引**（116 條顯式 `CREATE INDEX` ＋ 46 條主鍵）與 **13 條 CHECK**——**上述三個數字皆只計 baseline，
-不含七十三條增量 migration**。各條增量各自新增的表、索引、欄位與 CHECK 逐條見「Migration 版本一覽」，
+不含七十四條增量 migration**。各條增量各自新增的表、索引、欄位與 CHECK 逐條見「Migration 版本一覽」，
 全新安裝的最終形狀以守衛基準為準。
 
 **`schema_migrations` 是唯一不由 baseline 建立的表**，也是產品程式碼中唯一的 `IF NOT EXISTS`：
@@ -225,7 +226,7 @@ DDL 見 `backend/internal/database/migrations.go` 的 `schemaMigrationsBootstrap
 **開機不跑 `AutoMigrate`**。啟動順序
 （`backend/cmd/server/stage1.go`）：`InitDatabase()` → `RunMigrations()` → `SeedDatabase()`。
 `RunMigrations` 只做四件事：建 `schema_migrations` → 讀已套用集合 → **fail-close 判定**（見下）
-→ 套用未執行的 migration（現況共七十四條：baseline 加七十三條增量，清單見「Migration 版本一覽」）。
+→ 套用未執行的 migration（現況共七十五條：baseline 加七十四條增量，清單見「Migration 版本一覽」）。
 
 守衛：
 - `backend/cmd/server/schema_source_guard_test.go` 的 `TestNoAutoMigrateInProductionCode`
@@ -2726,7 +2727,7 @@ CHECK 釘在同檔的 `baselineCheckConstraints`
 
 ## Migration 版本一覽
 
-**現行 migration 共七十四條**：baseline 一條，其後的增量七十三條
+**現行 migration 共七十五條**：baseline 一條，其後的增量七十四條
 （`backend/internal/database/migrations.go` 的 `migrations` 陣列，依序執行）：
 
 | 版本 | 內容 | Down |
@@ -2805,10 +2806,11 @@ CHECK 釘在同檔的 `baselineCheckConstraints`
 | `20261224_executor_host_item_provision_ref` | `executor_host_job_items` 加 `provision_ref`，共 **1 條 DDL**；不回填，既有列為空字串，對排隊中移除的影響同上一條 | `rollbackExecutorHostItemProvisionRef`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
 | `20261225_executor_token_access` | 以 API token 使用專用帳號能力所需的欄位：`host_account_scans` 加 token 識別與名稱、重建狀態 CHECK 加入 `cancelled`；`assets` 加三個位址來源欄；`executor_host_jobs` 加五欄；`executor_host_job_items` 加十欄與主機金鑰判定的 CHECK，共 **23 條 DDL**。不回填，既有列的新欄位為空，與 0 台或否分得開 | `rollbackExecutorTokenAccess`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
 | `20261226_executor_bulk_operations` | `executor_host_jobs` 增加可空的 `run_login_check`，動作約束重建並加入 `attach`，共 **3 條 DDL**；不回填，舊工作維持 NULL | `rollbackExecutorBulkOperations`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
+| `20261231_executor_host_item_debug_info` | `executor_host_job_items` 加 `debug_info`，共 **1 條 DDL**；不回填，既有列為空字串 | `rollbackExecutorHostItemDebugInfo`：**一律回拒絕錯誤**；回退只走還原升級前備份 |
 
 執行序仍由 `migrations` 陣列的順序決定；日後新增增量 migration 時照舊。
 
-> **升級注意**：baseline 之後的七十三條增量於既有部署升級時自動套用（段 1，無 codec 依賴），
+> **升級注意**：baseline 之後的七十四條增量於既有部署升級時自動套用（段 1，無 codec 依賴），
 > 依 `migrations` 陣列的順序在同一次啟動內跑完。依各條 Up 對既有資料列做了什麼，分三類：
 >
 > - **讀寫存量資料列，耗時隨對應表的列數成長（14 條）**：`20261120_notification_delivery_layer`（以 `UPDATE … FROM command_alerts` 回填 `system_alert_outbox` 既有列的分級，另在該表加欄、加約束、建索引並建一張新表；系統安全告警的投遞隨告警記錄保存，耗時隨該表的列數成長）、
@@ -2819,18 +2821,18 @@ CHECK 釘在同檔的 `baselineCheckConstraints`
 >   `asset_authorizations` 與 `access_request_approvals`）、`20260930_identity_group_mappings`（既有角色規則與映射事實建立字典及逐規則支持，既有群組成員標為手動）、`20261012_daily_review_signoff`（回填既有 `daily_review_logs` 列，並逐列讀取政策變更的 `audit_logs` 列重建每日審閱的啟用歷史）、`20261019_asset_host_key_address`（逐列回填 `asset_host_keys` 的撥號位址，讀 `assets`；另在該表建 `(host, port)` 索引）、`20261020_mapping_observation_times`（以 `INSERT … SELECT` 自 `users` 的群組快照與兩張映射支持表回填 `user_channel_observations`）、`20261022_credential_job_authorization`（對每個已啟用且有排程的計畫查詢 `audit_logs` 指認發起者，寫入授權列或標記暫停；耗時隨這類計畫的數量與 `audit_logs` 的存量成長）、`20261024_system_alert_delivery_key`（對 `system_alert_outbox` 的既有列各回填一個隨機投遞識別，再建唯一索引；升級時該表通常為空）、`20261027_credential_host_identity`（對 `credential_rotation_members` 的 legacy 成員做兩段條件式 `UPDATE`，相關子查詢讀 `change_secret_candidates`、`change_secret_records`、`credential_rotations`；耗時隨成員與改密紀錄的列數成長，另有 21 條 DDL 在三張既有表加欄、建一張新表）、`20261029_credential_ownership`（對 `owner_kind` 為 NULL 的 `credentials` 列做兩段條件式 `UPDATE` 回填歸屬，回填前後各算一次報告，其中一欄以相關子查詢讀 `asset_accounts`；耗時隨憑證與帳號的列數成長，另有 5 條 DDL 在 `credentials` 加兩欄與一個複合索引、建一張新表與其唯一索引）、`20261224_executor_host_source_mode`（以兩段 `UPDATE` 轉換 `executor_host_jobs` 與 `executor_host_job_items` 的既有列；升級時這兩張表通常為空）。
 > - **只寫固定少量的列，不隨存量成長（5 條）**：`20260921_alert_rule_direction`（種入 2 條輸出規則）、
 >   `20260921_agent_subject_rules`（種入 2 條 agent 規則）、`20260923_agent_lateral_rule_pattern`（以唯一的規則名稱改寫至多 1 列）、`20261016_authz_permission_model`（標記至多 4 個內建角色列、補建缺列的內建角色、寫 `authz_state` 一列；遷移報告需計數 `user_roles`、`roles` 與 `users`，該段耗時隨這三表的列數成長，其餘為 DDL）、`20261017_role_definitions`（補建 2 個鎖定範本；前後摘要需讀 `roles`、`user_roles`、`user_group_roles`，該段耗時隨這三表的列數成長）。
-> - **只有 DDL，Up 不含讀寫資料列的 DML 語句（54 條）**。`20261025_host_key_mismatch`（新表＋唯一索引）、`20261026_security_policy_floor_raises`（新表）與 `20261028_user_release_guidance`（新表，含指向 `users` 的外鍵）與 `20261201_webauthn`（兩張新表，含指向 `users` 的外鍵）屬此類。其中 22 條在既有表上建索引或加 CHECK／外鍵：
+> - **只有 DDL，Up 不含讀寫資料列的 DML 語句（55 條）**。`20261025_host_key_mismatch`（新表＋唯一索引）、`20261026_security_policy_floor_raises`（新表）與 `20261028_user_release_guidance`（新表，含指向 `users` 的外鍵）與 `20261201_webauthn`（兩張新表，含指向 `users` 的外鍵）屬此類。其中 22 條在既有表上建索引或加 CHECK／外鍵：
 >   `20260825_evidence_offsite`（`sessions`）、`20260826_db_query_console`（`session_commands`）、
 >   `20260903_rotation_evidence_report`（`asset_accounts`、`audit_export_jobs`）、`20260905_account_batch_rotation`（`change_secret_records`）、
 >   `20260921_identity_agent_principal`（`users`、`sessions`）、`20260921_principal_integrity`（`audit_failure_events`）、
 >   `20260921_agent_audit_ledger`（`sessions`、`alert_rules`）、`20260921_agent_breaker_alert` 與 `20260924_sensitive_reveal_alert`
 >   （`command_alerts`）、`20260929_notification_channel_min_severity`（`notification_channels`，另加一個帶常數預設的欄）、`20261018_system_security_alerts`（重建 `command_alerts` 兩條 CHECK，另建三張新表）、`20261018_checkpoint_v4_attestation`（`audit_checkpoints` 建一條部分索引，另加欄、卸欄，`audit_checkpoint_trims` 加三欄）、`20261101_scoped_template_builtin_keys`（重建 `roles` 的內建識別 CHECK）、`20261102_asset_account_purpose`（`asset_accounts` 建一條部分唯一索引，另加一個帶常數預設的欄）、`20261113_api_tokens`（`audit_logs` 建索引，另加兩個可空的欄；另建兩張新表，含指向 `users` 與 `roles` 的外鍵）、`20261115_user_group_name_live_unique`（`user_groups` 的名稱唯一索引重建為部分索引）、`20261121_targeted_notification`（`notification_channels`、`system_alert_outbox` 加 CHECK 與部分索引，另加帶常數預設或可空的欄）、`20261222_executor_host_jobs`（`credential_job_authorizations` 重建來源種類 CHECK，另建三張新表，其一含指向 `asset_accounts` 的外鍵）、`20261224_executor_host_item_account_origin`（`executor_host_job_items` 加欄與 CHECK）、`20261224_executor_host_item_provision_origin`（同表加欄與 CHECK）、`20261225_executor_token_access`（重建 `host_account_scans` 的狀態 CHECK，`executor_host_job_items` 加 CHECK，另在這兩張表與 `assets`、`executor_host_jobs` 加可空的欄）、`20261226_executor_bulk_operations`（重建 `executor_host_jobs` 的動作 CHECK，另加可空的欄）。依 PostgreSQL 的一般行為，這類語句需掃描該表的既有列，耗時可能隨其列數增加，但不改寫資料列。
->   另外 28 條只建新表、加帶常數預設或可空的欄、放寬欄位型別，或卸欄與卸索引：
+>   另外 29 條只建新表、加帶常數預設或可空的欄、放寬欄位型別，或卸欄與卸索引：
 >   `20260824_audit_export_jobs`、`20260903_security_policies_value_text`、`20260904_windows_local_account_rotation`、
 >   `20260906_credential_library_contract`、`20260908_role_state_checkpoint`、`20260908_group_role_mapping`、
 >   `20260909_policy_groups`、`20260913_kek_topology`、`20260921_agent_audit_actions`、`20260921_agent_visibility_exposures`、
 >   `20260922_agent_session_token_name`、`20260924_agent_tool_call_args_retained`、`20261017_permission_state_attestation`、
->   `20261017_permission_state_event_integrity`、`20261023_credential_recovery_alert`、`20261031_change_secret_scope_columns`、`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method`、`20261103_executor_login_checks`、`20261105_keystroke_records`、`20261118_api_token_role_level`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at`、`20261201_passkey_admin_alert_mark`、`20261221_system_alert_skipped_channels`、`20261224_executor_host_item_provision_ref`。依 PostgreSQL 的一般行為，
+>   `20261017_permission_state_event_integrity`、`20261023_credential_recovery_alert`、`20261031_change_secret_scope_columns`、`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method`、`20261103_executor_login_checks`、`20261105_keystroke_records`、`20261118_api_token_role_level`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at`、`20261201_passkey_admin_alert_mark`、`20261221_system_alert_skipped_channels`、`20261224_executor_host_item_provision_ref`、`20261231_executor_host_item_debug_info`。依 PostgreSQL 的一般行為，
 >   這些語句通常不需掃描或重寫既有列，耗時通常與存量無關。
 >
 > 升級程序見 `docs/ops/upgrade-sop.md`。
@@ -4592,7 +4594,8 @@ passkey 登錄、驗證與確認的伺服器端挑戰值。存活 5 分鐘，只
 | `failed_step` | varchar(16) NOT NULL DEFAULT '' | 失敗時停在哪一步 |
 | `reason_code` | varchar(64) NOT NULL DEFAULT '' | 略過、失敗、取消或中斷的原因碼 |
 | `diagnostic` | text NOT NULL DEFAULT '' | 主機端腳本回報的錯誤訊息，合計最多 4,000 字元；超過時截斷，最後一列為 `[truncated]`，計入上限。內容是主機上工具的原文，可能出現公鑰與家目錄路徑。只給對該資產有專用帳號管理權限者，不進稽核，結束 30 天後清空 |
-| `step_results` | text NOT NULL DEFAULT '[]' | 各步驟結果（JSON 陣列：步驟、結果、原因碼、提示旗標、時刻、主機回報的帳號來源、登入時送出的是金鑰或密碼、是否曾有主機訊息、測試登入結果）；重試時據此判斷哪些步驟已完成 |
+| `debug_info` | text NOT NULL DEFAULT '' | 登入主機之後、取得 root 之前就失敗時的偵錯資訊，JSON 文字，至多 4 KiB；其他情形為空字串。欄位見 `docs/API_SPEC.md` 的「偵錯資訊」。不含密碼、金鑰、sudo 規則全文與指令輸出全文，主機訊息的片段在存入前就已遮蔽。讀取權限與 `diagnostic` 相同，不進稽核與伺服端日誌，不提供給 API token，結束 30 天後清空。執行中就有值時，表示失敗已定案、偵錯查詢還沒結束。增量 `20261231_executor_host_item_debug_info` |
+| `step_results` | text NOT NULL DEFAULT '[]' | 各步驟結果（JSON 陣列：步驟、結果、原因碼、提示旗標、時刻、主機回報的帳號來源、登入時送出的是金鑰或密碼、是否曾有主機訊息、是否曾有偵錯資訊、取得 root 失敗的細分 `cause`、測試登入結果）；偵錯查詢期間「連線」一步另有 `settled`（這一次登錄了專用帳號、建了佈署紀錄、標了來源不確定，以及開始時的帳號名與佈署紀錄來源），供服務重新啟動後完成退回，正常收尾時移除，不進任何回應；重試時據此判斷哪些步驟已完成 |
 | `inventory_scan_id` | bigint NULL | 發起的盤點（`host_account_scans.id`） |
 | `retry_of_item_id` | bigint NULL | 重試時所接續的原項目 |
 | `correlation_id` | varchar(64) NOT NULL DEFAULT '' | 配對主機動作的開始與結束稽核 |

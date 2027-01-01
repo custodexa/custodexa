@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -126,20 +125,20 @@ func TestAssetBatchRecheckRace(t *testing.T) {
 	}
 	t.Run("revoke_after_lock_same_tx", func(t *testing.T) { revokeAfterLock(t, false) })
 	t.Run("pg_revoke_after_lock", func(t *testing.T) {
-		if os.Getenv(testgate.EnvPGDSN) == "" {
+		if testgate.OptionalPGDSN(t) == "" {
 			t.Skip("另一條連線提交撤銷需要 PostgreSQL；SQLite 跑法以 revoke_after_lock_same_tx 涵蓋同一語意")
 		}
 		revokeAfterLock(t, true)
 	})
 
 	t.Run("lock_before_row_locks", func(t *testing.T) {
-		if os.Getenv(testgate.EnvPGDSN) == "" {
+		if testgate.OptionalPGDSN(t) == "" {
 			t.Skip("SQLite 沒有列鎖與 advisory 鎖：本子案例只在 PostgreSQL 跑法執行")
 		}
 		runBatchLockBeforeRowLocks(t)
 	})
 
-	if !t.Failed() && os.Getenv(testgate.EnvPGDSN) != "" {
+	if !t.Failed() && testgate.OptionalPGDSN(t) != "" {
 		fmt.Println("EVIDENCE dialect=postgres")
 		t.Log("EVIDENCE dialect=postgres")
 	}

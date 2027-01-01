@@ -152,7 +152,7 @@ var stage2ServiceInventory = []string{
 	// 也就是還原後備份內未送完的佇列列此刻才續送；停止在最前面，不在關閉資料庫之後送信
 	"systemAlertOutboxWorker",
 	// executorHostJobWorkers：專用帳號主機動作的工作者。
-	// **登記在系統告警投遞之後＝最先停止認領**；啟動時先收掉上次停在執行中的項目才開始認領
+	// 停止服務時與其他背景工作同時停止認領，在收回金鑰之前收完；啟動時先收掉上次停在執行中的項目才開始認領
 	"executorHostJobWorkers",
 	// metricsRefresher：接替原 perfMonitor 的段 2 末步位置。
 	// 刷新的是查詢成本不對稱的指標（DB 查詢、檔案系統遍歷），故定期刷新而非
@@ -211,34 +211,11 @@ type appGraph struct {
 	// 掛在**本次**的圖上而非共享變數：殭屍段 2 不會覆寫別代的值。
 	bootstrap     bool
 	adminUsername string
-}
 
-// auditFlushBeforeDrainBudget 收回金鑰材料前，寫出已入列審計列的時間上限。
-const auditFlushBeforeDrainBudget = 2 * time.Second
-
-// Release 收束段 2 建構的全部資源（LIFO；單項失敗不中斷後續）。
-func (g *appGraph) Release(ctx context.Context) error {
-	if g == nil || g.bag == nil {
-		return nil
-	}
-	if g.auditService != nil {
-		// 審計列在寫入時才蓋完整性章。先把已入列的列寫出，再收回金鑰材料；
-		// 順序反過來，佇列裡的列會不帶章落地，事後被完整性驗證判為不符。
-		// 寫出失敗不中斷收束：材料的收回不得因審計 sink 停滯而被擋住。
-		// 自帶較短的期限：sink 停滯時不得把整段收束預算耗盡，材料的排空仍需時間。
-		fctx, cancel := context.WithTimeout(ctx, auditFlushBeforeDrainBudget)
-		err := g.auditService.FlushQueued(fctx)
-		cancel()
-		if err != nil {
-			log.Printf("警告: 收回金鑰材料前寫出稽核佇列失敗: %v", err)
-		}
-	}
-	if g.keyManager != nil {
-		if err := g.keyManager.DrainMaterial(ctx); err != nil {
-			return err
-		}
-	}
-	return g.bag.Release(ctx)
+	// settled、rested 收回金鑰之前與之後的階段，各只執行一次；sockets 收束時要等的連線（見 release_phases.go）
+	settled runOnce
+	rested  runOnce
+	sockets socketCount
 }
 
 // 編譯期守衛：方法簽章一旦漂移，/seal/status 會靜默不回 kek_id（介面斷言失敗即省略）。
@@ -376,7 +353,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	// **auditTxSink 的落點必須在此之前**：交易內審計落地面是無狀態的，
 	// 但它的第一個消費者就是本服務，且 LDAP seed 遷移（:261 的 post-unseal 佇列）
 	// 在段 2 期間就會寫審計——自檢晚於那一步等於沒檢查。
-	auditTxSink := audit.NewTxSink()
+	auditTxSink := audit.NewSealedTxSink(keyManager.MaterialGate())
 	if err := requireAuditTxSink(auditTxSink); err != nil {
 		return fail("auditTxSink", err)
 	}
@@ -1141,9 +1118,8 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	if stage2BackgroundAllowed("changeSecretScheduler") {
 		changeSecretScheduler.Start()
 	}
-	// 阻擋項 2（RESOURCES.md）：現況 main 無對應 defer，屬既有洩漏；此處補上
-	g.bag.AddFunc("changeSecretScheduler", func(context.Context) error {
-		changeSecretScheduler.Stop()
+	g.bag.AddFunc("changeSecretScheduler", func(ctx context.Context) error {
+		changeSecretScheduler.StopContext(ctx)
 		return nil
 	})
 	mark("changeSecretScheduler")
@@ -1171,8 +1147,8 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 	if stage2BackgroundAllowed("changeSecretRetryScheduler") {
 		changeSecretRetryScheduler.Start()
 	}
-	g.bag.AddFunc("changeSecretRetryScheduler", func(context.Context) error {
-		changeSecretRetryScheduler.Stop()
+	g.bag.AddFunc("changeSecretRetryScheduler", func(ctx context.Context) error {
+		changeSecretRetryScheduler.StopContext(ctx)
 		return nil
 	})
 	mark("changeSecretRetryScheduler")
@@ -1608,7 +1584,7 @@ func runStage2(ctx context.Context, s1 *stage1, kek crypto.KEKProvider, credenti
 		rotationReportScheduler.Start()
 		return nil
 	}
-	starts[9].stop = stopSimple(rotationReportScheduler.Stop)
+	starts[9].stop = rotationReportScheduler.StopContext
 
 	systemAlertOutboxWorker := audit.NewSystemAlertOutboxWorker(database.DB, keyManager)
 	systemAlertOutboxWorker.UseEnqueueStats(alertNotifier.EnqueueStats())
@@ -2358,7 +2334,7 @@ func buildRouteDeps(cfg *config.Config, s routeServices) (routeDeps, error) {
 	}
 	accessRequestHandler := api.NewAccessRequestHandler(
 		s.accessRequestService, approverScopeService, database.DB)
-	accessRequestHandler.SetAgentTaskReports(audit.NewAgentTaskReports(database.DB, audit.NewTxSink(), authz.ReadAgentTaskForReport, identity.ReadAgentAuditPrincipal, audit.NotifyAgentOwner))
+	accessRequestHandler.SetAgentTaskReports(audit.NewAgentTaskReports(database.DB, s.auditTxSink, authz.ReadAgentTaskForReport, identity.ReadAgentAuditPrincipal, audit.NotifyAgentOwner))
 
 	// 資產列表連線入口三態標註（伺服端單一事實源）
 	// 三態標註歸 authz：改由 AccessRequestService 承載

@@ -408,6 +408,7 @@ func TestAuditFailureNoticeFallback(t *testing.T) {
 			}
 		}
 		within("Report（寫入成功）", func() { f.svc.Report(model.MechanismSyslogForward, model.CauseSyslogConnectFailed, nil) })
+		f.e.n.waitAuditNotices() // 上一則通知在背景寫入時會讀 beforeWrite，等它結束才改
 		f.e.n.auditHooks.beforeWrite = func(notifycat.Event) error { return errors.New("injected") }
 		within("Report（寫入失敗）", func() { f.svc.Report(model.MechanismAuditWrite, model.CauseAuditWriteSyncRefused, nil) })
 		within("Report 另一個機制", func() { f.svc.Report(model.MechanismRecordingProbe, model.CauseSyslogConnectFailed, nil) })

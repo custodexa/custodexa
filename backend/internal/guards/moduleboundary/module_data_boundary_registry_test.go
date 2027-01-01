@@ -231,6 +231,11 @@ var nonTableModelStructs = map[string]bool{
 	"executor_host_step_results":     true, // ExecutorHostStepResult：主機動作項目 step_results 欄的 JSON 元素形狀，不是表
 	"executor_host_login_checks":     true, // ExecutorHostLoginCheck：上述步驟結果中測試登入部分的 JSON 形狀，不是表
 	"executor_host_action_audits":    true, // ExecutorHostActionAudit：主機動作稽核 Details 中的 JSON 形狀，不是表
+	"executor_host_debug_infos":      true, // ExecutorHostDebugInfo：主機動作項目 debug_info 欄的 JSON 形狀，不是表
+	"executor_host_debug_elapseds":   true, // ExecutorHostDebugElapsed：上述偵錯資訊中耗時部分的 JSON 形狀，不是表
+	"executor_host_debug_systems":    true, // ExecutorHostDebugSystem：上述偵錯資訊中系統版本部分的 JSON 形狀，不是表
+	"executor_host_debug_sudoers":    true, // ExecutorHostDebugSudoers：上述偵錯資訊中 sudo 規則部分的 JSON 形狀，不是表
+	"executor_host_settleds":         true, // ExecutorHostSettled：步驟結果中退回依據的 JSON 形狀，不是表
 }
 
 // infraTables 不屬於任何業務模組的基礎設施表／系統目錄。

@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -55,6 +56,6 @@ func TestRotationReportCronRegistersEnabledOnly(t *testing.T) {
 	assert.Len(t, s.cron.Entries(), 1)
 
 	s.Start()
-	defer s.Stop()
+	defer s.StopContext(context.Background())
 	assert.Len(t, s.cron.Entries(), 1)
 }

@@ -74,6 +74,7 @@ var nonParentLocks = []nonParentLock{
 	{"internal/modules/asset/hostkey_binding.go", "HostKeyService.bindWorkRow", "model:AssetHostKey", "asset_host_keys", "主機金鑰列鎖"},
 	{"internal/modules/asset/hostkey_identity_takeover_create.go", "lockTakeoverJob", "model:ChangeSecretCandidate+model:CredentialRotationMember", "change_secret_candidates／credential_rotation_members", "改密工作列鎖（依工作種類擇一）"},
 	{"internal/modules/asset/hostkey_identity_takeover_create.go", "checkConfirmedIdentity", "model:AssetHostKey", "asset_host_keys", "主機金鑰列鎖"},
+	{"internal/modules/asset/executor_host_item_debug.go", "takeHostProbe", "model:ExecutorHostJob", "executor_host_jobs", "主機工作列鎖（同一工作的偵錯查詢名額逐一占用）"},
 	{"internal/modules/audit/notification_channel_service.go", "NotificationChannelService.Update", "model:NotificationChannel", "notification_channels", "通知通道列鎖"},
 	{"internal/modules/audit/notification_channel_dm.go", "lockChannelsForDirectMessage", "model:NotificationChannel", "notification_channels", "開啟對個人派送時依編號鎖住全部通知通道列（判斷至多一個通道開啟）"},
 	{"internal/modules/audit/command_alert_batch_review.go", "CommandAlertService.reviewBatchInTx", "command_alerts", "command_alerts", "告警批次審閱依告警編號遞增鎖住所選告警列"},

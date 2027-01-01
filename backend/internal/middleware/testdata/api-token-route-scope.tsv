@@ -196,6 +196,7 @@ GET	/api/v1/executor-host-jobs	open	read	none
 POST	/api/v1/executor-host-jobs	open	write	immediate
 GET	/api/v1/executor-host-jobs/:id	open	read	none
 POST	/api/v1/executor-host-jobs/:id/cancel	open	write	none
+GET	/api/v1/executor-host-jobs/:id/debug-export	closed	unclassified	unclassified
 GET	/api/v1/executor-host-jobs/:id/items	open	read	none
 POST	/api/v1/executor-host-jobs/:id/retry	open	write	immediate
 POST	/api/v1/executor-host-jobs/precheck	open	read	none

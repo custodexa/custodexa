@@ -125,7 +125,7 @@ func (e *liveJobs) onHost(ctx context.Context, q hostRequest, dc HostKeyDialCont
 		return hostFailure(hostDialReason(ctx, err))
 	}
 	defer client.Close()
-	q.connected()
+	q.ready()
 	if q.remove != nil {
 		return hostOK(q.remove.Origin, 1005)
 	}

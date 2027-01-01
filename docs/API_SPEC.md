@@ -1,7 +1,10 @@
 # Custodexa - API 規格文件
 
-> 本版更新（1.30.0）：匯入資產時可一併設定專用帳號，主機工作新增 `attach`。單台設定共用憑證時，確認總台數也計入其他工作已排定但尚未掛載的資產。
-> 最後更新：2026-12-25（個人 API token 可以設定堡壘機專用帳號、發起測試登入與主機帳號盤點、使用專用帳號主機工作的七條端點；工作與盤點新增 `api_token` 與五個 `EXECUTOR_HOST_TOKEN_*` 原因碼，工作摘要新增 `token_stop`、`first_trust`，項目新增 `inventory_cancelled`、`first_trust`；測試登入、盤點的發起與處置，以及工作的送出、預檢與重試，都要看得到資產；來源不在允許網段的有效 token 改回 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`；系統告警新增 `api_token_executor_own_secret`、`api_token_host_key_first_trust`。路由未變）
+> 本版更新（1.31.0）：專用帳號主機工作新增偵錯資訊與整批匯出。登入之後、取得 root 之前失敗的項目，`failed_step` 由 `host` 改為 `connect`，`steps` 裡 `connect` 的結果由 `ok` 改為 `failed`；sudo 規則不含平台需要的指令時，原因碼改為 `EXECUTOR_HOST_ESCALATION_DENIED`。圖形連線的 WebSocket 新增伺服器指令 `custodexa-clipboard`。
+> 最後更新：2027-01-01（圖形連線的 WebSocket 新增伺服器指令 `custodexa-clipboard`，告知這條連線實際採用的剪貼簿設定。路由未變）
+> 前次更新：2027-01-01（新增 `GET /executor-host-jobs/:id/debug-export`，把一個工作的偵錯資訊匯出為 JSON 檔；工作摘要新增 `debug_export`；新增錯誤碼 `RULE_EXECUTOR_HOST_DEBUG_EXPORT_EMPTY` 與操作日誌的 `executor_host_job_debug_export`。路由新增一條）
+> 前次更新：2026-12-31（專用帳號主機工作的逐台項目與 `latest_host_item` 新增 `cause`、`debug_info`、`debug_info_expired`；主機動作的結束稽核新增 `host_action.probe`；安全政策新增 `executor_failure_probe_enabled`。路由未變）
+> 前次更新：2026-12-25（個人 API token 可以設定堡壘機專用帳號、發起測試登入與主機帳號盤點、使用專用帳號主機工作的七條端點；工作與盤點新增 `api_token` 與五個 `EXECUTOR_HOST_TOKEN_*` 原因碼，工作摘要新增 `token_stop`、`first_trust`，項目新增 `inventory_cancelled`、`first_trust`；測試登入、盤點的發起與處置，以及工作的送出、預檢與重試，都要看得到資產；來源不在允許網段的有效 token 改回 403 `AUTH_API_TOKEN_SOURCE_NOT_ALLOWED`；系統告警新增 `api_token_executor_own_secret`、`api_token_host_key_first_trust`。路由未變）
 > 前次更新：2026-12-24（新增專用帳號主機工作七條端點、移除的確認值與重試分組；`GET /assets/:id/executor` 新增 `deployment`、`latest_host_item`；操作日誌的 `resource` 值域補齊）
 > 前次更新：2026-12-24（新增圖形連線的檔案列表與下載端點，以及圖形連線的檔案指令行為；操作日誌 `status` 新增 `unknown`；系統告警新增 `shared_drive_low_space`）
 > 前次更新：2026-12-24（告警分級調整的交易與投遞規則）
@@ -377,6 +380,7 @@ docker compose run --rm --no-deps -v ./docs:/app/cmd/server/testdata/docs-rw bac
 | POST | `/api/v1/executor-host-jobs` | always |
 | GET | `/api/v1/executor-host-jobs/:id` | always |
 | POST | `/api/v1/executor-host-jobs/:id/cancel` | always |
+| GET | `/api/v1/executor-host-jobs/:id/debug-export` | always |
 | GET | `/api/v1/executor-host-jobs/:id/items` | always |
 | POST | `/api/v1/executor-host-jobs/:id/retry` | always |
 | POST | `/api/v1/executor-host-jobs/precheck` | always |
@@ -2943,7 +2947,7 @@ GET    /api/v1/assets/:id/executor/login-check （asset:executor-manage；最近
 不論有沒有設定都回 `latest_host_item`：這台還沒結束的主機工作項目；沒有的話，為最近一次以失敗或中斷結束的項目。
 最近一次成功，或專用帳號之後已清除、更換或另行設定時為 `null`。欄位同「專用帳號主機工作 API」的逐台項目，
 另加 `action`、`source_mode`、`source_unknown_mode`、`run_inventory`、`adopt`。以個人 API token 讀取時，`diagnostic` 一律為 `""`、
-`diagnostic_expired` 一律為 `false`；停在哪一步與原因碼照常提供。
+`diagnostic_expired` 一律為 `false`，並省略 `cause`、`debug_info` 與 `debug_info_expired`；停在哪一步與原因碼照常提供。
 
 **設定與更換**（`PUT`）：本文帶 `source` 與 `expected_account_id`（必帶；`0` 表示送出者認為目前沒有專用帳號，
 非零為要換掉的那一筆的 `account_id`，與當下不符回 409 `RULE_EXECUTOR_STATE_CHANGED`）。四種來源：
@@ -3614,10 +3618,11 @@ SSH 首連記錄 host key（SSH 終端、SFTP、SSH 直連測試、改密與輪�
 | GET | `/executor-host-jobs` | 工作清單 |
 | GET | `/executor-host-jobs/:id` | 工作摘要與重試分組 |
 | GET | `/executor-host-jobs/:id/items` | 逐台項目 |
+| GET | `/executor-host-jobs/:id/debug-export` | 把偵錯資訊匯出為 JSON 檔 |
 | POST | `/executor-host-jobs/:id/cancel` | 取消排隊中的項目 |
 | POST | `/executor-host-jobs/:id/retry` | 把沒有成功的項目開成新工作 → 202 |
 
-**權限**：七條都需要 `asset:executor-manage`，沒有時回 403 `AUTH_PERMISSION_DENIED`。個人 API token 可以使用：送出、取消與重試需要讀寫層級的角色，預檢與讀取不需要。自動化帳號不能使用。
+**權限**：八條都需要 `asset:executor-manage`，沒有時回 403 `AUTH_PERMISSION_DENIED`。匯出偵錯資訊只接受登入操作的人。其餘七條個人 API token 可以使用：送出、取消與重試需要讀寫層級的角色，預檢與讀取不需要。自動化帳號不能使用。
 - 預檢、送出與重試另外要看得到資產，判定見「堡壘機專用帳號」的「資產可視判定」。看不到的與範圍外、不存在的合計為一個台數，不分開說明。
 - 可以看到的工作：自己發起的，以及至少有一台在自己管理範圍內的。對全系統持有 `asset:executor-manage` 的使用者看得到全部。看不到的工作與不存在的工作都回 404 `NOTFOUND_EXECUTOR_HOST_JOB`。
 - 範圍外的主機不列出，只在 `out_of_scope_asset_count` 給台數；其他數字、分組與提示都只算範圍內的。`stop_reason`、`can_cancel` 與取消的回應例外，算的是整份工作。
@@ -3892,6 +3897,28 @@ GET /api/v1/executor-host-jobs/:id
 | `notices.rule_file_kept` | 移除後規則檔仍留在主機上的 `count` 與前 5 台 `assets` |
 | `notices.not_ready` | 已設定專用帳號但現在還不能用的 `count`，以及三種原因 `host_failed`、`interrupted`、`login_check_failed` 各幾台。以現在的狀態計算；測試登入沒有實際連上主機的不算 |
 | `retry_groups[]` | 重試分組，見「重試」；工作還沒結束時為 `[]` |
+| `debug_export` | 可匯出的偵錯資訊，見下；`verify` 與 `attach` 為 `null`，以 API token 讀取時省略這一欄 |
+
+`debug_export` 的欄位都只算範圍內的；工作還沒結束時台數都是 0，`by_reason` 為 `[]`：
+
+| 欄位 | 說明 |
+|---|---|
+| `exportable_count` | 可匯出的台數：有偵錯資訊，而且還在 30 天內 |
+| `by_reason[]` | `{reason_code, count}`，可匯出的台數依原因碼分組，多的在前，同數依原因碼的字母順序；沒有時為 `[]` |
+| `excerpt_count` | 可匯出的台數中，`sudo_message_excerpt` 有主機原文的台數 |
+| `without_count` | 失敗與中斷的台數中，沒有偵錯資訊可匯出的台數，含已清除的；不含略過與已取消的 |
+| `unavailable_reason` | 有可匯出的項目時為 `""`，沒有時見下表 |
+
+`unavailable_reason` 由上往下取第一個符合的：
+
+| 值 | 何時 |
+|---|---|
+| `not_ended` | 工作還沒結束 |
+| `none_in_scope` | 有項目在範圍外，包含一台都看不到。不表示範圍外的主機有沒有偵錯資訊 |
+| `expired` | 有項目曾有偵錯資訊，已滿 30 天清除 |
+| `before_upgrade` | 有項目停在取得 root（原因碼為 `EXECUTOR_HOST_ESCALATION_DENIED`、`EXECUTOR_HOST_ESCALATION_NEEDS_PASSWORD`、`EXECUTOR_HOST_ESCALATION_PASSWORD_REJECTED`、`EXECUTOR_HOST_ESCALATION_UNAVAILABLE`、`EXECUTOR_HOST_ROOT_NOT_READY`、`EXECUTOR_HOST_SUDO_MISSING` 或 `EXECUTOR_HOST_SUDO_REQUIRES_TTY`），執行時平台還不保存偵錯資訊。`remove` 不會有這個值 |
+| `all_succeeded` | 全部成功 |
+| `no_debug_info` | 其他，例如連不上、取得 root 之後才失敗、略過或取消 |
 
 **掛載結果**：上述 `attach_counts`、`attach_login_failures`、`attach_assets` 與兩個中斷台數在其他動作均為 `null`。`attach` 的每一台依下表由上往下取第一個符合的結果。已掛上以 `register` 步驟成功為準，包含重試時保留的成功步驟。
 
@@ -3964,8 +3991,111 @@ GET /api/v1/executor-host-jobs/:id/items
 | `first_trust` | 這一台由平台直接記下主機金鑰時為 `{host, port, algorithm, fingerprint, at, after_submit, address_token_id, address_token_name}`，其他為 `null`。`after_submit` 表示送出之後才成為首次連線；後兩欄是當時設定連線位址的 API token，不是由 token 設定時為 `null`。之後改位址或重置金鑰，這裡的值不變 |
 | `diagnostic` | 主機回報的訊息，純文字，在項目結束後保留 30 天；沒有時為 `""`。可有多列，合計最多 4,000 字元；超過時截斷，最後一列為 `[truncated]`，計入上限。內容是主機上工具的原文，可能出現公鑰與家目錄路徑。以 API token 讀取時一律為 `""` |
 | `diagnostic_expired` | 曾有訊息，但保留期已過；以 API token 讀取時一律為 `false` |
+| `cause` | 停在 `connect` 時，比原因碼更細的說明依據：`su_only`、`shell_denied`、`noexec`、`noninteractive`；判斷不出來時為 `""`。由平台決定，不含主機文字，也不隨偵錯資訊清除。以 API token 讀取時省略這一欄 |
+| `debug_info` | 登入主機之後、取得 root 之前就失敗時的偵錯資訊，見下；在項目結束後保留 30 天。其他情形與清除後為 `null`。以 API token 讀取時省略這一欄 |
+| `debug_info_expired` | 曾有偵錯資訊，但保留期已過。以 API token 讀取時省略這一欄 |
 | `retry_category` | 可以重試時所屬的類別；其他為 `""` |
 | `started_at`、`ended_at` | 開始執行（不含排隊）與結束的時間 |
+
+**偵錯資訊**：只有建立、重新部署與在主機上移除，而且是登入主機之後、取得 root 之前失敗的項目才有。沒有登入成功、取得 root 之後才失敗，以及同一個項目先前的連線已改動過主機的都沒有。
+`debug_info` 的欄位如下。無法判斷的一律寫 `unknown`，不會寫成沒有。項目編號用外層的 `id`。
+
+| 欄位 | 說明 |
+|---|---|
+| `format` | 格式版本，目前為 `1` |
+| `platform_version` | 失敗當時的平台版本 |
+| `action`、`stopped_at`、`reason` | 動作、停下的步驟（固定為 `connect`）、原因碼 |
+| `root_via` | 取得 root 的方式：`sudo`，或 `root`（直接以 root 登入） |
+| `secret` | 平台持有的登入秘密：`key` 或 `password` |
+| `sudo_exit_code` | 取得 root 的指令的結束碼；沒有收到時為 `null` |
+| `sudo_message` | 主機回應的分類：`password_required`、`not_allowed`、`tty_required`、`not_found`、`permission_denied`、`other`、`none`（沒有回應） |
+| `sudo_message_excerpt` | 只有 `sudo_message` 為 `other` 時才可能有值：主機原文至多 200 字元，平台已知的帳號、主機名稱與位址換成 `<account>`、`<host>`、`<address>`，類似金鑰的內容換成 `<redacted>`。主機回報查不到的自己的名稱也換成 `<host>`。平台已開始把密碼送給 sudo（包括只送出一部分）、原文含登入密碼或原文過長時為 `""` |
+| `sudo_validate_exit_code` | `sudo -n -v` 的結束碼；沒有執行或沒有收到時為 `null` |
+| `password_prompts` | sudo 提示輸入密碼的次數 |
+| `root_ready`、`script_sent` | 有沒有收到就緒、有沒有送出腳本。`script_sent` 一律為 `false`；`root_ready` 只有在收到就緒、送出腳本之前就斷線時為 `true` |
+| `probe` | 偵錯查詢的狀態：`done`、`incomplete`（沒有做完：查詢逾時、斷線、輸出超量或服務重新啟動；也包括查詢之前保存不了結果，或讀不到安全政策的設定，因而沒有送出查詢指令）、`skipped` |
+| `probe_skipped` | `skipped` 的原因：`disabled`（安全政策關閉）、`job_limit`（這個工作已查滿 20 台）、`no_time`（這台剩不到 15 秒）、`unreliable`（連線沒有正常回應）、`not_needed`（原因碼已說明清楚）；其他為 `""` |
+| `elapsed_ms` | `{connect, escalate, probe}`，毫秒；沒有查詢時 `probe` 為 `null` |
+| `system` | `{login_uid_is_root, sudo_path, sudo_version, os, kernel}`，沒有查到時為 `null`。`login_uid_is_root` 為 `yes`、`no`、`unknown`；`sudo_path` 為 `standard`（`/usr/bin`、`/bin`）、`nonstandard`、`missing`、`unknown`；其餘三欄為主機回報的字串，例如 `1.9.13p3`、`debian 12`、`Linux 6.1.0-18-amd64`；其中平台已知的帳號、主機名稱與位址同樣換成代號 |
+| `rules` | `{sh, su, noexec}`，各為 `yes`、`no`、`unknown`：sudo 規則允不允許執行 `sh` 與 `su`、有沒有設 `noexec`。`yes` 不代表免密碼。只有 `sudo -n -v` 的結束碼為 0 才查，沒有查時為 `null` |
+
+`probe` 為 `incomplete` 時，`system` 與 `rules` 可能只有一部分或都是 `null`，原因碼與停下的步驟不受影響。
+
+### 匯出偵錯資訊
+
+```
+GET /api/v1/executor-host-jobs/:id/debug-export
+```
+
+沒有查詢參數與請求本文。工作結束後才能匯出。看得到工作的人都可以匯出，不必是發起者；只含範圍內、而且偵錯資訊還在 30 天內的項目，台數與同一時間的 `debug_export.exportable_count` 相同。
+
+**回應** (200)：JSON 檔，內容不包在 `data` 裡。
+
+| 標頭 | 值 |
+|---|---|
+| `Content-Type` | `application/json; charset=utf-8` |
+| `Content-Disposition` | `attachment; filename="custodexa-job-<工作編號>-debug.json"` |
+| `Cache-Control` | `no-store` |
+| `X-Content-Type-Options` | `nosniff` |
+
+```json
+{
+  "format": 1,
+  "platform_version": "1.31.0",
+  "exported_at": "2026-12-31T02:44:07Z",
+  "job_id": 1321,
+  "action": "provision",
+  "exported_count": 20,
+  "excerpt_count": 1,
+  "by_reason": [
+    {"reason_code": "EXECUTOR_HOST_ESCALATION_DENIED", "count": 14}
+  ],
+  "items": [
+    {
+      "item_id": 48254,
+      "status": "failed",
+      "reason_code": "EXECUTOR_HOST_ESCALATION_DENIED",
+      "cause": "su_only",
+      "started_at": "2026-12-31T02:05:02Z",
+      "ended_at": "2026-12-31T02:05:05Z",
+      "debug_info": {}
+    }
+  ]
+}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `format` | 檔案的格式版本，目前為 `1`；與 `debug_info.format` 分開計 |
+| `platform_version` | 匯出當時的平台版本；失敗當時的版本在 `debug_info` 裡 |
+| `exported_at` | 匯出時間 |
+| `job_id`、`action` | 工作編號與動作 |
+| `exported_count` | 檔案裡實際的台數，等於 `items` 的長度 |
+| `excerpt_count` | 檔案裡 `sudo_message_excerpt` 有主機原文的台數。不為 0 時，交給別人之前請先看過這些原文 |
+| `by_reason[]` | 同 `debug_export.by_reason`，合計等於 `exported_count` |
+| `items[].item_id` | 項目編號，同逐台項目的 `id`。順序同逐台項目，依結束時間新到舊 |
+| `items[]` 的 `status`、`reason_code`、`cause`、`started_at`、`ended_at` | 同逐台項目 |
+| `items[].debug_info` | 同逐台項目的「偵錯資訊」，上例省略內容；內容讀不出來時為 `null`，仍計入台數 |
+
+- 檔案不含資產名稱、位址與帳號名，也不含發起者與匯出者。`sudo_message_excerpt` 是遮蔽後的主機原文，仍可能帶有內部資訊，交給別人之前請先看過。
+- 範圍外的主機不出現在檔案裡，檔案與錯誤回應都不說明有沒有、有幾台。
+- 交出檔案之前先寫操作日誌，寫不進去時回 500，不交出檔案。沒收到檔案時，也可能已有一筆紀錄。
+- 同一個人同時只能有一個匯出，前一個送完之前再送會立即被拒。平台同時處理兩個匯出，其餘的等候；10 秒內等不到時被拒。兩種都回 503，稍後可以再試。
+- 輪到之後，處理的上限是 20 秒，逾時回 500。所以從收到請求到開始送出最長 30 秒。
+- 開始送出後，60 秒內沒有送完會中斷連線，收到的檔案不完整。經過會緩衝回應的反向代理時，平台很快就送完，收得慢的一方超過 60 秒仍會收到完整檔案。
+
+沒有交出檔案時，回應是一般的錯誤格式，不是附件。由上往下取第一個符合的：
+
+| HTTP | `code` | 何時 |
+|---|---|---|
+| 403 | `AUTH_API_TOKEN_FORBIDDEN_ROUTE` | 以個人 API token 呼叫 |
+| 403 | `AUTH_PERMISSION_DENIED` | 沒有 `asset:executor-manage` |
+| 400 | `VALIDATION_INVALID_ID` | 工作編號不是數字 |
+| 404 | `NOTFOUND_EXECUTOR_HOST_JOB` | 工作不存在或看不到 |
+| 409 | `RULE_EXECUTOR_HOST_JOB_NOT_ENDED` | 工作還沒結束 |
+| 409 | `RULE_EXECUTOR_HOST_DEBUG_EXPORT_EMPTY` | 沒有可匯出的項目；`params.unavailable_reason` 同 `debug_export.unavailable_reason`，不會是 `not_ended`。`verify` 與 `attach` 一律為 `no_debug_info` |
+| 503 | `RULE_SESSION_DOWNLOAD_LIMIT` | 同一個人已有一個匯出，或等不到名額。先於 404 與 409 判斷 |
+| 500 | `INTERNAL_EXECUTOR_HOST_JOB` | 操作日誌寫不進去、處理逾時或其他平台錯誤 |
 
 ### 取消
 
@@ -4091,8 +4221,10 @@ POST /api/v1/executor-host-jobs/:id/retry
 | 409 | `RULE_EXECUTOR_SHARED_HOST_COUNT` | 共用憑證的總台數沒有確認或不符；`params.count` 為現在的台數 |
 | 409 | `RULE_EXECUTOR_HOST_REMOVE_COUNT` | 要移除的內容與確認時不同；`params` 為現在的 `created` 與 `adopted` |
 | 409 | `RULE_EXECUTOR_HOST_JOB_NOTHING_QUEUED` | 沒有排隊中的項目可以取消 |
-| 409 | `RULE_EXECUTOR_HOST_JOB_NOT_ENDED` | 工作還沒結束，不能重試 |
+| 409 | `RULE_EXECUTOR_HOST_JOB_NOT_ENDED` | 工作還沒結束，不能重試，也不能匯出偵錯資訊 |
+| 409 | `RULE_EXECUTOR_HOST_DEBUG_EXPORT_EMPTY` | 沒有可匯出的偵錯資訊；`params.unavailable_reason` 為原因 |
 | 409 | `RULE_EXECUTOR_HOST_RETRY_EMPTY` | 沒有指定 `groups`，而且沒有可以直接重試的項目 |
+| 503 | `RULE_SESSION_DOWNLOAD_LIMIT` | 同一個人已有一個偵錯資訊的匯出，或等不到名額 |
 | 500 | `INTERNAL_EXECUTOR_HOST_JOB` | 其他平台錯誤 |
 
 ### 操作日誌
@@ -4102,6 +4234,7 @@ POST /api/v1/executor-host-jobs/:id/retry
 | 送出（含重試） | `create`／`executor_host_job` | `executor_host_job_submit` |
 | 每台掛上共用憑證 | `create`／`asset` | `executor_set` |
 | 取消 | `update`／`executor_host_job` | `executor_host_job_cancel` |
+| 匯出偵錯資訊 | `read`／`executor_host_job` | `executor_host_job_debug_export` |
 | 工作自動停下（連續驗證被拒或 API token 失效） | `update`／`executor_host_job` | `executor_host_job_stop` |
 | 每台開始主機動作 | `update`／`asset` | `executor_host_start` |
 | 每台結束主機動作，含沒有連線就結束的 | `update`／`asset` | `executor_host_done` |
@@ -4111,12 +4244,14 @@ POST /api/v1/executor-host-jobs/:id/retry
   以 API token 送出、使用既有的共用憑證而且有新掛上的主機時，另有 `correlation_id`，與這次產生的系統告警相同。
 - `attach` 的送出紀錄帶 `action=attach`、`shared_credential_id`、`confirmed_total` 與 `run_login_check`，即使選擇不測試也會記錄 `false`。只掛載成功時，沒有主機連線的開始與結束紀錄。逐台 `executor_set` 以 `executor_source=attach` 標示工作來源，`source=shared` 表示引用共用憑證，另帶 `executor_host_job_id`、`account_id`、`account_username`、`credential_id`、`credential_scope` 與 `host_count`（送出時確認的總台數）。
 - 取消的 `details` 有 `job_id`、`action`、`cancelled_count`，只有一台時另有 `asset_name`。
+- 匯出偵錯資訊的 `details` 有 `job_id`、`action` 與 `exported_count`（檔案裡的台數）。成功的匯出只有這一筆；沒有交出檔案的請求留一般的讀取紀錄，沒有 `operation`。
 - 自動停下的 `details` 有 `job_id`、`action`、`reason_code`、`cancelled_count`（取消幾台）與 `running_count`（停下時仍在執行、會做完的台數），`reason_code` 的值同 `stop_reason`。真的取消了項目才寫，一次停下一筆。
 - 沒有連線就以失敗、略過或中斷結束的項目，只有一筆結束的紀錄，沒有開始的紀錄，`status` 為 `failure`；`host_action` 另有 `not_connected` 為 `true` 與 `item_status`（項目的狀態）。因 `EXECUTOR_HOST_TOKEN_SCOPE_LOST` 取消的也寫這一筆，`status` 為 `denied`。送出時就略過的，以及因其他原因取消的（由人取消、隨整個工作停下、發起者失去授權），不逐台寫。
 - 以 API token 送出的工作，上述各筆與背景執行時寫下的紀錄都帶 `api_token_id` 與 `api_token_name`；取消的那一筆以執行取消的人或 token 為準。
 - 寫過開始紀錄的項目，開始與結束的 `details` 一定有 `account_id`、`account_username`、`executor_host_job_id`、`correlation_id` 與 `host_action`；`asset_name`、`credential_id`、`credential_scope`、`source` 有值時才出現。兩筆的 `correlation_id` 相同。
 - `host_action` 一定有 `action` 與 `adopt`；`login_account_id`、`login_username` 有值時才出現。
   `source_restricted` 在建立與重新部署時出現，移除時沒有；`source_count` 只在 `source_restricted` 為 `true` 時出現。沒有成功的結束另有 `step` 與 `reason_code`。
+  登入主機之後、取得 root 之前就失敗的結束另有 `probe`：偵錯查詢為 `done`、`incomplete` 或 `skipped`。紀錄不含查詢的內容、sudo 規則與主機訊息。
 - 由工作執行的專用帳號設定與清除、測試登入與盤點，各自的紀錄也帶 `executor_host_job_id`。
 
 寫過開始紀錄的項目，結束的 `status` 為 `success`、`failure` 或 `unknown`。`unknown` 是結果不確定：已開始處理這台，但沒有取得可確認的主機結果，例如逾時、斷線、輸出無法判讀，或執行中服務重新啟動。
@@ -6232,7 +6367,11 @@ IPv6 形式的 IPv4（例如 `::ffff:10.0.0.1`）改寫為一般 IPv4 寫法，�
 主機名、萬用字元、否定式、帶區域識別的位址、前綴長度為 0 的網段、主機位元不為零的網段（例如 `10.0.0.1/24`）與
 超過 16 項一律回 400 `VALIDATION_POLICY_INVALID_VALUE`（`params.key` 為本鍵）。改了清單不會改動任何主機。
 變更寫入政策變更稽核：詳情的 `changes[]` 帶前後全文，
-另帶 `old_count`、`new_count`（前後項數）。
+另帶 `old_count`、`new_count`（前後項數）；
+取得 root 失敗時的偵錯查詢（無基準建議值，不對照任何內建組條文）: `executor_failure_probe_enabled`
+（bool，預設 true）。專用帳號的主機工作登入主機後拿不到 root 時，是否以同一條連線多執行幾條只讀指令查原因。
+關閉後從下一台開始生效，主機不會收到查詢指令，平台已知的偵錯資訊照常保存。每一台要查之前才讀這個設定；
+讀不到或存的值不合法時一律不查。
 
 另有兩組政策鍵於他處詳述而不重複列於此：錄影 fail-close（`recording_failclose_enabled`，見連線簽發段）
 與傳輸風險（7 個 `transport_*`，見傳輸安全段）。
@@ -8470,6 +8609,19 @@ Upgrade: websocket（子協議 guacamole）
 
 **識別**：隧道開始時，伺服器先送一條操作碼為空字串的指令，參數是連線編號（Guacamole 用戶端程式庫的 `tunnel.uuid`），
 用作「圖形連線的檔案 API」的 `:id`。
+
+**剪貼簿能力**：連線編號之後、任何圖形指令之前，伺服器送一條 `custodexa-clipboard` 指令，告知這條連線實際採用的剪貼簿設定。
+
+| 參數 | 值 | 說明 |
+|---|---|---|
+| 1 | `1` 或 `0` | 能否把本機剪貼簿送到遠端 |
+| 2 | `1` 或 `0` | 能否把遠端剪貼簿取回本機 |
+
+- 例：`19.custodexa-clipboard,1.1,1.0;` 代表可以送出、不可以取回。
+- 值與建線時送給 guacd 的 `disable-paste`、`disable-copy` 取自同一次判定。判定失敗時兩項都是 `0`。
+- 每條連線只送一次。連線期間改變政策不影響這條連線，重新連線後才採用新的設定。
+- 伺服器沒有把傳輸政策套用到連線時不送這條指令。用戶端沒收到時，以 `GET /assets/:id/transfer-capabilities` 的查詢結果呈現。
+- 這條指令只供用戶端呈現，限制由 guacd 執行。它不送往 guacd，也不會出現在錄影中。
 
 **檔案指令**：檔案只能經「圖形連線的檔案 API」下載，這條 WebSocket 只用於上傳。
 

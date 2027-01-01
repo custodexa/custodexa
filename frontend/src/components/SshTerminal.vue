@@ -529,7 +529,7 @@ function sendText(text) {
   terminal?.focus()
 }
 
-defineExpose({ sendText, sendKey, showMobileKeys })
+defineExpose({ sendText, sendKey, showMobileKeys, focus: () => terminal?.focus() })
 
 // resize 防抖：拖動視窗期間避免向 PTY 連發 window-change
 function scheduleResize() {

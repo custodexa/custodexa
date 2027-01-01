@@ -112,6 +112,7 @@ var registry = map[string]registration{
 	"internal/modules/asset/credential_recovery.go#writeRecoveryVerifyAudit":                                             {classTxContext, ""},
 	"internal/modules/asset/credential_rotation_interrupted.go#CredentialRotationService.writeInterruptedAudit":          {classBackground, "啟動、排程、背景工作或系統動作，無請求"},
 	"internal/modules/asset/executor_host_job_service.go#ExecutorHostJobService.writeSubmitAudit":                        {classTxContext, ""},
+	"internal/modules/asset/executor_host_debug_export.go#ExecutorHostJobService.writeDebugExportAudit":                  {classTxContext, ""},
 	"internal/modules/asset/executor_host_job_retry.go#ExecutorHostJobService.writeCancelAudit":                          {classTxContext, ""},
 	"internal/modules/asset/executor_host_job_audit.go#ExecutorHostJobService.writeStopAudit":                            {classTxContext, ""},
 	"internal/modules/asset/executor_login_check.go#ExecutorLoginCheckService.writeEndAudit":                             {classCarried, ""},

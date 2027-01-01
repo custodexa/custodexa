@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -96,7 +95,7 @@ func auditDetails(t *testing.T, row model.AuditLog) map[string]any {
 }
 
 func TestScopedApproverScopeWrites(t *testing.T) {
-	pg := os.Getenv(testgate.EnvPGDSN) != "" || testgate.RequireIntegration()
+	pg := testgate.OptionalPGDSN(t) != "" || testgate.RequireIntegration()
 
 	t.Run("create", func(t *testing.T) {
 		fx := newAPSWritesFx(t, "aps_writes_create")

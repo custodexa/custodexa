@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -258,6 +259,7 @@ func TestPolicyComplianceComparator(t *testing.T) {
 		PolicyAlertOnSensitiveReveal:           true,
 		PolicyHostPrivilegedGroupsPOSIX:        true,
 		PolicyExecutorSourceAddresses:          true,
+		PolicyExecutorFailureProbe:             true,
 		PolicyAgentSelfCreateEnabled:           true,
 		PolicyAgentSelfCreateMaxPerOwner:       true,
 		PolicyAgentProbeTripCount:              true,
@@ -610,5 +612,53 @@ func TestCheckpointPolicyKeysRejectDisablingValues(t *testing.T) {
 		if d.Max != wantMax {
 			t.Errorf("%s Max = %d, want %d（上限放寬等於允許以極大值實質關閉封章）", key, d.Max, wantMax)
 		}
+	}
+}
+
+// GetStored 只回資料庫此刻的值：讀不到或存量值不合法時回錯，不用快取、最後已知值或預設代替；沒有存過是預設。
+func TestSecurityPolicyGetStored(t *testing.T) {
+	s, db := setupPolicyDB(t)
+	key, ctx := PolicyExecutorFailureProbe, context.Background()
+	read := func(want string) {
+		t.Helper()
+		if v, err := s.GetStored(ctx, key); err != nil || v != want {
+			t.Fatalf("GetStored=%q, %v，期望 %q", v, err, want)
+		}
+	}
+	fails := func(why string) {
+		t.Helper()
+		if v, err := s.GetStored(ctx, key); err == nil || v != "" {
+			t.Fatalf("%s：GetStored=%q, %v，期望回錯", why, v, err)
+		}
+	}
+	read("true")
+	if s.Get(key) != "true" {
+		t.Fatal("快取暖身")
+	}
+	if _, err := s.Update(key, "false", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	read("false")
+	_ = s.Get(key)
+	// 別的實例改的值，不等這裡的快取到期
+	if err := db.Exec("UPDATE security_policies SET value = 'true' WHERE key = ?", key).Error; err != nil {
+		t.Fatal(err)
+	}
+	read("true")
+	if err := db.Exec("UPDATE security_policies SET value = 'off' WHERE key = ?", key).Error; err != nil {
+		t.Fatal(err)
+	}
+	fails("存量值不合法")
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.GetStored(canceled, key); err == nil {
+		t.Fatal("已取消仍讀到值")
+	}
+	if err := db.Migrator().DropTable("security_policies"); err != nil {
+		t.Fatal(err)
+	}
+	fails("資料庫讀不到")
+	if _, err := s.GetStored(ctx, "no_such_key"); err == nil {
+		t.Fatal("未登錄的鍵沒有回錯")
 	}
 }

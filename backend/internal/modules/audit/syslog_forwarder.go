@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -37,6 +38,10 @@ const (
 	// syslogReconnectMax 重連退避上限
 	syslogReconnectMax = 30 * time.Second
 	syslogDialTimeout  = 5 * time.Second
+	// syslogStopGrace 停止時等手上這一筆送完的時間；到期就中斷連線與寫入，再等 syslogStopSettle。
+	// 兩段合計短於收束時留給金鑰與其餘資源的時間
+	syslogStopGrace  = 300 * time.Millisecond
+	syslogStopSettle = 150 * time.Millisecond
 )
 
 // syslogEvent 一筆待轉發事件
@@ -76,6 +81,9 @@ type SyslogForwarder struct {
 	stopCh   chan struct{}
 	doneCh   chan struct{}
 	started  bool
+	// ctx 停止時用來中斷進行中的連線與寫入
+	ctx       context.Context
+	interrupt context.CancelFunc
 }
 
 // 套件級單例（沿 AlertNotifier 慣例）：tee 點在 audit worker 與 alert matcher
@@ -107,12 +115,15 @@ func NewSyslogForwarder(db *gorm.DB) *SyslogForwarder {
 	if err != nil || hostname == "" {
 		hostname = "-"
 	}
+	ctx, interrupt := context.WithCancel(context.Background())
 	return &SyslogForwarder{
-		db:       db,
-		ch:       make(chan syslogEvent, syslogBufferSize),
-		hostname: hostname,
-		stopCh:   make(chan struct{}),
-		doneCh:   make(chan struct{}),
+		db:        db,
+		ch:        make(chan syslogEvent, syslogBufferSize),
+		hostname:  hostname,
+		stopCh:    make(chan struct{}),
+		doneCh:    make(chan struct{}),
+		ctx:       ctx,
+		interrupt: interrupt,
 	}
 }
 
@@ -129,13 +140,25 @@ func (f *SyslogForwarder) Start() {
 	log.Printf("[Syslog] 轉發器已啟動（enabled=%v）", f.Enabled())
 }
 
-// Stop 停止送信 loop
+// Stop 停止送信 loop。先讓手上這一筆送完；目的地沒有回應時中斷連線，只記日誌，不算停止失敗：
+// 稽核列已經在資料庫裡，少的是送往目的地的副本。
 func (f *SyslogForwarder) Stop() {
 	if !f.started {
 		return
 	}
+	defer f.interrupt()
 	close(f.stopCh)
-	<-f.doneCh
+	select {
+	case <-f.doneCh:
+		return
+	case <-time.After(syslogStopGrace):
+	}
+	f.interrupt()
+	select {
+	case <-f.doneCh:
+	case <-time.After(syslogStopSettle):
+	}
+	log.Printf("[Syslog] 停止時轉發目的地沒有回應，不再等待（未轉發 %d 筆，資料庫中的紀錄不受影響）", len(f.ch)+1)
 }
 
 // Reload 重讀 DB 設定（設定 API 更新後呼叫）；無列 = 停用
@@ -291,6 +314,13 @@ func (f *SyslogForwarder) run() {
 			for attempt := 0; attempt < 2 && !sent; attempt++ {
 				if conn == nil {
 					c, err := f.dial(setting)
+					if f.ctx.Err() != nil {
+						// 停止時中斷的，不是目的地失效
+						if err == nil {
+							_ = c.Close()
+						}
+						return
+					}
 					if err != nil {
 						f.reportFailure(model.CauseSyslogConnectFailed,
 							map[string]string{model.CauseParamDetail: err.Error()})
@@ -309,6 +339,9 @@ func (f *SyslogForwarder) run() {
 					backoff = time.Second
 				}
 				if err := f.write(conn, e, setting); err != nil {
+					if f.ctx.Err() != nil {
+						return
+					}
 					closeConn()
 					continue
 				}
@@ -329,11 +362,14 @@ func (f *SyslogForwarder) run() {
 // 不讀共享狀態，測試按鈕才不會暫停真轉發）
 func (f *SyslogForwarder) dial(s model.SyslogSetting) (net.Conn, error) {
 	addr := net.JoinHostPort(s.Host, fmt.Sprintf("%d", s.Port))
+	ctx, cancel := context.WithTimeout(f.ctx, syslogDialTimeout)
+	defer cancel()
+	dialer := &net.Dialer{}
 	switch s.Protocol {
 	case model.SyslogProtocolUDP, "":
-		return net.DialTimeout("udp", addr, syslogDialTimeout)
+		return dialer.DialContext(ctx, "udp", addr)
 	case model.SyslogProtocolTCP:
-		return net.DialTimeout("tcp", addr, syslogDialTimeout)
+		return dialer.DialContext(ctx, "tcp", addr)
 	case model.SyslogProtocolTCPTLS:
 		cfg := &tls.Config{ServerName: s.Host}
 		if s.TLSCA != "" {
@@ -343,8 +379,7 @@ func (f *SyslogForwarder) dial(s model.SyslogSetting) (net.Conn, error) {
 			}
 			cfg.RootCAs = pool
 		}
-		dialer := &net.Dialer{Timeout: syslogDialTimeout}
-		return tls.DialWithDialer(dialer, "tcp", addr, cfg)
+		return (&tls.Dialer{NetDialer: dialer, Config: cfg}).DialContext(ctx, "tcp", addr)
 	default:
 		return nil, fmt.Errorf("未知協議 %q", s.Protocol)
 	}
@@ -360,6 +395,7 @@ func (f *SyslogForwarder) write(conn net.Conn, e syslogEvent, s model.SyslogSett
 	if err := conn.SetWriteDeadline(time.Now().Add(syslogWriteTimeout)); err != nil {
 		return err
 	}
+	defer context.AfterFunc(f.ctx, func() { _ = conn.SetWriteDeadline(time.Now()) })()
 	_, err := conn.Write([]byte(msg))
 	return err
 }

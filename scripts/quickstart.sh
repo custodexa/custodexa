@@ -132,7 +132,8 @@ rel_path() { case $1 in "${PWD}"/*) printf './%s' "${1#"${PWD}"/}" ;; *) printf 
 # screen reads like the run it interrupted. Nothing is written.
 db_password_line() {
   local first v
-  first=$(cx_fg_data_dirs | head -n1)
+  first=$(cx_fg_data_dirs)
+  first=${first%%$'\n'*}
   v=$(cx_env_get "${ENV_FILE}" DB_PASSWORD)
   if [ -n "${first}" ]; then
     report DB_PASSWORD "left as is ($(rel_path "${first}") holds data; changing it would lock the backend out)"
@@ -693,7 +694,7 @@ prepare_recordings_dir() {
 published_by_this_stack() {
   local service="$1" target="$2" port="$3" bound
   bound=$(docker port "custodexa-${service}" "${target}" 2>/dev/null) || return 1
-  printf '%s\n' "${bound}" | grep -q ":${port}\$"
+  [[ ${bound}$'\n' == *":${port}"$'\n'* ]]
 }
 
 PORTS_UNCHECKED=0

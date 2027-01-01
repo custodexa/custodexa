@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import i18n from '@/i18n'
-import { assetRef, deferred, httpError, setLocale, stubObservers } from './fixture'
+import { assetRef, deferred, dialogName, httpError, setLocale, stubObservers } from './fixture'
 import { GLOBAL_OWNER, ownershipStub } from './ownershipStub'
 import { resetCapabilities, setCapabilitiesForTests } from '@/composables/useCapabilities'
 import { createHostJob, precheckHostJob } from '@/api/executorHostJobs'
@@ -200,6 +200,11 @@ describe('檢查與送出', () => {
 })
 
 describe('換動作與換步', () => {
+  it('對話框報讀的名稱是標題', async () => {
+    await open(ids(4))
+    expect(dialogName()).toBe(i18n.global.t('executorHost.wizard.title', { n: 4 }, 4))
+  })
+
   it('來源清單讀取失敗：重新部署說讀不到，不一直顯示正在讀取', async () => {
     vi.mocked(precheckHostJob).mockRejectedValue(new Error('network'))
     await open(ids(4))

@@ -283,6 +283,7 @@ var auditRouteRegistry = map[[2]string]routeAuditEntry{
 	{"POST", "/api/v1/executor-host-jobs"}:                         {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；一次作用於多台，不注入資產主體，工作與逐台另有交易內專屬審計"},
 	{"GET", "/api/v1/executor-host-jobs/:id"}:                      {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向工作，非資產 id"},
 	{"POST", "/api/v1/executor-host-jobs/:id/cancel"}:              {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向工作，另有交易內專屬審計"},
+	{"GET", "/api/v1/executor-host-jobs/:id/debug-export"}:         {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向工作，成功的匯出由交易內專屬審計承載，不另寫通用列"},
 	{"GET", "/api/v1/executor-host-jobs/:id/items"}:                {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向工作，非資產 id"},
 	{"POST", "/api/v1/executor-host-jobs/:id/retry"}:               {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；`:id` 指向原工作，新工作另有交易內專屬審計"},
 	{"POST", "/api/v1/executor-host-jobs/precheck"}:                {classResource, model.ResourceExecutorHostJob, "命中分類器段 `executor-host-jobs`；唯讀預檢，不連主機也不寫入，記為讀取"},

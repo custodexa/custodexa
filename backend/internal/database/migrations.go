@@ -575,6 +575,14 @@ var migrations = []Migration{
 		Up:      applyExecutorBulkOperations,
 		Down:    rollbackExecutorBulkOperations,
 	},
+	{
+		// 主機動作的項目加偵錯資訊；既有列留空字串。
+		// **不提供 Down**：回退只走還原升級前備份。
+		Version: "20261231_executor_host_item_debug_info",
+		Name:    "executor_host_item_debug_info",
+		Up:      applyExecutorHostItemDebugInfo,
+		Down:    rollbackExecutorHostItemDebugInfo,
+	},
 }
 
 const systemAlertSkippedChannelsDDL = "ALTER TABLE system_alert_details ADD COLUMN skipped_channels text"
@@ -664,7 +672,8 @@ func schemaDDLStatements() []string {
 	out = append(out, executorHostItemProvisionOriginDDL()...)
 	out = append(out, executorHostItemProvisionRefDDL)
 	out = append(out, executorTokenAccessDDL()...)
-	return append(out, executorBulkOperationsDDL()...)
+	out = append(out, executorBulkOperationsDDL()...)
+	return append(out, executorHostItemDebugInfoDDL)
 }
 
 // applyMigrationsAfterBaseline 依序執行 baseline 之後的全部增量（pg parity

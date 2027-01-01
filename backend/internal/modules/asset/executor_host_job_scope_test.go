@@ -72,6 +72,8 @@ type noSourceList struct{}
 
 func (noSourceList) Get(string) string { return "" }
 
+func (noSourceList) GetStored(context.Context, string) (string, error) { return "", nil }
+
 // scopedJobs 真的範圍與憑證判定、真的資料列，只有連到主機的那一層是替身。
 type scopedJobs struct {
 	*swEnv

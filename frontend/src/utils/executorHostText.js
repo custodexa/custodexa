@@ -30,6 +30,19 @@ export function reasonView(code, params = {}) {
   }
 }
 
+const DENIED = 'EXECUTOR_HOST_ESCALATION_DENIED'
+
+/**
+ * 一台的原因。伺服器附了更細的依據時，說明換成對應的那一句，標題一律是「登得進去，但不能取得 root」；
+ * 沒有附或不認得時用原因碼的說明。
+ */
+export function itemReasonView(item) {
+  const cause = item?.cause
+  const key = `${ROOT}.cause.${cause}`
+  if (!cause || !NAME_RE.test(cause) || !te(key)) return reasonView(item?.reason_code)
+  return { title: t(`${ROOT}.reason.${DENIED}.title`), detail: t(key), known: true }
+}
+
 /** 規則檔沒能還原：原因說明裡「已還原」那一句不成立，由提示框說明 */
 export const ruleNotRestored = (item) => (item?.flags || []).includes('rule_restore_failed')
 

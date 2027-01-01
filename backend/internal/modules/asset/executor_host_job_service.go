@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -46,10 +47,12 @@ type ExecutorHostJobDeps struct {
 	Executors *AssetExecutorService
 	Items     *ExecutorHostItemService
 	Scope     ExecutorHostScopePort
-	Policies  InventoryPolicyReader
+	Policies  hostPolicyReader
 	Ownership CredentialOwnershipScopePort
 	// Tokens 重驗送出工作的 API token。沒有注入時，由 API token 送出的工作一律不執行
 	Tokens APITokenRecheckPort
+	// Version 平台版本，寫進偵錯資訊
+	Version string
 }
 
 // ExecutorHostJobService 工作的預檢、送出與執行。
@@ -61,13 +64,20 @@ type ExecutorHostJobService struct {
 	ownership CredentialOwnershipScopePort
 	tokens    APITokenRecheckPort
 	workers   *hostJobWorkers
+	version   string
+	// exports 處理中的偵錯資訊匯出
+	exports chan struct{}
+	// exporting 正在匯出的使用者，到送完為止
+	exporting                 sync.Map
+	exportWait, exportTimeout time.Duration
 }
 
 // NewExecutorHostJobService 建立服務。工作者要另外啟動（Start）。
 func NewExecutorHostJobService(db *gorm.DB, d ExecutorHostJobDeps) *ExecutorHostJobService {
-	s := &ExecutorHostJobService{db: db, executors: d.Executors, scope: d.Scope, policies: d.Policies, ownership: d.Ownership, tokens: d.Tokens}
+	s := &ExecutorHostJobService{db: db, executors: d.Executors, scope: d.Scope, policies: d.Policies, ownership: d.Ownership, tokens: d.Tokens,
+		version: d.Version, exports: make(chan struct{}, hostDebugExportSlots), exportWait: hostDebugExportWait, exportTimeout: hostDebugExportTimeout}
 	if d.Items != nil {
-		d.Items.tokens = d.Tokens
+		d.Items.tokens, d.Items.policies, d.Items.version = d.Tokens, d.Policies, d.Version
 	}
 	s.workers = newHostJobWorkers(d.Items)
 	return s

@@ -130,6 +130,8 @@ func (j ExecutorHostJob) WantsInventory() bool { return j.RunInventory == nil ||
 // Diagnostic 是主機端腳本回報的錯誤訊息，合計至多 4,000 字元，超過的截斷並在結尾標示；內容是主機上工具的原文，可能含
 // 公鑰與家目錄路徑。只給對該資產有專用帳號管理權限者，
 // 不進稽核與伺服端日誌，結束 30 天後清空。CorrelationID 配對主機動作的開始與結束稽核。
+// DebugInfo 是登入主機之後、取得 root 之前就失敗時的偵錯資訊（ExecutorHostDebugInfo 的 JSON），其他情形為空字串；
+// 讀取權限、保存期限與不進稽核、日誌的界線與 Diagnostic 相同，另外也不給 API token。
 // ClaimedAt 是工作者認領的時刻，每項期限自此起算（不含排隊時間）。
 // FirstConnection 是送出時算不算第一次連線（與預檢同一個算法），升級前的項目與不連主機的工作為空。
 // DialStartedAt 是第一次撥號之前記下的時刻，為空即從未開始連線；寫入後不變。HostKeyDecision 是最近一次的
@@ -152,6 +154,7 @@ type ExecutorHostJobItem struct {
 	ReasonCode          string     `gorm:"size:64;not null;default:''" json:"reason_code"`
 	Diagnostic          string     `gorm:"type:text;not null;default:''" json:"-"`
 	StepResults         string     `gorm:"type:text;not null;default:'[]'" json:"-"`
+	DebugInfo           string     `gorm:"type:text;not null;default:''" json:"-"`
 	InventoryScanID     *uint      `json:"inventory_scan_id"`
 	RetryOfItemID       *uint      `json:"retry_of_item_id"`
 	CorrelationID       string     `gorm:"size:64;not null;default:''" json:"-"`
@@ -185,6 +188,8 @@ func (ExecutorHostJobItem) TableName() string { return "executor_host_job_items"
 // 判定計入登入帳號與提權密碼被拒，測試登入被拒則只在送的是密碼時計入。
 // HasDiagnostic 表示項目在這一步寫過主機回報的訊息：訊息滿期清空之後，據此與「當時就沒有訊息」分開。
 // LoginCheck 只在 login_check 步驟、測試登入有結果時有值。
+// Cause、HasDebugInfo 與 Settled 只在 connect 步驟失敗時有值：比原因碼更細的說明依據（ExecutorHostCause*，判斷不出來
+// 為空，不隨偵錯資訊清除）、曾有偵錯資訊的記號，以及偵錯查詢期間的退回依據（見 ExecutorHostSettled）。
 type ExecutorHostStepResult struct {
 	Step   string   `json:"step"`
 	Result string   `json:"result"`
@@ -197,6 +202,9 @@ type ExecutorHostStepResult struct {
 	HasDiagnostic bool                    `json:"diagnostic,omitempty"`
 	LoginCheck    *ExecutorHostLoginCheck `json:"login_check,omitempty"`
 	At            time.Time               `json:"at"`
+	Cause         string                  `json:"cause,omitempty"`
+	HasDebugInfo  bool                    `json:"has_debug_info,omitempty"`
+	Settled       *ExecutorHostSettled    `json:"settled,omitempty"`
 }
 
 // ExecutorHostLoginCheck 項目自己保存的那一次測試登入：既有的結果表每個掛載只有一列、每次覆寫，
@@ -280,6 +288,7 @@ const (
 // 項目步驟。建立：register、connect、host、record、login_check、inventory；
 // 重新佈署：connect、host、record、login_check；在主機上移除：connect、host、clear；
 // 只做測試登入與盤點：login_check、inventory。
+// connect 含登入與取得 root，沒有取得 root 就停在這一步；取得之後才進入 host。較早的紀錄把取不到 root 記在 host。
 const (
 	ExecutorHostStepRegister   = "register"
 	ExecutorHostStepConnect    = "connect"

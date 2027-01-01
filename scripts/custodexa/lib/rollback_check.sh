@@ -146,7 +146,9 @@ cx_rb_db_running() {
     cx_db_ready || cx_rb_ext_client
     return
   fi
-  cx_compose ps --status running --services 2>/dev/null | grep -qx postgres
+  local running
+  running=$(cx_compose ps --status running --services 2>/dev/null) || return 1
+  [[ $'\n'$running$'\n' == *$'\n'postgres$'\n'* ]]
 }
 
 # cx_rb_migrations_now: the migrations the database holds now, one per line, sorted.

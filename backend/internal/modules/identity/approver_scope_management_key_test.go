@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/custodexa/backend/internal/modules/asset"
 	"github.com/custodexa/backend/internal/modules/audit"
 	"github.com/custodexa/backend/internal/modules/authz"
+	"github.com/custodexa/backend/internal/testgate"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -24,7 +24,7 @@ import (
 // approverKeyEnv 依 TEST_PG_DSN 選方言：非空時用獨立 schema 的 PostgreSQL 並印出 EVIDENCE，否則 SQLite。
 func approverKeyEnv(t *testing.T) *roleDefEnv {
 	t.Helper()
-	dsn := os.Getenv("TEST_PG_DSN")
+	dsn := testgate.OptionalPGDSN(t)
 	if dsn == "" {
 		e := newRoleDefEnv(t)
 		require.NoError(t, e.db.AutoMigrate(&database.SchemaMigration{}))

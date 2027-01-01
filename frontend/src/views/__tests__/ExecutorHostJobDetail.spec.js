@@ -3,7 +3,7 @@ import { reactive } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
-import { assetRef, deferred, httpError, makeCounts, makeFailedItem, makeItem, makeJob, retryGroup, setLocale, stubObservers } from '@/components/executor-host/__tests__/fixture'
+import { assetRef, deferred, httpError, makeCounts, makeDebugExport, makeFailedItem, makeItem, makeJob, retryGroup, setLocale, stubObservers } from '@/components/executor-host/__tests__/fixture'
 import { cancelHostJob, getHostJob, listHostJobItems, retryHostJob } from '@/api/executorHostJobs'
 import ExecutorHostJobDetail from '../ExecutorHostJobDetail.vue'
 
@@ -50,6 +50,28 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+describe('匯出偵錯資訊的入口', () => {
+  it('不是發起者、沒有重試時仍在；掛上共用憑證與測試登入的工作沒有這一列', async () => {
+    const w = await open(makeJob({ id: 1296, can_retry: false, debug_export: makeDebugExport() }))
+    expect([has('job-retry'), has('debug-export-open')]).toEqual([false, true])
+    w.unmount()
+    for (const action of ['verify', 'attach']) {
+      const other = await open(makeJob({ id: 1296, action, can_retry: false, debug_export: null }))
+      expect(has('debug-export-open')).toBe(false)
+      other.unmount()
+    }
+  })
+
+  it('進行中不能按；結束後自動改成可以按', async () => {
+    await open(runningJob({ debug_export: makeDebugExport({ exportable_count: 0, by_reason: [], unavailable_reason: 'not_ended' }) }))
+    expect(text('debug-export-reason')).toBe('工作結束後，有偵錯資訊時可匯出')
+    vi.mocked(getHostJob).mockResolvedValue({ data: makeJob({ id: 1296, debug_export: makeDebugExport() }) })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(has('debug-export-reason')).toBe(false)
+    expect(byTest('debug-export-open').hasAttribute('aria-disabled')).toBe(false)
+  })
 })
 
 describe('進行中', () => {

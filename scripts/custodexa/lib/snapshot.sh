@@ -83,17 +83,21 @@ cx_snap_authz_valid() {
   done <<<"$1"
 }
 
+# cx_snap_has_line <text> <line>: the text has exactly this line. Compared by the shell itself: no
+# pipe, whose writer may be stopped early and fail under pipefail, and no temporary file.
+cx_snap_has_line() { [[ $'\n'$1$'\n' == *$'\n'"$2"$'\n'* ]]; }
+
 # cx_snap_authz_known <text>: the model and snapshot versions of a valid summary are the ones read here.
 cx_snap_authz_known() {
-  printf '%s\n' "$1" | grep -qx "authz\.model=$CX_SNAP_AUTHZ_KNOWN_MODEL" &&
-    printf '%s\n' "$1" | grep -qx "authz\.snapshot=$CX_SNAP_AUTHZ_KNOWN_SNAPSHOT"
+  cx_snap_has_line "$1" "authz.model=$CX_SNAP_AUTHZ_KNOWN_MODEL" &&
+    cx_snap_has_line "$1" "authz.snapshot=$CX_SNAP_AUTHZ_KNOWN_SNAPSHOT"
 }
 
 # cx_snap_authz <migration list>: the authz.* lines on stdout; fails (nothing printed) when the data
 # holds the permission model and the backend cannot give a complete, well-formed summary.
 cx_snap_authz() {
   local out
-  if ! printf '%s\n' "$1" | grep -qxF "$CX_SNAP_AUTHZ_MIGRATION"; then
+  if ! cx_snap_has_line "$1" "$CX_SNAP_AUTHZ_MIGRATION"; then
     printf 'authz.model=legacy\n'
     return 0
   fi
@@ -101,6 +105,28 @@ cx_snap_authz() {
   out=$(printf '%s\n' "$out" | grep '^authz\.') || return 1
   cx_snap_authz_valid "$out" || return 1
   printf '%s\n' "$out"
+}
+
+# cx_snap_authz_check <snapshot file>: the permission summary as a restore judges it; a backup asks the
+# same before its file is made. A data set with the permission model needs every key, in versions
+# read here, and the references it reports must hold. A legacy set carries authz.model=legacy, or
+# nothing at all. Fails with CX_SNAP_AUTHZ_BAD = authz, authz_version or authz_refs, which the
+# commands that source this file read.
+CX_SNAP_AUTHZ_BAD=""
+# shellcheck disable=SC2034
+cx_snap_authz_check() {
+  local f=$1 migs text
+  CX_SNAP_AUTHZ_BAD=authz
+  migs=$(cx_snap_migrations "$f") || return 1
+  text=$(grep '^authz\.' "$f") || text=""
+  if cx_snap_has_line "$migs" "$CX_SNAP_AUTHZ_MIGRATION"; then
+    cx_snap_authz_valid "$text" || return 1
+    cx_snap_authz_known "$text" || { CX_SNAP_AUTHZ_BAD=authz_version; return 1; }
+    [ "$(cx_snap_get "$f" authz.refs)" = ok ] || { CX_SNAP_AUTHZ_BAD=authz_refs; return 1; }
+  else
+    case $(cx_snap_get "$f" authz.model) in '' | legacy) ;; *) return 1 ;; esac
+  fi
+  CX_SNAP_AUTHZ_BAD=""
 }
 
 # cx_snap_one_row <reason prefix> <sql>: CX_SNAP_ROW = the only row the query returns. Records the
@@ -177,7 +203,7 @@ cx_snap_take() {
 }
 
 # cx_snap_get <file> <key>: one value (the first line for the key).
-cx_snap_get() { sed -n "s/^$2=//p" "$1" | head -n 1; }
+cx_snap_get() { sed -n "/^$2=/{s///p;q;}" "$1"; }
 
 # cx_snap_migrations <file>: the migration versions, one per line.
 cx_snap_migrations() { sed -n 's/^migration=//p' "$1"; }

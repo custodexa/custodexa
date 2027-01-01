@@ -42,6 +42,7 @@
       :text="item.diagnostic"
       :expired="item.diagnostic_expired"
     />
+    <HostDebugInfo :item="item" />
   </div>
 </template>
 
@@ -50,6 +51,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HostStepTrack from '@/components/executor-host/HostStepTrack.vue'
 import HostFlagNotes from '@/components/executor-host/HostFlagNotes.vue'
+import HostDebugInfo from '@/components/executor-host/HostDebugInfo.vue'
 import HostDiagnostic from '@/components/executor-host/HostDiagnostic.vue'
 import { itemExplain } from '@/utils/executorHostItem'
 

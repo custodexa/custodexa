@@ -36,7 +36,7 @@
 </template>
 
 <script setup>
-// 圖形連線工具列的檔案按鈕：停用時說明原因，可附還沒結束的件數
+// 圖形連線工具列的剪貼簿與檔案按鈕：停用時說明原因，可附還沒結束的件數
 import { computed, ref } from 'vue'
 
 defineOptions({ inheritAttrs: false })

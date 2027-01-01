@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sort"
 	"testing"
 	"time"
@@ -305,7 +304,7 @@ func sortedUints(in []uint) []uint {
 func TestScopedBatchRotationScope(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	e := newBsEnv(t)
-	if os.Getenv(testgate.EnvPGDSN) != "" {
+	if testgate.OptionalPGDSN(t) != "" {
 		require.Equal(t, "postgres", e.db.Dialector.Name())
 		fmt.Println("EVIDENCE dialect=postgres")
 	}
@@ -621,7 +620,7 @@ func TestScopedBatchRotationScope(t *testing.T) {
 		waiting := false
 		for i := 0; i < 100 && !waiting; i++ {
 			var n int64
-			require.NoError(t, e.db.Raw("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").
+			require.NoError(t, e.db.Raw("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())").
 				Scan(&n).Error)
 			waiting = n > 0
 			if !waiting {

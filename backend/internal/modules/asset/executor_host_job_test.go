@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/custodexa/backend/internal/model"
+	"github.com/custodexa/backend/internal/modules/policy"
 )
 
 // 主機動作的工作：預檢、送出，以及每一項實際交給單台流程做到結束。撥號與測試登入以替身回答，其餘都是真的。
@@ -95,9 +96,31 @@ func (s *jobScope) AccountVisibleAssets(_ context.Context, ids []uint) (map[uint
 	return out, nil
 }
 
-type jobPolicy struct{ list string }
+// jobPolicy probe 為空字串時不做偵錯查詢。
+type jobPolicy struct {
+	list, probe string
+	// err 有設時，要求讀得到才算的讀法回錯；stuck 有設時一直等到呼叫端放手，至多等這麼久
+	err   error
+	stuck time.Duration
+}
 
-func (p *jobPolicy) Get(string) string { return p.list }
+func (p *jobPolicy) GetStored(ctx context.Context, key string) (string, error) {
+	if p.stuck > 0 {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(p.stuck):
+		}
+	}
+	return p.Get(key), p.err
+}
+
+func (p *jobPolicy) Get(key string) string {
+	if key == policy.PolicyExecutorFailureProbe {
+		return p.probe
+	}
+	return p.list
+}
 
 // jobEnv 工作的測試環境。host、check 會被多個工作者同時呼叫。
 type jobEnv struct {

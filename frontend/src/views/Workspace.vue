@@ -29,6 +29,7 @@
           v-model="activeKey"
           type="border-card"
           closable
+          data-clipboard-neutral
           @tab-remove="closeTab"
         >
           <el-tab-pane
@@ -78,6 +79,14 @@
 
         <!-- 會話內容常駐 DOM、v-show 切換（保活不斷線） -->
         <div class="tab-panels">
+          <!-- 圖形頁籤由連線元件自己顯示；目前是其他頁籤時由這裡顯示。
+               要排在頁籤內容之前：終端機與編輯器會收下 Tab，排在後面就走不到關閉鈕 -->
+          <RemoteTextNotices
+            v-if="activeTextTab"
+            class="tab-notices"
+            @emptied="terminalRefs.get(activeKey)?.focus()"
+          />
+
           <div
             v-for="tab in tabs"
             v-show="tab.key === activeKey"
@@ -88,6 +97,7 @@
             <!-- 查詢主控台：與同資產的命令列分頁是兩種載體，先於協議判斷分流 -->
             <DbConsole
               v-if="tab.kind === 'console'"
+              :ref="(el) => setTerminalRef(tab.key, el)"
               :asset-id="tab.assetId"
               :account-id="tab.accountId"
               :asset-name="tab.name"
@@ -146,6 +156,7 @@
               :account-id="tab.accountId"
               :protocol="tab.protocol"
               :asset-name="tab.name"
+              :tab-name="tabNoticeName(tab)"
               :active="tab.key === activeKey"
               :sftp-enabled="tab.sftpEnabled"
               @status-change="tab.status = $event"
@@ -204,6 +215,7 @@ import K8sPodSelector from '@/components/K8sPodSelector.vue'
 import AccountSelector from '@/components/AccountSelector.vue'
 import GuacamoleClient from '@/components/GuacamoleClient.vue'
 import FileManager from '@/components/FileManager.vue'
+import RemoteTextNotices from '@/components/RemoteTextNotices.vue'
 import SnippetDrawer from '@/components/SnippetDrawer.vue'
 import SessionStatsPanel from '@/components/SessionStatsPanel.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
@@ -250,6 +262,11 @@ const activeTermTab = computed(() =>
   ) || null
 )
 
+// 目前啟用的是文字終端機或查詢主控台，也就是不是圖形連線
+const activeTextTab = computed(() =>
+  tabs.value.some((tab) => tab.key === activeKey.value && (tab.kind === 'console' || isTextTerminal(tab.protocol)))
+)
+
 // 目前啟用分頁的資產＝側欄選中列
 const selectedAssetId = computed(() => tabs.value.find((t) => t.key === activeKey.value)?.assetId ?? null)
 
@@ -257,7 +274,7 @@ const selectedAssetId = computed(() => tabs.value.find((t) => t.key === activeKe
 const entryState = (asset) => sidebarRef.value?.entryState(asset)
 const loadAssets = () => sidebarRef.value?.loadAssets()
 
-// SSH 終端元件 ref（terminal-snippets）：以 tab.key 索引，供片段注入
+// 終端與主控台元件 ref：以 tab.key 索引，供片段注入與移回焦點
 const terminalRefs = new Map()
 
 function setTerminalRef(key, el) {
@@ -613,6 +630,13 @@ function tabLabel(tab) {
     : tab.name
 }
 
+// 提示上的頁籤名稱：同名的頁籤加上由左數來第幾個
+function tabNoticeName(tab) {
+  const name = tabLabel(tab)
+  if (tabs.value.filter((other) => tabLabel(other) === name).length < 2) return name
+  return t('guacClient.sameNameTab', { name, n: tabs.value.findIndex((other) => other.key === tab.key) + 1 })
+}
+
 // 分頁列顯示的標題（斷線時附標記）；寬度由 CSS 限制，超出單行省略
 function tabDisplayLabel(tab) {
   const label = tabLabel(tab)
@@ -772,6 +796,9 @@ defineExpose({ openTab, onAssetClick, openConsoleTab, closeTab, tabs, activeKey,
   /* 三類連線畫面與主區四邊一致的留白；不加在畫面元件內距，避免疊成兩層 */
   inset: 6px;
 }
+
+/* 與各頁籤內容相同的留白，再往下 12px */
+.tab-notices { top: 18px; }
 
 .tab-disconnected {
   color: var(--ot-text-disabled);

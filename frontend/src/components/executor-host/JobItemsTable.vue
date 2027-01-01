@@ -55,7 +55,11 @@
           :item="row"
           :job="job"
         />
-        <div v-if="row.first_trust">
+        <div
+          v-if="row.first_trust"
+          class="first-trust"
+          data-test="item-first-trust"
+        >
           {{ t('executorHost.item.firstTrust') }}
         </div>
       </template>
@@ -102,6 +106,10 @@ function loginText(row) {
 </script>
 
 <style scoped>
+.first-trust {
+  margin-top: var(--ot-space-sm);
+}
+
 .items-table {
   width: 100%;
 }

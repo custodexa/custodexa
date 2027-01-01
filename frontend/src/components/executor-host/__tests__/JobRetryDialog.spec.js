@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
-import { deferred, httpError, makeJob, retryGroup, setLocale, stubObservers } from './fixture'
+import { deferred, dialogName, httpError, makeJob, retryGroup, setLocale, stubObservers } from './fixture'
 import { retryHostJob } from '@/api/executorHostJobs'
 import JobRetryDialog from '../JobRetryDialog.vue'
 
@@ -46,6 +46,11 @@ beforeEach(() => {
 })
 
 describe('選要重試哪些', () => {
+  it('對話框報讀的名稱是標題', async () => {
+    await open()
+    expect(dialogName()).toBe(i18n.global.t('executorHost.retry.title', { id: makeJob().id }))
+  })
+
   it('只預設勾伺服器標為預設的；要先確認的分段寫明原因，不勾但可以勾', async () => {
     await open()
     expect(box('ready', DENIED).checked).toBe(true)

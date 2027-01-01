@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/custodexa/backend/internal/material"
 	"github.com/custodexa/backend/internal/seal"
+	"log"
 	"sync"
 	"time"
 
@@ -241,12 +242,14 @@ func (s *AuditIntegrityService) StampOne(l *model.AuditLog) {
 		if err != nil {
 			l.KeyVersion = 0
 			l.IntegrityHMAC = ""
+			logUnsigned(l)
 			return
 		}
 		defer lease.Finish(func(valid bool) {
 			if !valid {
 				l.KeyVersion = 0
 				l.IntegrityHMAC = ""
+				logUnsigned(l)
 			}
 		})
 	}
@@ -259,6 +262,12 @@ func (s *AuditIntegrityService) StampOne(l *model.AuditLog) {
 	}
 	l.KeyVersion = ver
 	l.IntegrityHMAC = s.computeWith(key, l)
+}
+
+// logUnsigned 金鑰已收回而簽不了章時留下一行，欄位足以對上那一列。列是否寫入由寫入端決定。
+func logUnsigned(l *model.AuditLog) {
+	log.Printf("警告: 金鑰已收回，稽核列沒有簽章（action=%s resource=%s status=%s at=%s）",
+		l.Action, l.Resource, l.Status, l.CreatedAt.UTC().Format(time.RFC3339Nano))
 }
 
 // IntegrityReport 驗證結果（三計數誠實分類：基準前的無 HMAC 列獨立計數，不算不符）

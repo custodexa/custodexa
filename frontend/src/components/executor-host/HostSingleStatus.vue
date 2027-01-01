@@ -129,6 +129,7 @@
       >
         {{ t('executorHost.single.impact') }}
       </p>
+      <HostDebugInfo :item="item" />
       <el-button
         v-if="stopped.action.startsWith('takeOver')"
         v-preview-write
@@ -196,6 +197,7 @@ import { previewWrite as vPreviewWrite } from '@/directives/previewWrite'
 import { isItemActive } from '@/constants/executorHostJobs'
 import { resultView, shownByLoginCheck, stoppedView } from '@/utils/executorHostSingle'
 import { jobTime } from '@/utils/executorHostTime'
+import HostDebugInfo from '@/components/executor-host/HostDebugInfo.vue'
 import HostDiagnostic from '@/components/executor-host/HostDiagnostic.vue'
 import HostFlagNotes from '@/components/executor-host/HostFlagNotes.vue'
 import HostNotice from '@/components/executor-host/HostNotice.vue'

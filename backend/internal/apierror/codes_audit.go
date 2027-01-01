@@ -141,6 +141,8 @@ var policyKeyZhLabels = identityLabels(
 	"host_privileged_groups_posix",
 	// 專用帳號公鑰限定來源時寫入的來源位址清單
 	"executor_source_addresses",
+	// 專用帳號的主機動作拿不到 root 時是否查詢原因
+	"executor_failure_probe_enabled",
 	// 日誌保留與審閱（PCI Req 10）
 	"retention_audit_log_days",
 	"retention_session_command_days",

@@ -128,6 +128,10 @@ golden 的 diff 須在 commit 中**逐條審視**——它是快照而非不可�
 - **整合測試的 gating 用 `internal/testgate`**（單一入口）：`TEST_PG_DSN`／
   `TEST_KMS_ENDPOINT` 未設時 `t.Skip`；**設 `REQUIRE_INTEGRATION=1` 可讓 skip 轉 fail**。
   本地驗收「由資料庫層保證」類規格時必須顯式跑 gated 測試。
+  只在 PostgreSQL 上跑的測試用 `testgate.Value` 取連線；有連線就用 PostgreSQL、沒有就用 SQLite 的測試
+  用 `testgate.OptionalPGDSN`，它會記下測試名稱，讓全量執行再以 SQLite 補跑同一批。
+  直接讀環境變數會被 `TestPGDSNReadsGoThroughGate` 擋下。
+  查詢 `pg_locks` 或 `pg_stat_activity` 時加上只看本資料庫的條件：不同套件會同時連到同一個伺服器。
 
   > **`go test ./...` 全綠不代表跨副本語義驗過。** 有 **27 個測試函式只在真 PostgreSQL 上執行**，
   > 另有 **6 個**只在有 KMS 端點時執行。它們的啟用開關就是上述

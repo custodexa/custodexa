@@ -41,6 +41,9 @@ export function createRemoteKeyboard(Keyboard, { isActive, sendKey }) {
 
   const codeOf = (event) => event.code || event.key || ''
 
+  /** 這次按下會不會送往遠端。只查詢，不改變紀錄，與下面的處理誰先執行都一樣。 */
+  const ownsKeydown = (event) => !isLocal() && !(event.repeat && localCodes.has(codeOf(event)))
+
   function reachesRemote(type, event) {
     const code = codeOf(event)
     if (type === 'keyup') {
@@ -123,5 +126,5 @@ export function createRemoteKeyboard(Keyboard, { isActive, sendKey }) {
     keyboard.onkeyup = null
   }
 
-  return { release, dispose }
+  return { release, dispose, ownsKeydown }
 }

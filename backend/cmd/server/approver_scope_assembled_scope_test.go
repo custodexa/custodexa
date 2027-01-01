@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -48,7 +47,7 @@ type asmEnv struct {
 func newASMEnv(t *testing.T) *asmEnv {
 	t.Helper()
 	var db *gorm.DB
-	if os.Getenv(testgate.EnvPGDSN) != "" || testgate.RequireIntegration() {
+	if testgate.OptionalPGDSN(t) != "" || testgate.RequireIntegration() {
 		dsn := testgate.Value(t, testgate.EnvPGDSN)
 		schema := fmt.Sprintf("asm_scope_%d", time.Now().UnixNano())
 		admin := pwloOpen(t, dsn)

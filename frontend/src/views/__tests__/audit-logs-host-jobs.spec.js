@@ -109,6 +109,41 @@ describe('操作日誌：主機部署的列', () => {
     expect(w.find('[data-test="log-reason"]').exists()).toBe(false)
   })
 
+  it.each([['done', '已完成'], ['incomplete', '沒有做完'], ['skipped', '沒有執行']])('拿不到 root 的詳情只寫查詢的狀態：%s', async (probe, text) => {
+    const w = await open()
+    await show(w, row(6, { status: 'failure' }, {
+      operation: 'executor_host_done', executor_host_job_id: 1293, asset_name: 'app-11', account_username: 'custodexa-exec',
+      host_action: host({ step: 'connect', reason_code: 'EXECUTOR_HOST_ESCALATION_DENIED', probe }),
+    }))
+    expect(w.get('[data-test="audit-host-stoppedAt"]').text()).toBe('連線並取得 root')
+    expect(w.get('[data-test="audit-host-probe"]').text()).toBe(text)
+  })
+
+  it('沒有查詢狀態、或不認得時不列這一欄', async () => {
+    const w = await open()
+    await show(w, ROWS[1])
+    expect(w.find('[data-test="audit-host-probe"]').exists()).toBe(false)
+    await show(w, row(6, { status: 'failure' }, { ...JSON.parse(ROWS[1].details), host_action: host({ step: 'connect', probe: 'later' }) }))
+    expect(w.find('[data-test="audit-host-probe"]').exists()).toBe(false)
+  })
+
+  it('匯出偵錯資訊：動作名稱、摘要與詳情寫明哪個工作、幾台；沒有交出檔案的讀取不說匯出', async () => {
+    const log = row(20, { action: 'read', resource: 'executor_host_job', resource_id: 1321 }, {
+      operation: 'executor_host_job_debug_export', job_id: 1321, action: 'provision', exported_count: 20,
+    })
+    const bare = row(21, { action: 'read', resource: 'executor_host_job', resource_id: 1321, status: 'failure' }, {})
+    vi.mocked(getAuditLogs).mockResolvedValue({ data: [log, bare], total: 2 })
+    const w = await open()
+    const rows = w.findAll('.el-table__body tr').map((tr) => tr.text())
+    expect(rows[0]).toContain('匯出偵錯資訊')
+    expect(rows[1]).not.toContain('匯出偵錯資訊')
+    expect(w.find('.el-table__body tr .el-tag').classes()).toContain('el-tag--info')
+    expect(w.findAll('[data-test="audit-summary"]').map((n) => n.text())).toEqual(['匯出工作 #1321 的偵錯資訊，20 台', '-'])
+    await show(w, log)
+    const field = (key) => w.get(`[data-test="audit-host-${key}"]`).text()
+    expect([field('job'), field('action'), field('count')]).toEqual(['#1321', '在主機上建立', '20'])
+  })
+
   it('政策變更只寫前後項數，不列位址', async () => {
     const w = await open()
     await show(w, ROWS[4])

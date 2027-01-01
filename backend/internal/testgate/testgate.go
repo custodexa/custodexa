@@ -18,6 +18,7 @@ package testgate
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -74,4 +75,32 @@ func Value(t *testing.T, key string) string {
 	}
 	t.Skipf("%s 未設，跳過整合測試（設 %s=1 可使此 skip 轉為失敗）", key, EnvRequireIntegration)
 	return ""
+}
+
+// EnvDialectLog 由全量執行的包裝設定：OptionalPGDSN 把改走 PostgreSQL 的頂層測試名寫到這個檔，
+// 包裝據此再以 SQLite 跑同一批，兩種資料庫都測到。平常不設。
+const EnvDialectLog = "TESTGATE_DIALECT_LOG"
+
+// OptionalPGDSN 供「有 PostgreSQL 就用、沒有就用 SQLite」的測試取連線字串；沒設時回空字串。
+// 只能在 PostgreSQL 執行的測試改用 Value。
+func OptionalPGDSN(t *testing.T) string {
+	t.Helper()
+	dsn := os.Getenv(EnvPGDSN)
+	if dsn == "" && RequireIntegration() {
+		return Value(t, EnvPGDSN) // 要求整合測試時不得退回 SQLite
+	}
+	path := os.Getenv(EnvDialectLog)
+	if dsn == "" || path == "" {
+		return dsn
+	}
+	name, _, _ := strings.Cut(t.Name(), "/")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatalf("記錄改走 PostgreSQL 的測試失敗：%v", err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(name + "\n"); err != nil {
+		t.Fatalf("記錄改走 PostgreSQL 的測試失敗：%v", err)
+	}
+	return dsn
 }

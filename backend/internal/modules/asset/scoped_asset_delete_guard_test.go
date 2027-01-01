@@ -3,7 +3,6 @@ package asset_test
 import (
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -158,13 +157,13 @@ func TestScopedAssetDeleteDisableGuard(t *testing.T) {
 	})
 
 	t.Run("lock_before_row_locks", func(t *testing.T) {
-		if os.Getenv(testgate.EnvPGDSN) == "" {
+		if testgate.OptionalPGDSN(t) == "" {
 			t.Skip("SQLite 沒有列鎖與 advisory 鎖：本子案例只在 PostgreSQL 跑法執行")
 		}
 		runLockBeforeRowLocks(t)
 	})
 
-	if !t.Failed() && os.Getenv(testgate.EnvPGDSN) != "" {
+	if !t.Failed() && testgate.OptionalPGDSN(t) != "" {
 		fmt.Println("EVIDENCE dialect=postgres")
 		t.Log("EVIDENCE dialect=postgres")
 	}

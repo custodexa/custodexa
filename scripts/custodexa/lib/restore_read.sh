@@ -258,19 +258,10 @@ cx_rs_member_check() {
   done <"$CX_RS_DIR/pass1/SHA256SUMS"
   [ "$(printf '%s\n' "${!seen[@]}" SHA256SUMS | LC_ALL=C sort)" = "$actual" ] || { cx_rs_bad sums; return 1; }
 }
-# The permission summary of the snapshot. A data set with the permission model needs every key, and
-# the references it reports must hold (a backup that only keeps a diagnosis is not a restore source,
-# nor a safety backup). A legacy set carries authz.model=legacy, or nothing at all.
+# The permission summary of the snapshot (lib/snapshot.sh has the rule). A backup that only keeps a
+# diagnosis, its references not holding, is not a restore source, nor a safety backup.
 cx_rs_authz_snapshot() {
-  local f=$1 text
-  text=$(grep '^authz\.' "$f") || text=""
-  if cx_snap_migrations "$f" | grep -qxF "$CX_SNAP_AUTHZ_MIGRATION"; then
-    cx_snap_authz_valid "$text" || { cx_rs_bad authz; return 1; }
-    cx_snap_authz_known "$text" || { cx_rs_bad authz_version; return 1; }
-    [ "$(cx_snap_get "$f" authz.refs)" = ok ] || { cx_rs_bad authz_refs; return 1; }
-  else
-    case $(cx_snap_get "$f" authz.model) in '' | legacy) ;; *) cx_rs_bad authz; return 1 ;; esac
-  fi
+  cx_snap_authz_check "$1" || { cx_rs_bad "$CX_SNAP_AUTHZ_BAD"; return 1; }
 }
 cx_rs_cross() {
   local d=$CX_RS_DIR/pass1 mf version key digest migs n

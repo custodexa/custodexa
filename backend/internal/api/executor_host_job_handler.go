@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -24,19 +26,25 @@ type ExecutorHostJobServiceInterface interface {
 	Items(ctx context.Context, jobID uint, q asset.ExecutorHostItemQuery) ([]asset.ExecutorHostItemView, int64, error)
 	Cancel(ctx context.Context, jobID uint) (*asset.ExecutorHostCancellation, error)
 	Retry(ctx context.Context, jobID uint, req *asset.ExecutorHostRetryRequest) (*asset.ExecutorHostRetrySubmission, error)
+	ExportDebug(ctx context.Context, jobID uint, send func(*asset.ExecutorHostDebugExport, []byte)) error
 }
 
-// ExecutorHostJobHandler 專用帳號主機動作的工作 API：預檢、送出、清單、摘要、逐台項目、取消與重試。
+// ExecutorHostJobHandler 專用帳號主機動作的工作 API：預檢、送出、清單、摘要、逐台項目、偵錯資訊的匯出、取消與重試。
 //
 // 範圍、可見性與憑證能力都在服務層判定：範圍外的資產只回台數，看不到的工作與不存在同形。
 type ExecutorHostJobHandler struct {
 	svc       ExecutorHostJobServiceInterface
 	scopeGate *middleware.ScopeGate
+	// exportSend 送出匯出檔的時限
+	exportSend time.Duration
 }
+
+// hostDebugExportSend 送出匯出檔的時限，與介面等待的時間相同；伺服器本身沒有寫出時限
+const hostDebugExportSend = 60 * time.Second
 
 // NewExecutorHostJobHandler 建立 handler。
 func NewExecutorHostJobHandler(svc ExecutorHostJobServiceInterface, scopeGate *middleware.ScopeGate) *ExecutorHostJobHandler {
-	return &ExecutorHostJobHandler{svc: svc, scopeGate: scopeGate}
+	return &ExecutorHostJobHandler{svc: svc, scopeGate: scopeGate, exportSend: hostDebugExportSend}
 }
 
 // hostJobContext 會寫入稽核的請求：在帳號 context 上另帶來源位址。
@@ -50,6 +58,7 @@ func respondExecutorHostJobError(c *gin.Context, err error) {
 	var size *asset.ExecutorHostJobSizeError
 	var unavailable *asset.BatchItemsUnavailableError
 	var removal *asset.ExecutorHostRemoveCountError
+	var noDebug *asset.ExecutorHostDebugEmptyError
 	switch {
 	case errors.As(err, &field):
 		apierror.Respond(c, http.StatusBadRequest, apierror.CodeExecutorHostJobField, map[string]any{"field": field.Field})
@@ -59,12 +68,16 @@ func respondExecutorHostJobError(c *gin.Context, err error) {
 		middleware.RespondBatchUnavailable(c, unavailable.Count)
 	case errors.As(err, &removal):
 		apierror.Respond(c, http.StatusConflict, apierror.CodeExecutorHostRemoveCount, map[string]any{"created": removal.Created, "adopted": removal.Adopted})
+	case errors.As(err, &noDebug):
+		apierror.Respond(c, http.StatusConflict, apierror.CodeExecutorHostDebugExportEmpty, map[string]any{"unavailable_reason": noDebug.Reason})
 	case errors.Is(err, asset.ErrExecutorHostJobFilter):
 		apierror.Respond(c, http.StatusBadRequest, apierror.CodeBadParams, nil)
 	case errors.Is(err, asset.ErrExecutorHostJobNotFound):
 		apierror.Respond(c, http.StatusNotFound, apierror.CodeExecutorHostJobNotFound, nil)
 	case errors.Is(err, asset.ErrExecutorHostNothingQueued):
 		apierror.Respond(c, http.StatusConflict, apierror.CodeExecutorHostJobNothingQueued, nil)
+	case errors.Is(err, asset.ErrExecutorHostExportBusy):
+		apierror.Respond(c, http.StatusServiceUnavailable, apierror.CodeSessionDownloadLimit, nil)
 	case errors.Is(err, asset.ErrExecutorHostJobNotEnded):
 		apierror.Respond(c, http.StatusConflict, apierror.CodeExecutorHostJobNotEnded, nil)
 	case errors.Is(err, asset.ErrExecutorHostRetryEmpty):
@@ -185,6 +198,26 @@ func (h *ExecutorHostJobHandler) Items(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": rows, "total": total, "page": page, "page_size": size})
 }
 
+// ExportDebug 把偵錯資訊匯出為 JSON 附件。服務回傳時稽核已提交；沒有檔案的一律走一般錯誤格式，不帶附件標頭。
+func (h *ExecutorHostJobHandler) ExportDebug(c *gin.Context) {
+	id, ok := executorHostJobID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.ExportDebug(hostJobContext(c), id, func(_ *asset.ExecutorHostDebugExport, body []byte) {
+		middleware.SkipRequestAudit(c) // 交易內那一筆帶工作與台數
+		// 時限到了就中斷寫出。送完即結束連線，時限不會留給同一條連線的下一個請求
+		_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(h.exportSend))
+		c.Header("Connection", "close")
+		c.Header("Cache-Control", "no-store")
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("custodexa-job-%d-debug.json", id)))
+		c.Data(http.StatusOK, "application/json; charset=utf-8", body)
+	}); err != nil {
+		respondExecutorHostJobError(c, err)
+	}
+}
+
 // Cancel 取消排隊中的項目；執行中的照常做完。
 func (h *ExecutorHostJobHandler) Cancel(c *gin.Context) {
 	id, ok := executorHostJobID(c)
@@ -227,6 +260,7 @@ func (h *ExecutorHostJobHandler) RegisterRoutes(r *gin.RouterGroup, authService 
 	g.GET("", gate, h.List)
 	g.GET("/:id", gate, h.Get)
 	g.GET("/:id/items", gate, h.Items)
+	g.GET("/:id/debug-export", gate, h.ExportDebug)
 	g.POST("/:id/cancel", gate, h.Cancel)
 	g.POST("/:id/retry", gate, h.Retry)
 }

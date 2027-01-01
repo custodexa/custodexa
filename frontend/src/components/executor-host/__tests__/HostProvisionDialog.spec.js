@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import i18n from '@/i18n'
-import { assetRef, deferred, httpError, setLocale, stubObservers } from './fixture'
+import { assetRef, deferred, dialogName, httpError, setLocale, stubObservers } from './fixture'
 import { GLOBAL_OWNER, ownershipStub } from './ownershipStub'
 import { resetCapabilities, setCapabilitiesForTests } from '@/composables/useCapabilities'
 import { createHostJob, precheckHostJob } from '@/api/executorHostJobs'
@@ -73,6 +73,11 @@ afterEach(() => {
 })
 
 describe('預設與送出', () => {
+  it('對話框報讀的名稱是標題', async () => {
+    await open()
+    expect(dialogName()).toBe(i18n.global.t('executorHost.provision.title'))
+  })
+
   it('開啟就以預設選項檢查一次；送出帶契約欄位、不帶用不到的欄位', async () => {
     const w = await open()
     expect(precheckHostJob).toHaveBeenCalledTimes(1)

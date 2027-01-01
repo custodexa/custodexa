@@ -37,5 +37,5 @@ func applySidecarHostKey(params map[string]string, lookup SidecarHostKeyLookup, 
 		return
 	}
 	params[sidecarHostKeyParam] = knownHostsEntry(host, port, rec)
-	log.Printf("[Handler] VNC 檔案傳輸側車帶已記錄主機金鑰: host=%s port=%d %s %s", host, port, rec.Algorithm, rec.Fingerprint)
+	log.Printf("[Handler] VNC 檔案傳輸側車帶已記錄主機金鑰: host=%s port=%d %s %s", logText(host), port, logText(rec.Algorithm), logText(rec.Fingerprint))
 }

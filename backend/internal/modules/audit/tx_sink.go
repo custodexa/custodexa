@@ -3,6 +3,7 @@ package audit
 import (
 	"github.com/custodexa/backend/internal/model"
 	"github.com/custodexa/backend/internal/modules/audit/port"
+	"github.com/custodexa/backend/internal/seal"
 	"gorm.io/gorm"
 )
 
@@ -39,6 +40,30 @@ var _ port.TxSink = txSink{}
 // 型別本身是**零欄位值型別**——無狀態、無需身分，同一個 sink 被多個服務持有
 // 不可能產生共享可變狀態。
 func NewTxSink() port.TxSink { return txSink{} }
+
+// sealedTxSink 綁定一代金鑰的落地器：那一代的金鑰收回之後，不寫入沒有簽章的列。
+type sealedTxSink struct {
+	txSink
+	gate *seal.MaterialGate
+}
+
+// NewSealedTxSink 建立綁定金鑰世代的交易內落地器，供組裝根使用。
+//
+// 金鑰收回之後才寫的列簽不了章，事後與內容遭到更動的列無法區分。這時回 seal.ErrMaterialSealed，
+// 由呼叫端回滾整筆交易：業務狀態與稽核一起維持原樣，等同行程在這個時點中斷，由啟動時的復原接手。
+// 收回之前已取得寫入許可的列仍有簽章，照常寫入。
+func NewSealedTxSink(gate *seal.MaterialGate) port.TxSink { return sealedTxSink{gate: gate} }
+
+func (s sealedTxSink) WriteInTx(tx *gorm.DB, ev port.AuditEvent) error {
+	row := auditRowOf(ev)
+	if err := tx.Create(row).Error; err != nil {
+		return err
+	}
+	if row.IntegrityHMAC == "" && s.gate.Closed() {
+		return seal.ErrMaterialSealed
+	}
+	return nil
+}
 
 // WriteInTx 在 tx 的交易內同步寫入一筆審計列。
 func (txSink) WriteInTx(tx *gorm.DB, ev port.AuditEvent) error {

@@ -3,7 +3,6 @@ package asset
 import (
 	"context"
 	"fmt"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -478,7 +477,7 @@ func (p *pgBlockingProbe) waitMoved() {
 }
 
 func testDispatchShortTxPGMoveFirst(t *testing.T) {
-	dsn := os.Getenv(testgate.EnvPGDSN)
+	dsn := testgate.OptionalPGDSN(t)
 	if dsn == "" {
 		t.Skip("未設定 TEST_PG_DSN：PostgreSQL 的提交順序子案例只在 PG 跑法計入（SQLite 的同語義案例見 sqlite_orders）")
 	}
@@ -504,7 +503,7 @@ func testDispatchShortTxPGMoveFirst(t *testing.T) {
 }
 
 func testDispatchShortTxPGClaimFirst(t *testing.T) {
-	dsn := os.Getenv(testgate.EnvPGDSN)
+	dsn := testgate.OptionalPGDSN(t)
 	if dsn == "" {
 		t.Skip("未設定 TEST_PG_DSN：PostgreSQL 的提交順序子案例只在 PG 跑法計入（SQLite 的同語義案例見 sqlite_orders）")
 	}

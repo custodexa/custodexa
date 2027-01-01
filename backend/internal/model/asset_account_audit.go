@@ -52,6 +52,8 @@ type ExecutorHostActionAudit struct {
 	// Step／ReasonCode 停在哪一步與原因碼，只在沒有成功的結束稽核上有值
 	Step       string `json:"step,omitempty"`
 	ReasonCode string `json:"reason_code,omitempty"`
+	// Probe 偵錯查詢的狀態（ExecutorHostProbe*），只在登入主機之後、取得 root 之前就失敗的結束稽核上有值
+	Probe string `json:"probe,omitempty"`
 	// NotConnected 這一台沒有開始連線就結束，沒有對應的開始稽核；ItemStatus 是結束時的項目狀態
 	// （failed｜skipped｜interrupted），稽核狀態一律記為失敗
 	NotConnected bool   `json:"not_connected,omitempty"`

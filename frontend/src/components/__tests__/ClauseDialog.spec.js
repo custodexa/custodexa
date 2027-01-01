@@ -83,11 +83,16 @@ const pickKey = async (wrapper, index, key) => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // 去抖的那一次取問不隨真實時間發生：否則執行慢時它會先用掉只準備一份的回應
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   upsertMock.mockResolvedValue({ data: {} })
   defMock.mockImplementation((key) =>
     Promise.resolve({ data: key === 'clipboard_send_enabled' ? BOOL_DEF : INT_DEF })
   )
   previewComplianceMock.mockResolvedValue({ data: { draft: true, verdicts: [] } })
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('ClauseDialog 設定要求型條文', () => {

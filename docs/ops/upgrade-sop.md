@@ -232,6 +232,38 @@ If Ctrl-C or a lost connection interrupts steps 9 to 12, start with `sudo /opt/c
 
 **Going back.** To return to the previous version after a successful upgrade, follow the instructions on the final screen. The script checks the upgrade record, unfinished operations, the database and the previous images on this host before suggesting `rollback`. If it cannot confirm that you can go back directly, it shows the `restore` command for the pre-upgrade backup or tells you how to restore it manually. When the new version has not changed the database, `rollback` points the deployment back to the previous version and keeps the data. When the upgrade moved the bundled database to another major version (from 1.23.0, see [Converting the bundled database to PostgreSQL 18](#converting-the-bundled-database-to-postgresql-18)), `rollback` can also go back, but what the new version wrote after it started is not in the database it goes back to. A restore of the backup the upgrade took loses what was recorded after that backup, and so does a `rollback` after the conversion to PostgreSQL 18. Details are in [Backup and Restore §5.1](./backup-and-restore.md#51-going-back-to-the-previous-version-after-an-upgrade-by-the-management-script).
 
+#### When the backend log cannot be read
+
+The management script reads the backend log to confirm that the audit records were written. It does so before it stops the services when the system is sealed, and, in an upgrade, again after the backend has stopped. Check before an upgrade that the log can be read:
+
+```bash
+sudo docker logs --tail 1 custodexa-backend
+```
+
+Output without an error is fine. The error `configured logging driver does not support reading` means that Docker's logging settings do not let the log be read back, for example with `none`, or with `syslog` and its local cache turned off. Change them before the upgrade; otherwise the upgrade stops, and when the system is not sealed, it stops only after the services have been stopped. The change ends every session, and restarting Docker can also stop other containers on the host, so plan a maintenance window.
+
+1. In Docker's configuration file, usually `/etc/docker/daemon.json`, set `log-driver` to `json-file` or `local`, and remove the `log-opts` that belong to the previous driver. To keep `syslog`, remove `cache-disabled` from `log-opts` instead. If your own compose file sets `logging` for the backend, change it there.
+2. If the system is sealed, unseal it. While it is sealed and the log cannot be read, `stop` does not stop the services. If you cannot unseal it, see the end of this section.
+3. Create the backend container again, because an existing container keeps its old logging settings. In a package deployment, run these commands one at a time, with your own folder in place of `/opt/custodexa`. The first one asks for confirmation; answer `y`. Restarting Docker can start the services again by itself; continue with the third command.
+
+   ```bash
+   sudo /opt/custodexa/custodexa.sh stop
+   sudo systemctl restart docker
+   sudo bash -c 'cd /opt/custodexa && set -a && . ./current/images.env && set +a && docker compose --project-directory . up -d --force-recreate backend'
+   sudo /opt/custodexa/custodexa.sh start
+   ```
+
+   In other Compose deployments, restart Docker and run `docker compose up -d --force-recreate backend`.
+4. With `KEK_PROVIDER=ui` or `kms`, unseal the system. Then run the `docker logs` command above again.
+
+**When you cannot unseal the system**, for example because the key service cannot be reached, stop the backend container by hand before the first command of step 3:
+
+```bash
+sudo docker stop custodexa-backend
+```
+
+`stop` then goes on, because the backend is no longer running. This skips the check of the audit records: if the system was unsealed at any time since the backend started, some audit records may not have been written. Once the log can be read, an upgrade can run while the system is still sealed.
+
 #### Converting the bundled database to PostgreSQL 18
 
 > Applies to package deployments that use the bundled database, when upgrading to 1.23.0 or later from a release that runs PostgreSQL 16. A deployment with an external database is not touched: the script does not connect to change an external server, and step 8 is marked as skipped for it.
@@ -426,13 +458,52 @@ The backup is §2.1; the images are the easy square to miss, because the two ima
 From 1.13.0 these two images are also published to GitHub Container Registry, with a Docker Hub mirror (see "Prebuilt images" in the [README](../../README.md#prebuilt-images)), but the compose files in the repository do not reference the published images: a deployment that follows this SOP still gets them from a build of the source tree or from delivered image files. If you build the images yourself, see the tag-aside step in §2.2; if you deploy delivered images, confirm first that you still hold the old version's image files.
 The guacd service is not built by this project: from 1.13.0 the compose files reference the official `guacamole/guacd:1.6.0` image by version and digest, so its old image keeps its own name. When images are delivered as files, the delivered set includes that official image as well.
 
-> **What this section applies to**: the database schema of `Custodexa 1.0` starts from a single baseline (`20260816_schema_baseline`) and evolves through **incremental migrations** (the seventy-three in this release are listed in §2.5 below). This section therefore applies to version changes within the 1.0 baseline generation, that is, to deployments whose database has had that baseline applied.
+> **What this section applies to**: the database schema of `Custodexa 1.0` starts from a single baseline (`20260816_schema_baseline`) and evolves through **incremental migrations** (the seventy-four in this release are listed in §2.5 below). This section therefore applies to version changes within the 1.0 baseline generation, that is, to deployments whose database has had that baseline applied.
 >
 > If the database's `schema_migrations` table contains version values this release's code does not recognize while the baseline has not been applied, the backend refuses to start (see §2.6). Treat such an upgrade across baseline generations as a new installation plus a data migration project; the scope and tooling of that migration have to be agreed separately with the delivering party and are outside this SOP.
 >
 > Confirm your source version before planning the upgrade.
 
 > **What the single-instance guard guarantees**: as of this release, a second application instance started against the same database is stopped and asked to confirm (§2.6b). That mutual exclusion **only holds between guard-bearing releases**: older releases without the guard hold no lock, so on the first upgrade from a release without the guard, the new release acquiring the lock **does not mean** the old one has stopped. Step 5 of §2.3 is the first-upgrade check that exists for exactly this, and it must not be skipped.
+
+#### Before upgrading to 1.31.0
+
+**Make sure no deployment job is in progress before you start the upgrade.** The upgrade stops the version that is installed now, so this one stop still works the way that version does. The way 1.31.0 stops takes effect from the next stop. On the **Account deployment** page, check that no job is **Running**, and do not submit new jobs, including jobs submitted with an API token, until the upgrade is complete.
+
+The page lists only the jobs that you submitted and the jobs with at least one host whose bastion service account you may manage, so let someone who may manage it on all assets check. A job stays **Running** while hosts are queued. To shorten the wait, open the job, choose **Cancel … queued hosts**, and wait for the hosts in progress to finish. Only the person who submitted the job, or someone who may manage bastion service accounts in the whole system, can cancel it. You can retry the canceled hosts after the upgrade.
+
+**Also check that the backend log can be read.** The upgrade stops when it cannot. The command and the steps are in [When the backend log cannot be read](#when-the-backend-log-cannot-be-read).
+
+If an earlier version stops while a deployment job is finishing, the audit records of that last step can be stored without a signature. **Integrity Verification** on the **Operation Logs** page then counts them as mismatched. A record belongs to this case only if all of these are true:
+
+- Its time falls within a stop of the service. Compare it with the line 「收到關閉訊號，開始優雅關閉」 in the backend log.
+- It has no signature, and its key version (`key_version`) is 0.
+- It records the end of work on a host, for example the result of setting up, removing or deploying a service account, and there is a deployment job for the same time.
+
+These records cannot be signed afterwards, so verification keeps listing them as mismatched after the upgrade. Write down the time of the stop, the job number and the record numbers as the explanation. Investigate a record that meets only some of these points like any other mismatch.
+
+From 1.31.0, the audit records of deployment jobs that finish while the service stops are signed. In rare cases, other work that runs past the time limit for stopping can still leave a record without a signature. The backend log then usually has a line with 「金鑰已收回，稽核列沒有簽章」. Match it by action, resource and time, and investigate a record without a matching line like any other mismatch.
+
+In 1.31.0, when you select **Seal** on the **Key Management** page, the records of actions in the last few seconds before the seal can be stored without a signature. This includes logins and page views, not only deployment jobs. **Integrity Verification** counts them as mismatched, and they cannot be signed afterwards. The records themselves are kept. For each one, the backend log has a line with 「金鑰已收回，稽核列沒有簽章」, which you can match by action, resource and time.
+
+To make this less likely, seal when nobody else is using the system and no job is in progress, and wait 10 seconds after you open the **Key Management** page before you select **Seal**. If you only want to stop the service, stop it directly. You do not need to seal it first.
+
+Sealing can fail if another background task is stuck at that moment, for example while it waits for the database. The state then shows **Sealed (faulted)**, and unsealing again does not succeed. Clear the cause first, for example make sure that the database responds, then restart the backend and unseal as usual. 1.30.x has the same limit.
+
+#### Upgrading to 1.31.0
+
+One new migration runs. `20261231_executor_host_item_debug_info` adds the column `debug_info` to `executor_host_job_items`, with an empty text as its default. It has no data step. Once it is applied, going back means restoring the pre-upgrade backup (§4.1), as described under "Upgrading to 1.30.0".
+
+**From a release before 1.30.0,** also read the sections of the releases in between; their migrations run in the same upgrade. If the upgrade also converts the bundled database to PostgreSQL 18, going back works as described under "Upgrading to 1.24.0". Before you go back to 1.28.x or earlier, follow [Going back to a release before 1.29.0](#going-back-to-a-release-before-1290).
+
+- **A new check on hosts is on by default.** When the platform signs in to a host to create, redeploy or remove a bastion service account and cannot get root, it can run a few read-only commands there to find out why. Read [When the platform cannot get root](#when-the-platform-cannot-get-root) to see the commands and the records they leave. If your hosts are monitored strictly, finish or cancel all deployment jobs before the upgrade, because hosts still in the queue continue after it. Then turn the check off before you submit the next job.
+- **Two values change for integrations that read deployment jobs or audit records.** The failures are the same as before; only these values differ:
+  - The reason code is now `EXECUTOR_HOST_ESCALATION_DENIED`, no longer `EXECUTOR_HOST_ESCALATION_UNAVAILABLE`, when sudo works for the sign-in account but its rules do not cover the command the platform needs. The old code is still used when the reason is not known, so handle both.
+  - A job item that fails after sign-in but before the platform has root now has `connect` in `failed_step`, no longer `host`. In `steps`, the result of `connect` is now `failed`, no longer `ok`, and there is no entry for `host`. The step in the audit record of the end of the work on the host changes in the same way. **`connect` therefore no longer means only that the host could not be reached or refused the sign-in. Use the reason code to tell these cases apart.** Items that failed before the upgrade keep the old values.
+
+Before the upgrade, check that the backend log can be read, as described in [When the backend log cannot be read](#when-the-backend-log-cannot-be-read).
+
+**Going back.** Restore the backup made before the upgrade (§4.1, §4.2). Do not start an earlier release on the upgraded database. An earlier release does not delete debug info, so it would stay there longer than 30 days, until you upgrade again. If the backend stops while a host is being checked, an earlier release also marks that host as **Interrupted** instead of showing the failure that was already found, and leaves on the platform a service account that the job had just set.
 
 #### Upgrading to 1.30.0
 
@@ -448,30 +519,11 @@ Do these before the upgrade:
    - Hosts that are still queued stay in the queue, and the platform continues with them after the upgrade.
 
    When 1.29.0 stops, a host in progress can use up the time for writing the remaining audit records. If records could not be written, the upgrade stops and the screen says what to check.
-4. Check that the backend log can be read. The upgrade reads it to confirm that the audit records were written when the backend stopped.
-
-   ```bash
-   sudo docker logs --tail 1 custodexa-backend
-   ```
-
-   Output without an error is fine. The error `configured logging driver does not support reading` means that Docker's logging settings do not let the log be read back, for example with `none`, or with `syslog` and its local cache turned off. In that case, change them before the upgrade. This ends every session, and restarting Docker can also stop other containers on the host, so plan a maintenance window.
-
-   - In Docker's configuration file, usually `/etc/docker/daemon.json`, set `log-driver` to `json-file` or `local`, and remove the `log-opts` that belong to the previous driver. To keep `syslog`, remove `cache-disabled` from `log-opts` instead. If your own compose file sets `logging` for the backend, change it there.
-   - An existing container keeps its old logging settings, so the backend has to be created again. In a package deployment, run these commands one at a time, with your own folder in place of `/opt/custodexa`. The first one asks for confirmation; answer `y`. Restarting Docker can start the services again by itself; continue with the third command.
-
-     ```bash
-     sudo /opt/custodexa/custodexa.sh stop
-     sudo systemctl restart docker
-     sudo bash -c 'cd /opt/custodexa && set -a && . ./current/images.env && set +a && docker compose --project-directory . up -d --force-recreate backend'
-     sudo /opt/custodexa/custodexa.sh start
-     ```
-
-     In other Compose deployments, restart Docker and run `docker compose up -d --force-recreate backend`.
-   - With `KEK_PROVIDER=ui` or `kms`, unseal the system. Then run the first command again.
+4. Check that the backend log can be read. The upgrade reads it to confirm that the audit records were written when the backend stopped. The command, and what to do when the log cannot be read, are in [When the backend log cannot be read](#when-the-backend-log-cannot-be-read).
 
    The upgrade stops in these three cases, and the services stay stopped:
 
-   - The backend log cannot be read.
+   - The backend log cannot be read. If the system is sealed, the upgrade stops before it stops the services, and they keep running.
    - The backend did not finish stopping in time and was ended by force. The screen then says only that stopping the services failed; some audit records may not have been written.
    - Audit records could not be written to the database while the backend was stopping.
 
@@ -1001,7 +1053,7 @@ The production backend image deliberately contains no `/bin/sh`. To open a shell
 
 #### When you change a base image version, the license documentation has to change with it
 
-All shipping bases are pinned to concrete versions: `alpine:3.24.1` and `nginx:1.31.3-alpine3.24` in the Dockerfiles, `guacamole/guacd:1.6.0` (with its digest) and `postgres:16.15-alpine3.24` in the compose files.
+All shipping bases are pinned to concrete versions: `alpine:3.24.1` and `nginx:1.31.3-alpine3.24` in the Dockerfiles, `guacamole/guacd:1.6.0` (with its digest) and `postgres:18.6-alpine3.24` in the compose files.
 Section 3 of `THIRD-PARTY-LICENSES.md` promises publicly to provide the corresponding source for the GPL and LGPL components inside those images, and "corresponding" presumes the version can be named. Once a base floats, the promise cannot be kept.
 
 So **changing the version on any `FROM` line, or on the guacd `image:` line of the compose files, requires updating the following in the same commit**:
@@ -1120,7 +1172,7 @@ When upgrading to a version that **introduces no new migration** (the database h
 所有 migrations 都已執行，無需更新
 ```
 
-**When upgrading to a version that introduces new incremental migrations**, each one applied adds a line `執行 migration: <version> (<name>)`, and that increment is applied within a single transaction. A missing line means that increment **did not run** (usually because the source version already contained it), which is not an anomaly. The log lines for this release's seventy-three increments read verbatim:
+**When upgrading to a version that introduces new incremental migrations**, each one applied adds a line `執行 migration: <version> (<name>)`, and that increment is applied within a single transaction. A missing line means that increment **did not run** (usually because the source version already contained it), which is not an anomaly. The log lines for this release's seventy-four increments read verbatim:
 
 ```
   執行 migration: 20260824_audit_export_jobs (audit_export_jobs)
@@ -1196,6 +1248,7 @@ When upgrading to a version that **introduces no new migration** (the database h
   執行 migration: 20261224_executor_host_item_provision_ref (executor_host_item_provision_ref)
   執行 migration: 20261225_executor_token_access (executor_token_access)
   執行 migration: 20261226_executor_bulk_operations (executor_bulk_operations)
+  執行 migration: 20261231_executor_host_item_debug_info (executor_host_item_debug_info)
 ```
 
 `20260825_evidence_offsite` creates the two offsite storage tables (the settings generation table and the custody ledger) and adds two columns each to sessions and export jobs. **It is purely additive, with no data backfill and no codec dependency**, so its duration is independent of how much data you hold.
@@ -1603,7 +1656,7 @@ Both ways need the permission to manage bastion service accounts for the target 
 - **Free names, for a new account.** No account, group or home folder with the chosen name exists, and the place for home folders can be written to. If the host also takes accounts from a directory service, check that the directory has no account with that name.
 - **SSH server settings.** `AllowUsers` and `AllowGroups` let the service account in, and `AuthorizedKeysFile` still points to `.ssh/authorized_keys` in the home folder. Otherwise the account is created but its test sign-in fails.
 
-These settings on the sign-in account's sudo are not supported: a second factor, `noexec`, `requiretty`, and a default target user other than root. A startup file that waits for input, such as one line in `.bashrc`, also stops the deployment.
+These settings on the sign-in account's sudo are not supported: a second factor, `noexec`, `requiretty`, and a default target user other than root. A startup file that waits for input, such as one line in `.bashrc`, also stops the deployment. For the sudo rule the account needs, see [When the platform cannot get root](#when-the-platform-cannot-get-root).
 
 The following have **not been verified**. Do not plan on them as supported:
 
@@ -1716,6 +1769,87 @@ An account that was taken over normally stays on the host after step 2. The host
 - **The service account was replaced, renamed or cleared after the job was submitted.** If the host already had a service account when the job was submitted, the job works only on that account. This also applies to a job that continues an unfinished creation, and to a creation once it has set up the account on the platform. If it finds a replacement or a new name before it connects, it stops for that host without connecting or changing anything there. If the account was cleared, the host is normally skipped, and the account is not created again. Rotating the password or key does not count as a change. Except for a removal, **Retry…** still refers to the earlier account, so the job stops for that host again. To work on the current account, or to create one again, submit a new job. A job that attaches a shared credential is different: if the account was cleared before you choose **Retry…**, the credential is attached again. For a removal, retrying asks you to confirm again and then uses the current account.
 - **"A leftover temporary file sits next to the host's account files".** This can happen on BusyBox hosts when an account tool was killed. While the file is there, no password can be changed and no account created on that host. Have the host administrator make sure that nothing else is editing accounts, delete the file named in the host's message (for example `/etc/passwd+`), then retry.
 - **A shared key left in the credential library.** If you chose to create a shared key and the host step failed on every host, the key stays in the library. Retrying the same job uses it again. A new job creates another only if you choose **Create a shared key** again. An administrator decides whether to delete it. Before deleting it, make sure that no host in the job shows an unknown result, and that you will not retry the job.
+
+##### When the platform cannot get root
+
+The platform does its work on a host by running `sh` as root through sudo. If the sign-in succeeds but sudo does not allow this, the job stops at the step **Connect as root**. The script that does the work has not been sent at that point.
+
+For some of these failures, the platform then runs a few read-only commands on the same connection to find out why. This is the setting **Security Policies → Bastion accounts on hosts → Check why root is not available**. It is on by default.
+
+**Which commands run.** The first group reads the identity after sign-in and the versions of sudo, the system and the kernel:
+
+```
+env LC_ALL=C sh -c 'echo; echo CXP_SYSTEM_BEGIN; echo "uid $(id -u 2>/dev/null)"; echo "path $(command -v sudo 2>/dev/null)"; sudo -V 2>/dev/null | { IFS= read -r l; printf "%s\n" "sudo $l"; }; { while IFS= read -r l; do case "$l" in ID=*|VERSION_ID=*) printf "%s\n" "os $l";; esac; done; } 2>/dev/null </etc/os-release; echo "kernel $(uname -sr 2>/dev/null)"; echo CXP_SYSTEM_END'
+```
+
+The second group asks sudo what its rules allow. It runs only if `env LC_ALL=C sudo -n -v`, which the platform uses while trying to get root, succeeded in the same attempt and the first group finished:
+
+```
+env LC_ALL=C sh -c 'echo; echo CXP_RULES_BEGIN; l=$(sudo -n -l 2>/dev/null); c=$?; echo "list $c"; if [ "$c" = 0 ]; then sudo -n -l sh >/dev/null 2>&1; echo "sh $?"; sudo -n -l su >/dev/null 2>&1; echo "su $?"; sudo -n -l su - >/dev/null 2>&1; echo "su- $?"; printf "%s\n" "$l"; fi; echo CXP_RULES_END'
+```
+
+- No password is sent, and nothing is tried twice. The commands do not write files, but sudo and SSH may add records of their own, as described below.
+- Nothing is checked when the reason is already clear, for example when sudo needs a password or refused the one the platform sent. Nothing is checked either when the connection does not respond normally.
+- A job checks at most 20 hosts. A retry is a new job, so it can check up to 20 hosts again.
+- Both groups together have 10 seconds, and a host with less than 15 seconds left in its own time limit is not checked. **The limit applies only to the platform's side.** The platform closes the connection, but a `sudo -l` that is waiting for a directory service may keep running on the host for a while.
+
+**What the host records.**
+
+- **More sessions of the same account.** Each group opens another session on the connection, so the host's SSH log and command monitoring may show them. The startup files of the login shell run again each time. If the SSH settings force a command for this account, the forced command runs again too. Turn the check off if running them again could cause a problem.
+- **sudo records.** The attempt to get root leaves the usual sudo records, and possibly an email to the administrator, whether the check is on or off. What the check adds depends on the sudo version and settings. We measured it in containers.
+  - **Default `verifypw` and `listpw`.** On Debian 12 (sudo 1.9.13p3) and AlmaLinux 8 (sudo 1.9.5p2), the check added nothing to the sudo log, emails, timestamp files or lockout count. On Alpine 3.20 (sudo 1.9.15p5), it added nothing to the sudo log or timestamp files.
+  - **CentOS 7 (sudo 1.8.23).** This version also logs each question about the rules, so the check adds up to four ordinary entries per host, such as `COMMAND=list /bin/su`. With `mail_always` on, each entry also sends an email. The timestamp files and lockout count stayed the same.
+  - **`verifypw` set to `never`, when the account needs a password.** The check leaves one more failed sudo attempt in the host's log and may send one more email to the administrator. It also updates the account's sudo timestamp file. The lockout count stayed the same (not measured on Alpine).
+  - **`listpw` set to `always`.** The effect is the same as in the previous item, even if the rule for the account has `NOPASSWD`. The debug info then cannot say what the rules allow.
+  - **Not tested:** other distributions, x86_64 systems, and accounts or sudo rules from a directory service.
+- **Hosts with `noninteractive_auth`.** When this sudo option is on and the platform has only a key for an account that needs a password, each `sudo -n` counts as a failed authentication. The attempt to get root already uses `sudo -n`, so this happens even with the check off. If `verifypw` or `listpw` was changed as well, the check may add one more failure.
+
+**Turning it off.** Turn the setting off and save. The change takes effect from the next host; a check that has already started finishes. The reason for a failure is still shown, but it may be less specific.
+
+**What is stored.** Open **Show debug info** on the host in the job to see it.
+
+- With the setting on or off: the platform version, the action, the step and reason code, whether the platform used a key or a password, exit codes, the number of password prompts, the time taken, and the type of sudo response.
+- If the response is not of a known type and the platform had not started to send a password: up to 200 characters of it. The account, host names and addresses the platform knows, and text that looks like a key, are masked first. Other internal information may remain, so read the text before you share it.
+- If the host was checked: whether the account is root, whether sudo is in a standard path, the versions, whether the rules allow `sh` and `su`, and whether they set `noexec`. The rules themselves and the full output are not stored.
+
+Debug info is deleted 30 days after the work on the host ended. Only people who may manage the bastion service account of that host can see it. It is not given to API tokens and is not written to audit records or the backend log. A database backup keeps the debug info it contains for as long as you keep the backup; the 30 days do not apply there.
+
+**Exporting a whole job.** To give the debug info of many hosts to the people helping you, download it as one JSON file.
+
+1. Wait until the job has ended, then open it. The button is there for jobs that create, redeploy or remove the account on the host.
+2. Select **Export debug info…**. If the button is not available, the reason is shown next to it.
+3. Check the number of hosts for each reason, then select **Export**. The file is named `custodexa-job-<job number>-debug.json`.
+4. Open the file and read it before you share it. Look at `sudo_message_excerpt` first: it holds text reported by the host.
+
+- The file contains only hosts that you may manage and whose debug info has not been deleted. `exported_count` is the number of hosts in the file, and `excerpt_count` is how many of them have text reported by the host.
+- Hosts are listed by item number (`item_id`), in the same order as in the job. The file has no asset names, addresses or account names. To find the host, look for the item number next to **Show debug info** in the job.
+- For each host, `reason_code` is the reason, `cause` is the more specific reason if there is one, and `debug_info` holds the values listed under "What is stored". All fields are described in the [API specification](../API_SPEC.md), under the debug info export of deployment jobs.
+- An entry in the operation logs records who exported which job, and how many hosts. It is written before the file is sent, so there can be an entry even if you did not receive the file. If it cannot be written, there is no file.
+- API tokens cannot export.
+- A file you have downloaded is not deleted after 30 days. Delete it when you no longer need it.
+
+**Before you allow `sh`.** Being able to run `sh` through sudo means **full root access**, for anyone who can use this account and not only for the platform. If the rules leave out `sh` on purpose or set `noexec`, ask the host administrator for the reason first. If it cannot be allowed, use another sign-in account.
+
+**Writing the rule.** The host administrator adds this line with `visudo -f`, in a file of its own under `/etc/sudoers.d` whose name has no dot:
+
+```
+<sign-in account> ALL=(root) NOPASSWD: /bin/sh
+```
+
+Use the path of `sh` on that host. When several rules match a command, sudo uses the last one, so a later rule can cancel this line. The line does not lift a `noexec` set in `Defaults`. To check the result, sign in to the host with this account and run the command below. It should print `0` without asking for a password.
+
+```
+sudo -n sh -c 'sh -c "id -u"'
+```
+
+**Hosts that set `verifypw`.** If sudo on the host has `verifypw` set to `any` or `never`, a missing password can be shown as **Signed in, but could not get root**. A missing password is the likely cause in either of these cases:
+
+- The debug info says that the rules allow `sh` and does not mention `noexec`.
+- `verifypw` is `never`, and the debug info shows **Could not be determined** for the sudo rules. This happens when the account has no passwordless rule.
+
+Add the account's password in the credential library, or use the rule above.
+
+**Vendor appliances.** Before you change sudo rules or add an account on an appliance, ask the vendor whether this is allowed and whether it affects the warranty or support.
 
 ##### Before a restore or a rollback: keep records
 
@@ -2155,7 +2289,7 @@ A non-zero exit code is a fact supervisors and CI need to know, **and a fact the
 docker compose logs backend | tail -20   # look for 「關閉過程有未完成項目」 and 「稽核佇列排空逾時」
 ```
 
-「關閉過程有未完成項目」 means some step did not finish within its budget; it appears for a listener that timed out as well as for the audit drain. 「稽核佇列排空逾時」 is the line that concerns audit rows: it carries the counts described in §3.1 (rows not confirmed written, rows written to the fallback file, rows a worker still held, rows lost). If only the first line appears, the audit drain finished and what ran out of time was a listener.
+「關閉過程有未完成項目」 means some step did not finish within its budget; it appears for a listener or a background task that timed out as well as for the audit drain. 「稽核佇列排空逾時」 is the line that concerns audit rows: it carries the counts described in §3.1 (rows not confirmed written, rows written to the fallback file, rows a worker still held, rows lost). If only the first line appears, the audit drain finished, and what ran out of time was a listener or a background task. The log lines before it name the one that did not finish.
 
 ### 3.2b The effect of stopping on offsite uploads (with offsite storage enabled)
 
@@ -2228,7 +2362,7 @@ A package deployment, including one converted by an earlier release, goes back w
 
 To go back to an older version after an upgrade, you deploy the old version's images and then restore the pre-upgrade backup; the procedure is §4.2.
 
-This release's database has the schema baseline (`20260816_schema_baseline`) and the seventy-three increments after it.
+This release's database has the schema baseline (`20260816_schema_baseline`) and the seventy-four increments after it.
 Thirty-two of them are listed here (`20260824_audit_export_jobs`, `20260825_evidence_offsite`, `20260826_source_ip_forensics`,
 `20260826_db_query_console`, `20260903_security_policies_value_text`,
 `20260903_rotation_evidence_report`, `20260904_windows_local_account_rotation`, `20260905_account_batch_rotation`, `20260906_credential_library`,
@@ -2242,7 +2376,7 @@ Thirty-two of them are listed here (`20260824_audit_export_jobs`, `20260825_evid
 `20260929_notification_channel_min_severity`, `20260930_identity_group_mappings`, `20261012_daily_review_signoff`,
 `20261115_user_group_name_live_unique`).
 
-The other forty-one increments are not in the list above because none of them offers a production downgrade path: the eighteen migrations of 1.18.0 (`20261016_authz_permission_model`, `20261017_permission_state_attestation`, `20261017_permission_state_event_integrity`, `20261017_role_definitions`, `20261018_system_security_alerts`, `20261019_asset_host_key_address`, `20261020_mapping_observation_times`, `20261018_checkpoint_v4_attestation`, `20261022_credential_job_authorization`, `20261023_credential_recovery_alert`, `20261024_system_alert_delivery_key`, `20261025_host_key_mismatch`, `20261026_security_policy_floor_raises`, `20261027_credential_host_identity`, `20261028_user_release_guidance`, `20261029_credential_ownership`, `20261031_change_secret_scope_columns`, `20261101_scoped_template_builtin_keys`), the six migrations of 1.21.0 (`20261102_db_account_rotation`, `20261102_host_account_inventory`, `20261102_asset_account_purpose`, `20261103_asset_account_executor_source`, `20261103_change_secret_execution_method` and `20261103_executor_login_checks`), the migration of 1.22.0 (`20261105_keystroke_records`), the migration of 1.24.0 (`20261113_api_tokens`), the migration of 1.26.0 (`20261118_api_token_role_level`), the four migrations of 1.27.0 (`20261120_notification_delivery_layer`, `20261121_notification_delivery_last_failed`, `20261121_notification_delivery_ended_at` and `20261121_targeted_notification`), the two migrations of 1.28.0 (`20261201_webauthn` and `20261201_passkey_admin_alert_mark`), the six migrations of 1.29.0 (`20261221_system_alert_skipped_channels`, `20261222_executor_host_jobs`, `20261224_executor_host_source_mode`, `20261224_executor_host_item_account_origin`, `20261224_executor_host_item_provision_origin` and `20261224_executor_host_item_provision_ref`), and the two migrations of 1.30.0 (`20261225_executor_token_access` and `20261226_executor_bulk_operations`). A database that has applied them cannot be taken back by pointing the management script at the previous version; restore the pre-upgrade backup (see "Upgrading to 1.18.0", "Upgrading to 1.21.0", "Upgrading to 1.22.0", "Upgrading to 1.24.0", "Upgrading to 1.26.0", "Upgrading to 1.27.0", "Upgrading to 1.28.0", "Upgrading to 1.29.0" and "Upgrading to 1.30.0" in §2.0). Going back to a release before 1.18.0 also needs `JWT_SECRET` replaced and long-lived sign-ins revoked, as described there.
+The other forty-two increments are not in the list above because none of them offers a production downgrade path: the eighteen migrations of 1.18.0 (`20261016_authz_permission_model`, `20261017_permission_state_attestation`, `20261017_permission_state_event_integrity`, `20261017_role_definitions`, `20261018_system_security_alerts`, `20261019_asset_host_key_address`, `20261020_mapping_observation_times`, `20261018_checkpoint_v4_attestation`, `20261022_credential_job_authorization`, `20261023_credential_recovery_alert`, `20261024_system_alert_delivery_key`, `20261025_host_key_mismatch`, `20261026_security_policy_floor_raises`, `20261027_credential_host_identity`, `20261028_user_release_guidance`, `20261029_credential_ownership`, `20261031_change_secret_scope_columns`, `20261101_scoped_template_builtin_keys`), the six migrations of 1.21.0 (`20261102_db_account_rotation`, `20261102_host_account_inventory`, `20261102_asset_account_purpose`, `20261103_asset_account_executor_source`, `20261103_change_secret_execution_method` and `20261103_executor_login_checks`), the migration of 1.22.0 (`20261105_keystroke_records`), the migration of 1.24.0 (`20261113_api_tokens`), the migration of 1.26.0 (`20261118_api_token_role_level`), the four migrations of 1.27.0 (`20261120_notification_delivery_layer`, `20261121_notification_delivery_last_failed`, `20261121_notification_delivery_ended_at` and `20261121_targeted_notification`), the two migrations of 1.28.0 (`20261201_webauthn` and `20261201_passkey_admin_alert_mark`), the six migrations of 1.29.0 (`20261221_system_alert_skipped_channels`, `20261222_executor_host_jobs`, `20261224_executor_host_source_mode`, `20261224_executor_host_item_account_origin`, `20261224_executor_host_item_provision_origin` and `20261224_executor_host_item_provision_ref`), the two migrations of 1.30.0 (`20261225_executor_token_access` and `20261226_executor_bulk_operations`), and the migration of 1.31.0 (`20261231_executor_host_item_debug_info`). A database that has applied them cannot be taken back by pointing the management script at the previous version; restore the pre-upgrade backup (see "Upgrading to 1.18.0", "Upgrading to 1.21.0", "Upgrading to 1.22.0", "Upgrading to 1.24.0", "Upgrading to 1.26.0", "Upgrading to 1.27.0", "Upgrading to 1.28.0", "Upgrading to 1.29.0", "Upgrading to 1.30.0" and "Upgrading to 1.31.0" in §2.0). Going back to a release before 1.18.0 also needs `JWT_SECRET` replaced and long-lived sign-ins revoked, as described there.
 
 **The `Down` of an incremental migration is not a production rollback method**, which is this product's consistent position and does not change as versions come and go: `Down` restores **structure**, not data. Whatever was in the columns and tables it drops has no second source afterwards; on a later upgrade those columns reappear empty, which looks like they came back while in fact it is a new, empty structure. The only option that belongs in a rollback plan is **restoring the pre-upgrade backup**. The specific cost of each is below.
 

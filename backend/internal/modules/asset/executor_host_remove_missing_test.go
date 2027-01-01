@@ -18,7 +18,7 @@ func removeOutput(rows ...string) hostRunResult {
 		out.WriteString("cx " + row + "\n")
 	}
 	res := parseHostResult([]byte(out.String()), "cx", nil, false)
-	res.ScriptSent, res.Connected, res.Secret = true, true, model.ExecutorHostSecretPassword
+	res.ScriptSent, res.Secret = true, model.ExecutorHostSecretPassword
 	return res
 }
 

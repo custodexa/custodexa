@@ -108,7 +108,8 @@ fi
 # platform present, which is the case after `docker pull --platform` into a classic image
 # store; the platform check below then still catches a mismatch.
 inspect_args=()
-if docker image inspect --help 2>/dev/null | grep -q -- '--platform'; then
+# The help text is read whole: with pipefail, a reader that stops at the first match can fail the pipe.
+if [[ "$(docker image inspect --help 2>/dev/null)" == *--platform* ]]; then
   inspect_args=(--platform "$platform")
 fi
 

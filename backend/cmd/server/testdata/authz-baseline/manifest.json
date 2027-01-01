@@ -1,13 +1,13 @@
 {
  "commit": "daca3314",
  "captured_at": "2026-10-15",
- "routes": 393,
- "routes_sha256": "75fbb0ffc07007e936b9fdfa06fe547ae387406095e88f25a5b4ea7792afaaa4",
+ "routes": 394,
+ "routes_sha256": "493e009b3310575ac6e537d47078b931093bf832d280023289404ada9bfefae0",
  "entry_rules": 38,
  "groups": {
   "B": 82,
   "I": 27,
-  "R": 5895,
+  "R": 5910,
   "T": 9
  },
  "schema": {
@@ -1104,6 +1104,7 @@
   "2026-12-24 R: The dedicated account deployment page adds one front-end entry rule (38); the route set and every recorded answer are unchanged (recapture at commit unknown)",
   "2026-12-24 R: Adds the seven routes of dedicated account host action jobs: precheck, submit, list, summary, items, cancel and retry. The dedicated account detail gains one approved field; no other recorded answer changes. (recapture at commit unknown)",
   "2026-12-24 R: Submitting, retrying or cancelling a dedicated account host action job now records the client address in its audit entry, and the precheck answer gains the dedicated account name of each asset; the six uncommitted records of these two new routes are captured again. No other recorded answer changes. (recapture at commit unknown)",
-  "2026-12-25 R: asset visibility guard added to the login check and account inventory write routes; no decision change for the baseline subjects (recapture at commit unknown)"
+  "2026-12-25 R: asset visibility guard added to the login check and account inventory write routes; no decision change for the baseline subjects (recapture at commit unknown)",
+  "2026-12-31 R: Added GET /api/v1/executor-host-jobs/:id/debug-export: one new record per subject. (recapture at commit d4f1b4590eb68b6f08366a0e5125611bc9b708ca)"
  ]
 }

@@ -26,7 +26,7 @@ cx_rs_perm_restore() {
     0) cx_log CHECK "permission restore $(printf '%s' "$out" | tr '\n' ' ')" ;;
     3)
       findings=$(printf '%s\n' "$out" | sed -n 's/^finding=//p')
-      codes=$(printf '%s\n' "$findings" | cut -d: -f1 | LC_ALL=C sort -u | head -n 3 | paste -sd ',')
+      codes=$(printf '%s\n' "$findings" | cut -d: -f1 | LC_ALL=C sort -u | sed -n '1,3p' | paste -sd ',')
       while IFS= read -r line; do cx_log CHECK "permission restore refused: $line"; done <<<"$findings"
       cx_rs_db_check_fail authz_refs "$(printf '%s' "$codes")"
       return 1 ;;

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,7 +71,7 @@ type nodeRaceEnv struct {
 
 func openNodeRaceDB(t *testing.T) (db, obs *gorm.DB) {
 	t.Helper()
-	dsn := os.Getenv(testgate.EnvPGDSN)
+	dsn := testgate.OptionalPGDSN(t)
 	if dsn == "" {
 		return nil, nil
 	}

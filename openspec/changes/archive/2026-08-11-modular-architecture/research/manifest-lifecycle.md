@@ -55,7 +55,7 @@ DB 與服務，不走真實啟動路徑；`stage2ServiceInventory` 只驗「有�
   | `singleton:<檔>[:<型別>].<名>` | `Init*`／`Reset*`／`*ForRelease` 函式宣告 | 多重集合雙向 |
   | `class:<類別名>` | 同質摺疊類別 | 筆數下限 |
   | `step:<名>` | 段 2 啟動步驟 | **有序**（列序＝執行序） |
-  | `release:<檔>:<名>` | `ResourceBag` 釋放登記 | **有序**（列序＝登記序＝LIFO 反序釋放） |
+  | `release:<檔>:<名>` | `ResourceBag` 釋放登記 | **有序**（列序＝登記序；執行順序見 §7） |
   | `shutdown:<名>` | 行程收尾步驟 | **有序** |
 
 - **ID** 全域唯一，由 `TestLifecycleManifestIDsAreUnique` 釘住。ID 是本檔對外的引用把手
@@ -144,13 +144,13 @@ docker compose exec -T backend go test ./cmd/server -run 'Lifecycle'
 | G-6 | var:internal/modules/audit/alert_matcher.go:alertMatcherMu | alertMatcherMu | internal/modules/audit/alert_matcher.go:41 | 包級全域／singleton 鎖 | audit | W4 | 與 G-7 是同一份狀態的鎖與值，**必須同包**。拆散後兩側各自持有一把鎖 ⇒ 互斥失效，且無編譯錯誤。 |
 | G-7 | var:internal/modules/audit/alert_matcher.go:alertMatcherInstance | alertMatcherInstance | internal/modules/audit/alert_matcher.go:42 | 包級全域／singleton | audit | W4 | `InitAlertMatcher` 寫、`ResetAlertMatcherSingleton` 清（釋放時）。若釋放時不清，B 模式下一代的告警比對會打到已丟棄的舊物件（持有舊 DB handle 與舊規則快取）。 |
 | G-8 | var:internal/modules/audit/alert_notifier.go:alertNotifierMu | alertNotifierMu | internal/modules/audit/alert_notifier.go:212 | 包級全域／singleton 鎖 | audit | W4 | 同 G-6。 |
-| G-9 | var:internal/modules/audit/alert_notifier.go:alertNotifierInstance | alertNotifierInstance | internal/modules/audit/alert_notifier.go:213 | 包級全域／singleton | audit | W4 | 釋放時先解單例再歸零通道明文（`StopAlertNotifierForRelease`）。1.27.0 起通知改經持久佇列投遞，本物件不再持有記憶體佇列與背景 goroutine，故無關閉佇列一步，原有的收束序列化鎖隨之移除。若不解單例，下一代的排入會打到持有舊 DB handle 的舊物件；通道 URL／secret 是解密後的 KEK 衍生材料，不歸零則每代殘留一份。 |
+| G-9 | var:internal/modules/audit/alert_notifier.go:alertNotifierInstance | alertNotifierInstance | internal/modules/audit/alert_notifier.go:213 | 包級全域／singleton | audit | W4 | 釋放時解除單例（`StopAlertNotifierForRelease`）。1.27.0 起通知改經持久佇列投遞，本物件不再持有記憶體佇列與背景 goroutine，故無關閉佇列一步，原有的收束序列化鎖隨之移除。若不解單例，下一代的排入會打到持有舊 DB handle 的舊物件。稽核失效退路的通道清單隨物件回收，不另外歸零。 |
 | G-11 | var:internal/modules/audit/audit_failure_service.go:auditFailureMu | auditFailureMu | internal/modules/audit/audit_failure_service.go:50 | 包級全域／singleton 鎖 | audit | W4 | 同 G-6。 |
 | G-12 | var:internal/modules/audit/audit_failure_service.go:auditFailureInstance | auditFailureInstance | internal/modules/audit/audit_failure_service.go:51 | 包級全域／singleton | audit | W4 | `InitAuditFailure` 必須早於 `syslogForwarder.SetFailureReporter`（`stage2.go:200` → `:215`）——reporter 閉包捕獲本單例，反序即捕獲 nil，syslog 失效將不產生任何失效事件（PCI 10.7 的機制失效偵測靜默消失）。 |
 | G-13 | var:internal/modules/audit/audit_integrity_service.go:auditIntegrityMu | auditIntegrityMu | internal/modules/audit/audit_integrity_service.go:45 | 包級全域／singleton 鎖 | audit | W4 | 同 G-6。 |
 | G-14 | var:internal/modules/audit/audit_integrity_service.go:auditIntegrityInstance | auditIntegrityInstance | internal/modules/audit/audit_integrity_service.go:46 | 包級全域／singleton | audit | W4 | 釋放時**必須先 `model.SetAuditCreateHooks(nil, nil)` 再 `ResetAuditIntegritySingleton`**（`stage2_release.go:32` 明文）。反序期間 GORM 直寫路徑仍會呼叫已釋放物件的 `StampOne`。 |
-| G-15 | var:internal/modules/audit/syslog_forwarder.go:syslogForwarderMu | syslogForwarderMu | internal/modules/audit/syslog_forwarder.go:83 | 包級全域／singleton 鎖 | audit | W4 | 同 G-6。 |
-| G-16 | var:internal/modules/audit/syslog_forwarder.go:syslogForwarderInstance | syslogForwarderInstance | internal/modules/audit/syslog_forwarder.go:84 | 包級全域／singleton | audit | W4 | `SetFailureReporter` **必須先於 `Start()`**（`stage2.go:215` → `:222`，同檔註解自陳）：run loop 啟動後再無鎖寫 `onFailure` 是 data race。 |
+| G-15 | var:internal/modules/audit/syslog_forwarder.go:syslogForwarderMu | syslogForwarderMu | internal/modules/audit/syslog_forwarder.go:92 | 包級全域／singleton 鎖 | audit | W4 | 同 G-6。 |
+| G-16 | var:internal/modules/audit/syslog_forwarder.go:syslogForwarderInstance | syslogForwarderInstance | internal/modules/audit/syslog_forwarder.go:93 | 包級全域／singleton | audit | W4 | `SetFailureReporter` **必須先於 `Start()`**（`stage2.go:215` → `:222`，同檔註解自陳）：run loop 啟動後再無鎖寫 `onFailure` 是 data race。 |
 
 ### 2.3 全域 hook 承載體（`internal/model`，4 筆）
 
@@ -519,7 +519,7 @@ G-106 已移除，永久保留歷史 ID：原為 `internal/api/oidc_redirect_all
 | ID | 錨點鍵 | 項目 | file:line | 類別 | 所屬模組 | 落地階段 | 順序敏感理由 |
 |---|---|---|---|---|---|---|---|
 | H-2 | hook:cmd/server/stage2.go:keyvault.InitKeyManagerWithBootstrap | `keyvault.InitKeyManagerWithBootstrap(database.DB, kek, delegatedTopologyBootstrapHook(topology))` | cmd/server/stage2.go:219 | singleton／啟動步驟 | keyvault | W2 | **段 2 第一步**。其後每一個吃 `crypto.ColumnCodec` 的服務（LDAP 目錄、通知通道、匯出簽章、OIDC provider、告警推送）都依賴它已就緒；提前任何一個即取得 nil codec，症狀是首次解密才失敗。**2026-09-13（委託拓撲與憑證改由介面管理）改呼叫 `InitKeyManagerWithBootstrap`**：全新安裝的委託拓撲要與首批金鑰列落在同一筆交易，故拓撲寫入以 hook 交給 bootstrap 交易；既有部署與非委託模式的 hook 為 nil，行為逐字不變。 |
-| H-3 | hook:cmd/server/stage2.go:keyManager.ZeroizeForRelease | bag 內 `keyManager.ZeroizeForRelease()` | cmd/server/stage2.go:223 | zeroize（釋放） | keyvault | W2 | 登記於 bag 第 3 位 ⇒ **LIFO 下倒數第 3 個執行**（其後僅關閉共用 Vault client 與歸零原始 local KEK）。這是遷移表格 5b「清除已解封的 KEK」的落點：晚於它的任何釋放項若仍需解密（例如推送器歸零通道明文），就會打到已歸零的金鑰。現況序列正確——`alertNotifier`（release 9）在 `keyManager`（release 2）之後登記、故先釋放。 |
+| H-3 | hook:cmd/server/stage2.go:keyManager.ZeroizeForRelease | bag 內 `keyManager.ZeroizeForRelease()` | cmd/server/stage2.go:223 | zeroize（釋放） | keyvault | W2 | 在第四階段依登記的反序釋放，**倒數第 3 個執行**（其後僅關閉共用 Vault client 與歸零原始 local KEK）。這是遷移表格 5b「清除已解封的 KEK」的落點：第三階段起金鑰已不再出借，所以第四階段的釋放項都不得需要解密；要用金鑰的工作在第一、二階段收完（見 §7）。 |
 | H-4 | hook:cmd/server/stage2.go:ldapDirectoryService.SetTransmissionPolicy | `ldapDirectoryService.SetTransmissionPolicy(transmissionPolicy)` | cmd/server/stage2.go:241 | setter 後綁定 | identity ← policy | W3／W8 | **打環序**：先建目錄服務 → 以其 `RiskViewProvider()` 建傳輸政策 → 回頭注入。三步任一提前都會取得 nil。後續 §3.5 要把 6 個 LDAP 符號遷入 policy，遷後方向為 identity→policy ✔；**遷移中途的中間態會同時存在兩個方向**，故該項搬檔（3.7）須與 3.2 同一批完成。 |
 | H-5 | hook:cmd/server/stage2.go:audit.InitAuditFailure | `service.InitAuditFailure(repository.DB, policyService)` | cmd/server/stage2.go:247 | singleton／啟動步驟 | audit | W4 | 必須早於 H-7（`SetFailureReporter` 的閉包捕獲本單例）。且緊接的 `ReconcileOnStartup()` 回填重啟遺留的進行中事件——**不回填即成永久懸掛的失效事件**。 |
 | H-6 | hook:cmd/server/stage2.go:audit.ResetAuditFailureSingleton | bag 內 `service.ResetAuditFailureSingleton()` | cmd/server/stage2.go:250 | reset（釋放） | audit | W4 | 釋放時解單例；晚於它釋放的項目若仍呼叫 `Report()`，會建立新單例而洩漏一份服務圖。 |
@@ -551,9 +551,9 @@ G-106 已移除，永久保留歷史 ID：原為 `internal/api/oidc_redirect_all
 | H-21 | hook:cmd/server/stage2.go:audit.InitAlertMatcher | `service.InitAlertMatcher(repository.DB)` | cmd/server/stage2.go:444 | singleton／啟動步驟 | audit | W4 | 啟動即載入規則快取供 recorder 路徑比對；載入失敗不致命（無快取＝不告警）。**注意 `alert_matcher.go:203,205` 的寬鬆跳過**——4.7 明訂 nil sink 自檢不得沿用此寬鬆形態。 |
 | H-22 | hook:cmd/server/stage2.go:audit.ResetAlertMatcherSingleton | bag 內 `service.ResetAlertMatcherSingleton()` | cmd/server/stage2.go:449 | reset（釋放） | audit | W4 | 同 H-6 形態。 |
 | H-23 | hook:cmd/server/stage2.go:audit.InitAlertNotifier | `service.InitAlertNotifier(repository.DB, keyManager)` | cmd/server/stage2.go:459 | singleton／啟動步驟 | audit（依賴 keyvault） | W4 | 建單例並起推送 worker；**worker 啟動後即持有解密後的通道 URL／secret**（KEK 衍生材料）。必須晚於 H-2。 |
-| H-24 | hook:cmd/server/stage2.go:audit.StopAlertNotifierForRelease | bag 內 `service.StopAlertNotifierForRelease(alertNotifier)` | cmd/server/stage2.go:467 | reset＋zeroize（釋放） | audit | W4 | **三步順序是契約**（解單例 → 歸零通道明文 → 關佇列），且**呼叫端 SHALL 先停排程器**——`changeSecret`／`accessRequest` 兩個排程器登記於本項之後，LIFO 下必然先停；它們是唯二持有本物件直接參考（不經單例）的路徑。此順序若被打破，in-flight `Enqueue` 會對已關閉佇列 `send` 而 panic。**搬檔不得改動 bag 登記位置。** |
+| H-24 | hook:cmd/server/stage2.go:audit.StopAlertNotifierForRelease | bag 內 `service.StopAlertNotifierForRelease(alertNotifier)` | cmd/server/stage2.go:467 | reset（釋放） | audit | W4 | 只解除單例：之後經 `GetAlertNotifier()` 的取用端不再落到本物件。`changeSecret`／`accessRequest` 等排程器持有本物件的直接參考（不經單例），它們在第一階段停止，本項在第四階段釋放。本物件沒有常駐的 worker 或記憶體佇列（見 G-9），所以排程器若逾時未停，也不會寫入已關閉的佇列。 |
 | H-25 | hook:cmd/server/stage2.go:notificationChannelService.SetTransmissionPolicy | `notificationChannelService.SetTransmissionPolicy(transmissionPolicy)` | cmd/server/stage2.go:484 | setter 後綁定 | audit ← policy | W4 | 通知通道設定的傳輸政策閘。漏注入＝http 明文通道可被存檔。方向 audit→policy ✔（保留）。 |
-| H-26 | hook:cmd/server/stage2.go:exportSigning.ZeroizeForRelease | bag 內 `exportSigning.ZeroizeForRelease()` | cmd/server/stage2.go:512 | zeroize（釋放） | keyvault | W2 | 解密後常駐記憶體的 Ed25519 私鑰，與 KEK 同級。登記於 bag 第 10 位 ⇒ 早於 `keyManager`（第 2 位）釋放，**順序正確**（先歸零衍生材料、再歸零根材料）。反序不會 panic，但會留下「根已清、衍生仍在」的窗口。 |
+| H-26 | hook:cmd/server/stage2.go:exportSigning.ZeroizeForRelease | bag 內 `exportSigning.ZeroizeForRelease()` | cmd/server/stage2.go:512 | zeroize（釋放） | keyvault | W2 | 解密後常駐記憶體的 Ed25519 私鑰，與 KEK 同級。與 `keyManager` 同在第四階段，登記晚於它 ⇒ 早於它釋放，**順序正確**（先歸零衍生材料、再歸零根材料）。反序不會 panic，但會留下「根已清、衍生仍在」的窗口。 |
 | H-26b | hook:cmd/server/stage2.go:checkpointSigning.ZeroizeForRelease | bag 內 `checkpointSigning.ZeroizeForRelease()` | cmd/server/stage2.go:527 | zeroize（釋放） | keyvault | —（audit-checkpoint-chain 新增） | 同 H-26，但歸零的是**多版本**私鑰表：檢查點簽章鑰自始帶版本欄，記憶體同時持有歷史版本（供輪替後重驗歷史檢查點），只清 active 版本會把同樣能偽造歷史區間的舊版材料留在記憶體。登記於 bag 第 11 位 ⇒ 仍早於 `keyManager`（第 2 位）釋放。 |
 | H-27 | hook:cmd/server/stage2.go:assetService.SetHostKeyService | `assetService.SetHostKeyService(hostKeyService)` | cmd/server/stage2.go:547 | setter 後綁定 | asset | W6 | SSH 直連測試共用 TOFU。漏注入＝直連測試跳過 host key 驗證（中間人風險）。 |
 | H-28 | hook:cmd/server/stage2.go:userService.SetSubscriptionTerminator | `userService.SetSubscriptionTerminator(sshHandler.Monitor)` | cmd/server/stage2.go:554 | 反向後綁定（service ← 連線層） | identity ← 接入層 | W8 | **跨層方向由下往上**，且必須晚於 `sshHandler` 建構。監看與分享觀看不建 `sessions` 列，`SessionTerminator`（H-19）完全掃不到它們——漏注入＝解綁外部身分後唯讀訂閱仍存活，屬撤權不完整。 |
@@ -718,19 +718,20 @@ G-106 已移除，永久保留歷史 ID：原為 `internal/api/oidc_redirect_all
 | S-2 | singleton:internal/modules/keyvault/key_manager_service.go:InitKeyManager | `InitKeyManager(db, kek)` | internal/modules/keyvault/key_manager_service.go:76 | singleton 建立 | keyvault | W2 | 見 H-2。**DB-dependent 的金鑰表比對落在此處而非段 1**是刻意的（組態段須 DB-independent）；搬包不得改變此分界。 |
 | S-2b | singleton:internal/modules/keyvault/key_manager_service.go:InitKeyManagerWithBootstrap | `InitKeyManagerWithBootstrap(db, kek, hook)` | internal/modules/keyvault/key_manager_service.go:121 | singleton 建立 | keyvault | W2 | **委託拓撲與憑證改由介面管理時新增**，S-2 的實作本體（`InitKeyManager` 改為 hook＝nil 的轉呼叫）。hook 在 bootstrap 交易內執行，於是「首批金鑰落表」與「委託拓撲落庫」共用一次 commit。**順序敏感**：hook 落在金鑰列插入之後、commit 之前——提前則會在半套金鑰上寫拓撲，移出交易則回到半套殘留。金鑰表非空時帶 hook 進來一律 fail-close（`ErrBootstrapHookOnNonEmptyKeyTable`），不靜默略過。 |
 | S-3 | singleton:internal/modules/audit/audit_failure_service.go:InitAuditFailure | `InitAuditFailure(db, policy)` | internal/modules/audit/audit_failure_service.go:55 | singleton 建立 | audit ← policy | W4 | 見 H-5。方向 audit→policy ✔（保留）。 |
-| S-4 | singleton:internal/modules/audit/syslog_forwarder.go:InitSyslogForwarder | `InitSyslogForwarder(db)` | internal/modules/audit/syslog_forwarder.go:88 | singleton 建立 | audit | W4 | 見 H-7／H-8。 |
+| S-4 | singleton:internal/modules/audit/syslog_forwarder.go:InitSyslogForwarder | `InitSyslogForwarder(db)` | internal/modules/audit/syslog_forwarder.go:97 | singleton 建立 | audit | W4 | 見 H-7／H-8。 |
 | S-5 | singleton:internal/modules/audit/audit_integrity_service.go:InitAuditIntegrityVersioned | `InitAuditIntegrityVersioned(db, km)` | internal/modules/audit/audit_integrity_service.go:82 | singleton 建立 | audit ← keyvault | W4 | 見 H-9。內部呼叫 `registerAuditIntegrity(svc)` 寫 G-14。 |
 | S-6 | singleton:internal/modules/audit/alert_matcher.go:InitAlertMatcher | `InitAlertMatcher(db)` | internal/modules/audit/alert_matcher.go:55 | singleton 建立 | audit | W4 | 見 H-21。 |
 | S-7 | singleton:internal/modules/audit/alert_notifier.go:InitAlertNotifier | `InitAlertNotifier(db, codec)` | internal/modules/audit/alert_notifier.go:229 | singleton 建立＋worker 啟動 | audit ← keyvault | W4 | 見 H-23。**建立即啟動 worker**，故它同時是「具外部副作用的步驟」（`stage2.go:372` 前有 `CheckCancelStep`）。 |
 | S-8 | singleton:internal/modules/audit/stage2_release.go:ResetAuditFailureSingleton | `ResetAuditFailureSingleton()` | internal/modules/audit/stage2_release.go:27 | reset | audit | W4（§5.1 拆檔後留 audit） | 見 H-6。 |
 | S-9 | singleton:internal/modules/audit/stage2_release.go:ResetAuditIntegritySingleton | `ResetAuditIntegritySingleton()` | internal/modules/audit/stage2_release.go:36 | reset | audit | W4 | **函式註解即契約**：「呼叫端 SHALL 於此之前先 `model.SetAuditCreateHooks(nil, nil)`」。見 H-11／H-12。 |
-| S-10 | singleton:internal/modules/audit/stage2_release.go:StopAlertNotifierForRelease | `StopAlertNotifierForRelease(n)` | internal/modules/audit/stage2_release.go:56 | reset＋zeroize | audit | W4 | 見 H-24；三步順序與「呼叫端 SHALL 先停排程器」的 LIFO 前提都寫在函式註解內。 |
-| S-11 | singleton:internal/modules/audit/stage2_release.go:ResetAlertMatcherSingleton | `ResetAlertMatcherSingleton()` | internal/modules/audit/stage2_release.go:90 | reset | audit | W4 | 見 H-22。 |
-| S-12 | singleton:internal/modules/keyvault/release.go:KeyManagerService.ZeroizeForRelease | `(*KeyManagerService) ZeroizeForRelease()` | internal/modules/keyvault/release.go:28 | zeroize | **keyvault**（§5.1 改判：型別方法跟型別走） | W2（2.1 拆檔） | **逐位元組覆寫而非只丟參考**——切片內容可能仍被 `ciphers` 快取引用。後續要把本方法與 S-13 自 `stage2_release.go` 拆出歸 keyvault（Go 要求型別方法與型別同包）；**拆檔不得改變 bag 內的呼叫位置**（H-3）。 |
-| S-13 | singleton:internal/modules/keyvault/release.go:ExportSigningService.ZeroizeForRelease | `(*ExportSigningService) ZeroizeForRelease()` | internal/modules/keyvault/release.go:50 | zeroize | **keyvault**（§5.1 改判） | W2（2.1 拆檔） | 同 S-12（Ed25519 私鑰）；見 H-26 的釋放序說明。 |
-| S-16 | singleton:internal/modules/keyvault/release.go:CheckpointSigningService.ZeroizeForRelease | `(*CheckpointSigningService) ZeroizeForRelease()` | internal/modules/keyvault/release.go:68 | zeroize | keyvault | —（audit-checkpoint-chain 新增） | 同 S-13，但**逐版本**覆寫（`keys` 為 version→私鑰的表）並把 `activeVersion` 歸 0；見 H-26b。 |
+| S-10 | singleton:internal/modules/audit/stage2_release.go:StopAlertNotifierForRelease | `StopAlertNotifierForRelease(n)` | internal/modules/audit/stage2_release.go:43 | reset | audit | W4 | 見 H-24。 |
+| S-11 | singleton:internal/modules/audit/stage2_release.go:ResetAlertMatcherSingleton | `ResetAlertMatcherSingleton()` | internal/modules/audit/stage2_release.go:55 | reset | audit | W4 | 見 H-22。 |
+| S-12 | singleton:internal/modules/keyvault/release.go:KeyManagerService.ZeroizeForRelease | `(*KeyManagerService) ZeroizeForRelease()` | internal/modules/keyvault/release.go:31 | zeroize | **keyvault**（§5.1 改判：型別方法跟型別走） | W2（2.1 拆檔） | **逐位元組覆寫而非只丟參考**——切片內容可能仍被 `ciphers` 快取引用。後續要把本方法與 S-13 自 `stage2_release.go` 拆出歸 keyvault（Go 要求型別方法與型別同包）；**拆檔不得改變 bag 內的呼叫位置**（H-3）。 |
+| S-13 | singleton:internal/modules/keyvault/release.go:ExportSigningService.ZeroizeForRelease | `(*ExportSigningService) ZeroizeForRelease()` | internal/modules/keyvault/release.go:58 | zeroize | **keyvault**（§5.1 改判） | W2（2.1 拆檔） | 同 S-12（Ed25519 私鑰）；見 H-26 的釋放序說明。 |
+| S-16 | singleton:internal/modules/keyvault/release.go:CheckpointSigningService.ZeroizeForRelease | `(*CheckpointSigningService) ZeroizeForRelease()` | internal/modules/keyvault/release.go:82 | zeroize | keyvault | —（audit-checkpoint-chain 新增） | 同 S-13，但**逐版本**覆寫（`keys` 為 version→私鑰的表）並把 `activeVersion` 歸 0；見 H-26b。 |
 | S-14 | singleton:internal/modules/keyvault/post_unseal_migration.go:ResetPostUnsealQueueForTest | `ResetPostUnsealQueueForTest()` | internal/modules/keyvault/post_unseal_migration.go:159 | reset（測試專用） | keyvault | W2 | 測試重置佇列（G-60）。**跨包後測試取用不到即失效**；`post_unseal_guard_test.go:113` 依賴它做 `t.Cleanup`，該守衛本身是解封後遷移佇列的負向成員斷言。 |
 | S-15 | singleton:internal/modules/keyvault/post_unseal_migration.go:ResetPostUnsealRunCountsForTest | `ResetPostUnsealRunCountsForTest()` | internal/modules/keyvault/post_unseal_migration.go:77 | reset（測試專用） | keyvault | W2 | 同 S-14（重置 G-61）。 |
+| S-17 | singleton:internal/database/instance_guard.go:ResetInstanceGuardForTest | `ResetInstanceGuardForTest()` | internal/database/instance_guard.go:625 | reset（測試專用） | infra | —（測試夾具收尾） | 停掉 G-143 並回到尚未建立的狀態。**必須在用到該守衛的測試結束後才呼叫**：早了會讓仍在跑的測試失去守衛；漏了則確認過的覆寫留給同一行程之後的測試，完整啟動會多寫一筆告警與稽核。產品程式不呼叫。 |
 
 ---
 
@@ -754,7 +755,7 @@ G-106 已移除，永久保留歷史 ID：原為 `internal/api/oidc_redirect_all
 | ST-8 | step:postUnsealMigrations | `RegisterBuiltinPostUnsealMigrations` ＋ `RunPostUnsealMigrations` | cmd/server/stage2.go:312 | 啟動步驟 | keyvault | W1／W2 | **必須緊接在 ST-7 之後**（遷移會寫審計列）；本步驟前有 `CheckCancelStep`。 |
 | ST-9 | step:authService | `NewAuthServiceWithMFA` ＋ 3 個 setter | cmd/server/stage2.go:349 | 啟動步驟 | identity | W8 | 見 H-14／H-15／H-16。MFA TOTP secret 解密需 keyManager，故必須晚於 ST-1。 |
 | ST-10 | step:assetService | `NewAssetService(keyManager, …)` ＋ `SetTransmissionPolicy` | cmd/server/stage2.go:357 | 啟動步驟 | asset ← keyvault | W6 | 憑證加解密走信封 key manager，必須晚於 ST-1。 |
-| ST-10b | step:sharedDrive | `newSharedDrive(cfg.SharedDrive)` ＋ `Start` | cmd/server/stage2.go:580 | 啟動步驟 | 接入層 ← database（單實例守衛） | —（RDP 共用磁碟新增） | **必須早於 ST-11**：釋放為反序，`connectionRegistry.CloseAll` 先關閉全部連線，之後才刪除連線的目錄；順序反了會在圖形閘道仍在寫入時刪除。啟動時準備目錄並查一次空間，清除殘留在背景進行，只在持有單實例鎖且沒有其他實例時動不屬於自己的目錄。目錄不能用時不擋啟動。 |
+| ST-10b | step:sharedDrive | `newSharedDrive(cfg.SharedDrive)` ＋ `Start` | cmd/server/stage2.go:580 | 啟動步驟 | 接入層 ← database（單實例守衛） | —（RDP 共用磁碟新增） | **必須早於 ST-11**。釋放時 `connectionRegistry.CloseAll` 在第一階段先關閉全部連線，本項在第四階段才刪除連線的目錄；順序反了會在圖形閘道仍在寫入時刪除。啟動時準備目錄並查一次空間，清除殘留在背景進行，只在持有單實例鎖且沒有其他實例時動不屬於自己的目錄。目錄不能用時不擋啟動。 |
 | ST-11 | step:connectionRegistry | `proxy.NewConnectionRegistry()` | cmd/server/stage2.go:369 | 啟動步驟 | 接入層 | —（不動） | 必須早於 ST-12（SessionService 注入 registry）與 ST-13。釋放時 `CloseAll` 是實際收線的主力。 |
 | ST-12 | step:sessionService | `NewSessionService(registry)` | cmd/server/stage2.go:373 | 啟動步驟 | session | W9 | 必須晚於 ST-11；且必須早於 H-19／H-29／H-31 三個 terminator 注入。 |
 | ST-13 | step:reconciliationService | `NewSessionReconciliationService` ＋ `ReconcileStartup` | cmd/server/stage2.go:384 | 啟動步驟 | session | W9 | **啟動清掃必須在受理新連線之前**：重啟後不可能有存活連線，殘留 active 於此一次收斂（`backend_restart`）。晚於開服＝新連線與殘留混在一起無法區分。失敗不擋開服。 |
@@ -778,11 +779,11 @@ G-106 已移除，永久保留歷史 ID：原為 `internal/api/oidc_redirect_all
 | ST-25 | step:sshHandler | `sshproxy.NewHandler(...)` ＋ `TimeoutPolicy`／`RecordingFailClose`／`ConnectTokens`／`HostKeys` | cmd/server/stage2.go:561 | 啟動步驟 | 接入層 | —（不動；W10 契約收斂） | **`connHandler.ConnectTokens = sshHandler.ConnectTokens`（`:441`）使兩路徑共用同一 token manager**——簽發側 10 道／SSH 兌換 11 道／guacd 兌換 9 道閘序即架在此共用之上。**已知釋放缺口**：`MonitorHub`／`ShareManager`／`ConnectTokenManager` 與 `statsClients` 持有的活躍 `*ssh.Client` 皆無全量關閉入口（`stage2.go:446-448` 自陳，tasks 2.1a）。 |
 | ST-25k | step:keystrokeService | `session.NewKeystrokeService(...)` ＋ `StartReconciler` | cmd/server/stage2.go:978 | 啟動步驟 | session | —（鍵盤紀錄 A 段新增） | **必須在 `sshHandler`、`connHandler` 之後建構並注入其 `KeystrokeService` 欄位**（落點緊接 `mark("sshHandler")`）；早於 `retentionScheduler`（清理器經 `SetKeystrokeRetention` 取得它）。漏注入＝文字終端或圖形會話靜默不產生鍵盤紀錄與判定列，而轉發照常、無任何錯誤。 |
 | ST-26 | step:hostKeyService | `NewHostKeyService(db)` | cmd/server/stage2.go:562 | 啟動步驟 | asset | W6 | 於 ST-25 內建構但單獨 `mark`；SSH 與 SFTP 共用 TOFU。 |
-| ST-26d | step:sessionFiles | `newSessionFiles(...)` ＋ `SetSessionFiles` ＋ `Start` | cmd/server/stage2.go:1024 | 啟動步驟 | 接入層 ← audit／session／asset | —（圖形連線的檔案下載新增） | **必須晚於 ST-11、ST-15 與 ST-26**：釋放為反序，先中止下載並寫完結果，才關閉連線與審計；核對主機金鑰需要 hostKeyService。背景工作重試還沒寫成的結果，並在只有本實例連著資料庫時補記中斷的下載。 |
+| ST-26d | step:sessionFiles | `newSessionFiles(...)` ＋ `SetSessionFiles` ＋ `Start` | cmd/server/stage2.go:1024 | 啟動步驟 | 接入層 ← audit／session／asset | —（圖形連線的檔案下載新增） | **必須晚於 ST-11、ST-15 與 ST-26**：釋放時與 `connectionRegistry` 排在同一列、依登記的反序，先中止下載並寫完結果，才關閉連線，審計在下一階段關閉；核對主機金鑰需要 hostKeyService。背景工作重試還沒寫成的結果，並在只有本實例連著資料庫時補記中斷的下載。 |
 | ST-26c | step:hostAccountInventoryService | `asset.NewHostAccountInventoryService(...)` 與 `hostAccountInventory.RecoverInterrupted()` | cmd/server/stage2.go | 啟動步驟（建構加一次性收尾） | asset | —（主機帳號盤點，1.21.0 新增） | 建構盤點服務（登入身分來源為資產預設帳號，注入主機金鑰服務、政策服務、交易內審計落地面與系統告警落地面），隨即把殘留的未結束盤點列收為中斷並寫結束審計。**必須晚於 `hostKeyService`、`policyService`、`auditTxSink`、`systemAlertSink` 建構，且收尾必須早於任何發起**：收尾只收不在本行程工作登記表內的未結束列，路由在 `apiHandlers` 之後才掛載，所以正常啟動下收尾先於任何發起；若順序被改成收尾在路由之後或與發起並行，剛建立而尚未登記的 `queued` 列會被當成殘留收為中斷。落點在 `credentialRotationInterruptedRecovery` 之前（與改密排程無依賴）。收尾失敗只記日誌、不阻擋啟動（殘留列在同資產下次發起時由孤兒收尾處理）；工作池為行程內 goroutine，不登記 releaser（每筆自帶 `recover`，行程結束時未完成者由下次啟動收尾處理）。 |
 | ST-26b | step:credentialRotationInterruptedRecovery | `credentialRotations.RecoverInterruptedMembers()` | cmd/server/stage2.go:951 | 啟動步驟（一次性收束） | asset | —（憑證背景工作授權新增） | 服務重啟前停在「改密中」的輪替成員轉為「已送出未驗證」（遠端結果未知的保守狀態，候選保留、之後只驗證不下達），轉換與審計（AP-176）同交易、每台告警一次。**必須晚於 `credentialRotations` 建構與其 `WithStopNotifier`、早於 ST-27／ST-27b 的排程 `Start` 與 ST-29 路由**：三者都可能推進同一批成員，收束須在任何推進開始前做完。同一行程內仍持有該掛載互斥鎖的推進者（解封模式重建服務圖時前一份圖的推進）以 `TryLock` 跳過。查詢失敗只記日誌、不阻擋啟動；不登記 releaser（無常駐資源）。 |
-| ST-27 | step:changeSecretScheduler | plan／runner／scheduler ＋ `Start` | cmd/server/stage2.go:583 | 啟動步驟 | asset | W6 | 本步驟前有 `CheckCancelStep`。**排程器持有 `alertNotifier` 的直接參考（不經單例）**，故其 bag 登記必須晚於 alertNotifier（現況如此，LIFO 下先停排程器再停推送器）。**已知缺口**：`Stop` 不等 in-flight（tasks 2.1a）。 |
-| ST-27b | step:changeSecretRetryScheduler | `NewChangeSecretRetryScheduler` ＋ `Start`（重試執行器 `NewChangeSecretRetryRunner` 改在 ST-27 之前建構，供 H-351 的承接服務注入；建構無副作用） | cmd/server/stage2.go:1023 | 啟動步驟 | asset | —（change-secret-ssh-deepening 新增） | 未驗證候選憑證的重試排程。與 ST-27 分立：改密是使用者定義的 cron，重試是系統自身的可靠性機制，兩者節奏與失效語義不同。本步驟前有 `CheckCancelStep`；同樣持有 `alertNotifier` 直接參考，bag 登記晚於 alertNotifier（LIFO 下先停排程器再停推送器）。`cron.SkipIfStillRunning` 防重入。 |
+| ST-27 | step:changeSecretScheduler | plan／runner／scheduler ＋ `Start` | cmd/server/stage2.go:583 | 啟動步驟 | asset | W6 | 本步驟前有 `CheckCancelStep`。**排程器持有 `alertNotifier` 的直接參考（不經單例）**，收束時排程器在第一階段停止，推送器在第四階段釋放。`StopContext` 等進行中的一輪結束，等待的上限見 R-11。 |
+| ST-27b | step:changeSecretRetryScheduler | `NewChangeSecretRetryScheduler` ＋ `Start`（重試執行器 `NewChangeSecretRetryRunner` 改在 ST-27 之前建構，供 H-351 的承接服務注入；建構無副作用） | cmd/server/stage2.go:1023 | 啟動步驟 | asset | —（change-secret-ssh-deepening 新增） | 未驗證候選憑證的重試排程。與 ST-27 分立：改密是使用者定義的 cron，重試是系統自身的可靠性機制，兩者節奏與失效語義不同。本步驟前有 `CheckCancelStep`；同樣持有 `alertNotifier` 直接參考，停止的先後與 ST-27 相同。`cron.SkipIfStillRunning` 防重入。 |
 | ST-28 | step:accessRequestScheduler | consent／accessPolicy／accessRequest ＋ scheduler `Start` | cmd/server/stage2.go:637 | 啟動步驟 | authz ← policy | W7 | 同 ST-27 的排程器約束。本步內建構的 `accessPolicyService` 同時注入 `sshHandler.AccessPolicy`／`connHandler.AccessPolicy`（兌換點政策重查）——**兩階段閘序契約的關鍵注入點**。 |
 | ST-29 | step:apiHandlers | `buildRouteDeps(cfg, routeServices{...})` | cmd/server/stage2.go:702 | 啟動步驟 | 接入層 | —（不動） | **自陳「純建構＋依賴注入，無 I/O 副作用」**；H-32…H-42 全部落在此步內。`routeDeps` 契約：全部成員 SHALL 於 `registerRoutes` 之前完成建構與注入（`main.go:369`）。 |
 | ST-30 | step:retentionScheduler | `NewRetentionService` ＋ `NewRetentionScheduler` ＋ `Start` | cmd/server/stage2.go:782（迴圈） | 啟動步驟 | audit ← policy／session | W4 | 五個排程器由同一迴圈啟動，**各自於啟動前 `CheckCancelStep`**（每一個都是具外部副作用的步驟）。後續要把 `recording` 參數改 `RecordingReader` 窄介面（§3.6），建構子 2→3。 |
@@ -792,45 +793,52 @@ G-106 已移除，永久保留歷史 ID：原為 `internal/api/oidc_redirect_all
 | ST-34 | step:reconcileScheduler | `NewSessionReconciliationScheduler(reconciliationService)` ＋ `Start` | cmd/server/stage2.go:782（迴圈） | 啟動步驟 | session | W9 | 同 ST-30；依賴 ST-13。 |
 | ST-34b | step:checkpointScheduler | `NewCheckpointService` ＋ `NewCheckpointScheduler` ＋ `Start`（含 genesis 建立） | cmd/server/stage2.go:782（迴圈） | 啟動步驟 | audit ← keyvault | —（audit-checkpoint-chain 新增） | 同 ST-30 的迴圈約束。依賴 ST-24b（簽章鑰）、ST-6（syslogForwarder 為錨定出口）、ST-5（失效上報）。`Start` 內含 genesis 建立，失敗即啟動失敗——沒有 genesis 的排程器每輪 Tick 都會失敗，是「活著但什麼都沒保護」的靜默狀態。**封章為旁路批次工作**：本排程器停擺不影響審計寫入，只讓鏈尾未封窗口（誠實邊界 R5）變長。 |
 | ST-34c | step:chainVerifyScheduler | `NewChainVerifyService` ＋ `NewChainVerifyPolicyTuning` ＋ `NewChainVerifyScheduler` ＋ `Start` | cmd/server/stage2.go:782（迴圈） | 啟動步驟 | audit ← policy／keyvault | —（audit-chain-scheduled-verification 新增） | 同 ST-30 的迴圈約束。**必須晚於 ST-34b**：驗證的對象是封章產出的鏈，且兩者共用同一組 `checkpointVerifier`／`checkpointService` 實例——另建一份即等於拿另一套聚合算法驗封章的產物。依賴 ST-24b（簽章鑰，供依賴自檢）、ST-5（失效上報出口）、政策服務（三顆旋鈕現讀、不快取）。**與 ST-34b 相反，`Start` 不做任何前置建立**：鏈為空是驗證要回報的結論而非啟動失敗，在此建立或修補鏈上物件會讓驗證者同時成為被驗者的作者。**漏登記不產生任何錯誤**：鏈仍在、驗證頁的人工按鈕仍在，只是竄改再也不會有人被通知——證據存在卻無人知曉的靜默狀態，正是本 change 要消滅的形態。 |
-| ST-34c2 | step:offsiteUploader | `NewUploader` ＋ 條件式 `startOffsiteUploader()` | cmd/server/stage2.go:946（迴圈） | 啟動步驟 | offsite | —（evidence-offsite-storage 1.10） | 同 ST-30 的迴圈約束。**登記在 ST-34d 之前 ⇒ 停在它之後**（ResourceBag 反序釋放）：上傳 worker 讀 export 產物。**start 是條件式的**——無現行世代（設定表零列＝從未設定，或零現行世代＝已停用）時只記一行日誌、不建 goroutine，那正是「未設定＝行為完全不變」的機械保證所在；讀取現行世代失敗則 `return fail(...)`，**不得靜默當成未設定**（一次 DB 故障看起來像功能沒開，是三態 fail-close 要防的形態）。**首次於管理介面完成設定後即時啟動**：設定服務於寫入提交後呼叫 H-88 注入的回呼把 worker 拉起來，不需重啟。 |
+| ST-34c2 | step:offsiteUploader | `NewUploader` ＋ 條件式 `startOffsiteUploader()` | cmd/server/stage2.go:946（迴圈） | 啟動步驟 | offsite | —（evidence-offsite-storage 1.10） | 同 ST-30 的迴圈約束。**登記在 ST-34d 之前 ⇒ 停在它之後**（第一階段的同一列內依登記的反序停止）：上傳 worker 讀 export 產物。**start 是條件式的**——無現行世代（設定表零列＝從未設定，或零現行世代＝已停用）時只記一行日誌、不建 goroutine，那正是「未設定＝行為完全不變」的機械保證所在；讀取現行世代失敗則 `return fail(...)`，**不得靜默當成未設定**（一次 DB 故障看起來像功能沒開，是三態 fail-close 要防的形態）。**首次於管理介面完成設定後即時啟動**：設定服務於寫入提交後呼叫 H-88 注入的回呼把 worker 拉起來，不需重啟。 |
 | ST-34d | step:auditExportJobWorker | `NewAuditExportJobWorker` ＋ `Start` | cmd/server/stage2.go:844（迴圈） | 啟動步驟 | audit ← identity/authz（申請者重驗閉包） | —（workbench-clipboard-and-layout B2 新增） | 同 ST-30 的迴圈約束。**必須晚於 ST-33（apiHandlers）所依賴的匯出服務組裝**——worker 與 handler 共用同一個 `auditExportService` 實例（H-40/H-65 注入完成後才可啟動，否則打包出未簽章或缺剪貼簿內容的包）。`Start` 內含產物目錄建立（0700）與懸置 job 恢復（running→pending），恢復必須先於首輪領件。停止走資源袋（釋放序見 §7 摺疊註記）：**必須在 DB 關閉前停**，否則收尾週期對已關的 DB 寫狀態。**漏登記不產生任何錯誤**：job 永遠停在 pending、無人打包，發起端點照常受理——申請者看到的是永不完成的排隊，與「打包很慢」不可分辨。 |
-| ST-34e | step:rotationReportScheduler | `NewRotationReportScheduler` ＋ `SetReloader` ＋ `Start` | cmd/server/stage2.go:1042（迴圈） | 啟動步驟 | scheduler ← asset | —（rotation-evidence-report） | 登記在 ST-34d **之後**＝停在它之前：先讓建單那一側停下來，打包器才不會在收束途中又領到新件。 |
-| ST-34f | step:systemAlertOutboxWorker | `NewSystemAlertOutboxWorker(DB, keyManager)` ＋ `Start` | cmd/server/stage2.go:1343（迴圈） | 啟動步驟 | audit ← keyvault | —（系統安全告警新增） | 同 ST-30 的迴圈約束。**排在 starts 末位**：恢復封章（starts[0] 前置）先於所有 worker，還原後備份內未送完的佇列列此刻才續送；登記最晚＝LIFO 最先停，關機時等進行中的一筆結束（受投遞逾時約束），其餘未處理列留在資料庫待重啟續送。投遞語義至少一次，payload 帶佇列列編號供收端去重。 |
-| ST-34g | step:executorHostJobWorkers | `executorHostJobs.Start`（先 `RecoverInterrupted`，再啟動工作者） | cmd/server/stage2.go（迴圈） | 啟動步驟 | asset | —（專用帳號主機動作新增） | 同 ST-30 的迴圈約束。**必須晚於 ST-33（apiHandlers）**：工作服務與路由共用同一個專用帳號、測試登入與盤點服務。上次停在執行中的項目收束完成之前不認領——認領之後就分不出哪些是上次留下的；收束寫不進資料庫時持續重試，不阻擋啟動。登記最晚＝LIFO 最先停止認領，執行中的等一小段時間，等不到的由下次啟動收為中斷。 |
+| ST-34e | step:rotationReportScheduler | `NewRotationReportScheduler` ＋ `SetReloader` ＋ `Start` | cmd/server/stage2.go:1042（迴圈） | 啟動步驟 | scheduler ← asset | —（rotation-evidence-report） | 與 ST-34d、ST-34c2 排在同一列，登記在 ST-34d **之後**＝停在它之前：先讓建單那一側停下來，打包器才不會在收束途中又領到新件。等待進行中的一輪與到期的處理同 R-11。 |
+| ST-34f | step:systemAlertOutboxWorker | `NewSystemAlertOutboxWorker(DB, keyManager)` ＋ `Start` | cmd/server/stage2.go:1343（迴圈） | 啟動步驟 | audit ← keyvault | —（系統安全告警新增） | 同 ST-30 的迴圈約束。**排在 starts 末位**：恢復封章（starts[0] 前置）先於所有 worker，還原後備份內未送完的佇列列此刻才續送；收束時在第一階段停止，與其他背景工作同時，等進行中的一筆結束（受投遞逾時約束），其餘未處理列留在資料庫待重啟續送。投遞語義至少一次，payload 帶佇列列編號供收端去重。 |
+| ST-34g | step:executorHostJobWorkers | `executorHostJobs.Start`（先 `RecoverInterrupted`，再啟動工作者） | cmd/server/stage2.go（迴圈） | 啟動步驟 | asset | —（專用帳號主機動作新增） | 同 ST-30 的迴圈約束。**必須晚於 ST-33（apiHandlers）**：工作服務與路由共用同一個專用帳號、測試登入與盤點服務。上次停在執行中的項目收束完成之前不認領——認領之後就分不出哪些是上次留下的；收束寫不進資料庫時持續重試，不阻擋啟動。收束時在第一階段停止，與其他背景工作同時：立刻停止認領，執行中的等一小段時間，等不到的由下次啟動收為中斷。 |
 | ST-35 | step:metricsRefresher | `observability.StartRefresher(...)` | cmd/server/stage2.go:832 | 啟動步驟 | assembly ← observability | observability-lite（**取代 perfMonitor**） | **段 2 最後一步**，本步驟前有 `CheckCancelStep`；沿用原 `perfMonitor` 的位置與形態（可停止的背景任務），使啟停順序的變動面最小。刷新的是**查詢成本不對稱**的指標（活躍會話走 DB、錄影儲存量走檔案系統遍歷、未審閱告警走 DB 聚合）——**不可改為採集當下同步查詢**：採集間隔由外部 Prometheus 決定（可低至 15s），同步查詢等於讓外部設定直接放大本系統的 DB 與磁碟負載。停止函式以 `sync.Once` 保證冪等（B 模式每次解封建立新任務）。**前身 perfMonitor 連同 `internal/middleware/metrics.go` 整組退場**：其行程內延遲統計與新的 Prometheus middleware 落在同一個全域位置，留著即每個請求統計兩次；其「效能退化偵測」只 `log.Printf`（無人消費、容器重啟即失），正解是採集端對 histogram 設 alerting rule。 |
 
 ---
 
-## 7. 釋放登記序（`release:`，16 筆；列序＝登記序，**執行為 LIFO 反序**）
+## 7. 釋放登記序（`release:`，16 筆；列序＝登記序，**執行分四個階段**）
 
-> `seal.ResourceBag` 以**反序**釋放（`internal/seal/cancel.go:60` 起）：後建者通常依賴先建者
-> （排程器依賴服務、服務依賴 codec），先關依賴者才不會讓仍在跑的 worker 打到已釋放的物件。
-> 單項失敗或 panic 不中斷後續（`errors.Join` 聚合）；`Release` 冪等。
-> **本節列序即登記序**；下表最後一列最先被釋放。
+> 服務圖的收束分四個階段（`cmd/server/release_phases.go`），各階段共用呼叫端給的期限：
+>
+> 1. 停止背景工作與連線，等它們收完。各項同時進行；有先後約定的排在同一列，依登記的反序一個接一個停。
+> 2. 關閉審計服務，寫出佇列（R-7）。
+> 3. 收回金鑰：不再出借，並等借用者歸還。
+> 4. 依登記的反序釋放其餘資源，包括清除金鑰與衍生材料。每一項最多等到期限；期限已過時仍各有短暫時間做完，清除金鑰不會被略過。
+>
+> 屬於第四階段的項目列在 `releasedAfterKeys()`；R-7 在第二階段，其餘都在第一階段。
+> 單項失敗、逾時或 panic 不中斷後續（`errors.Join` 聚合）；`Release` 冪等。
+> **本節列序即登記序**。理由欄所說的反序，適用於第四階段與第一階段有先後約定的項目；
+> 第一階段的其他項目同時停止，彼此沒有先後。
 
 | ID | 錨點鍵 | 項目 | file:line | 類別 | 所屬模組 | 落地階段 | 順序敏感理由 |
 |---|---|---|---|---|---|---|---|
-| R-1 | release:cmd/server/sealwire.go:sealJournalReplay | 等待封印期 journal 回灌結束 | cmd/server/sealwire.go:435 | 停止步驟（等待點） | assembly ← sealjournal／audit | —（不動） | **刻意最後登記 ⇒ LIFO 下最先被等待**：稍後才收的審計服務（R-7）此時仍在，回灌中的列不會落空。**且先登記等待點、再起 goroutine**——反序會留下「已在跑但還沒有人等得到」的窗口（實測形態是測試偶發「TempDir RemoveAll: directory not empty」）。註：本項於 `publishStage2` 內登記，故在 B 模式解封路徑上其登記時點晚於 R-2…R-13 全部。 |
-| R-local-KEK | release:cmd/server/stage2.go:localKEK | `owner.Destroy()` | cmd/server/stage2.go | zeroize after borrowers and derived keys | assembly | runtime seal | Register before keyManager so LIFO releases the raw local KEK last. Reversing this order would overwrite material while key-dependent cleanup remains in progress. |
-| R-14 | release:cmd/server/stage2.go:vaultClient | `vaultOwner.Close()` | cmd/server/stage2.go:201 | cancel renewal and wait | assembly ← vaulttransit | Vault lifecycle | 登記於 localKEK 之後、keyManager 之前；LIFO 先排空借用服務與 keyManager，再關閉共用 client，原始 local KEK 最後歸零。部分建構失敗同樣由 ResourceBag 收束。 |
-| R-2 | release:cmd/server/stage2.go:keyManager | `keyManager.ZeroizeForRelease()` | cmd/server/stage2.go:185 | zeroize | keyvault | W2 | **第 3 個登記 ⇒ 倒數第 3 個執行**（其後僅共用 Vault client 與原始 local KEK）。全部 KEK 衍生材料的持有者都排在它之後登記（故先釋放），此序不可反轉：先歸零根材料會讓仍在收束的推送器無法解密其持有的通道明文（雖然它是覆寫記憶體而非需要解密，但 `ciphers` 快取被清空後任何殘留解密路徑即失敗）。 |
+| R-1 | release:cmd/server/sealwire.go:sealJournalReplay | 等待封印期 journal 回灌結束 | cmd/server/sealwire.go:509 | 停止步驟（等待點） | assembly ← sealjournal／audit | —（不動） | **在第一階段等待**：審計服務（R-7）在第二階段才關閉，回灌中的列不會落空。**且先登記等待點、再起 goroutine**——反序會留下「已在跑但還沒有人等得到」的窗口（實測形態是測試偶發「TempDir RemoveAll: directory not empty」）。註：本項於 `publishStage2` 內登記，故在 B 模式解封路徑上其登記時點晚於 R-2…R-13 全部。 |
+| R-local-KEK | release:cmd/server/stage2.go:localKEK | `owner.Destroy()` | cmd/server/stage2.go | zeroize after borrowers and derived keys | assembly | runtime seal | Register before keyManager so phase 4, which releases in reverse registration order, releases the raw local KEK last. Reversing this order would overwrite material while key-dependent cleanup remains in progress. |
+| R-14 | release:cmd/server/stage2.go:vaultClient | `vaultOwner.Close()` | cmd/server/stage2.go:201 | cancel renewal and wait | assembly ← vaulttransit | Vault lifecycle | 登記於 localKEK 之後、keyManager 之前；第四階段依登記的反序，先釋放借用服務與 keyManager，再關閉共用 client，原始 local KEK 最後歸零。部分建構失敗同樣由 ResourceBag 收束。 |
+| R-2 | release:cmd/server/stage2.go:keyManager | `keyManager.ZeroizeForRelease()` | cmd/server/stage2.go:185 | zeroize | keyvault | W2 | **第 3 個登記 ⇒ 第四階段倒數第 3 個執行**（其後僅共用 Vault client 與原始 local KEK）。全部 KEK 衍生材料的持有者都排在它之後登記（故先釋放），此序不可反轉：先歸零根材料，會留下「根已清、衍生仍在」的窗口。金鑰在第三階段就不再出借，本項負責覆寫記憶體中的材料；第三階段仍有借用者未歸還時，第四階段留待下一次收束。 |
 | R-3 | release:cmd/server/stage2.go:auditFailureService | `ResetAuditFailureSingleton()` | cmd/server/stage2.go:249 | reset | audit | W4 | 晚於它釋放的項目若仍呼叫 `Report()` 會重建單例而洩漏一份圖。 |
-| R-4 | release:cmd/server/stage2.go:syslogForwarder | `syslogForwarder.Stop()` | cmd/server/stage2.go:270 | 停止步驟 | audit | W4 | **必須晚於 R-5 執行**（＝早於 R-5 登記）：R-5 解除 `auditPublishHook` 之後才停轉發器，否則已解 hook 但轉發器仍在跑的窗口內，佇列中的列無人消費。現況登記序 R-4 → R-5 ⇒ 執行序 R-5 → R-4，**正確**。 |
+| R-4 | release:cmd/server/stage2.go:syslogForwarder | `syslogForwarder.Stop()` | cmd/server/stage2.go:415 | 停止步驟 | audit | W4 | **必須晚於 R-5 執行**（＝早於 R-5 登記）：R-5 解除 `auditPublishHook` 之後才停轉發器，否則已解 hook 但轉發器仍在跑的窗口內，佇列中的列無人消費。現況登記序 R-4 → R-5 ⇒ 執行序 R-5 → R-4，**正確**。停止時先讓手上這一筆送完；目的地沒有回應就中斷連線，只記日誌，不算收束失敗。 |
 | R-5 | release:cmd/server/stage2.go:auditIntegrity | `SetAuditCreateHooks(nil, nil)` ＋ `ResetAuditIntegritySingleton()` | cmd/server/stage2.go:288 | hook 解除＋reset | audit | W4 | **同一個閉包內兩步的順序是契約**（先解 hook、後解單例）；見 H-11／H-12／S-9。 |
-| R-5b | release:cmd/server/stage2.go:sharedDrive | `sharedDrive.Shutdown(ctx)` | cmd/server/stage2.go:577 | 停止步驟 | 接入層 | —（RDP 共用磁碟新增） | **必須晚於 R-6 執行**（＝早於 R-6 登記）：連線都關閉後，才刪除仍登記的連線目錄。期限內做不完的留給下次啟動清除，不擋關機。 |
-| R-6 | release:cmd/server/stage2.go:connectionRegistry | `registry.CloseAll()` | cmd/server/stage2.go:365 | 停止步驟 | 接入層 | —（不動） | 實際收線的主力（ST-25 的三個持有者無全量關閉入口）。必須晚於全部會寫審計的路徑釋放？**否**——現況登記於第 6 位，執行序在 R-7…R-13 之後，即**連線先於審計服務關閉**，這是正確方向：仍在處理中的連線可能還會產生審計列。 |
-| R-7 | release:cmd/server/stage2.go:auditService | `auditService.Shutdown(ctx)` | cmd/server/stage2.go:403 | 停止步驟（flush） | audit | W4 | **審計 worker pool 的 flush 點**。執行序上晚於 R-8…R-13（排程器、推送器、簽章）而早於 R-6（連線）——即「先停產生者、再 flush 審計、最後收連線」的相反：現況是連線最後關。**此處為已知的排序張力**：`main.go:212` 以「關 HTTP server → 再收束段 2 資源」的更外層順序保證請求已停，故 bag 內的相對序不影響 HTTP 路徑的審計；但**協議連線（WS）不經 HTTP Shutdown**，理論上存在「auditService 已 flush、連線仍在寫審計」的窗口（見 §10 風險 3）。 |
+| R-5b | release:cmd/server/stage2.go:sharedDrive | `sharedDrive.Shutdown(ctx)` | cmd/server/stage2.go:577 | 停止步驟 | 接入層 | —（RDP 共用磁碟新增） | **必須晚於 R-6 執行**：連線在第一階段關閉，本項在第四階段才刪除仍登記的連線目錄。期限內做不完的留給下次啟動清除，不擋關機。 |
+| R-6 | release:cmd/server/stage2.go:connectionRegistry | `registry.CloseAll()` | cmd/server/stage2.go:365 | 停止步驟 | 接入層 | —（不動） | 實際收線的主力（ST-25 的三個持有者無全量關閉入口）。**必須早於 R-7（審計）執行**：連線收尾時還會寫審計列。在第一階段執行，排在 R-10d（檔案下載）之後；關閉連線之後，再等 WebSocket 的處理程序返回，最多 1 秒。 |
+| R-7 | release:cmd/server/stage2.go:auditService | `auditService.Shutdown(ctx)` | cmd/server/stage2.go:403 | 停止步驟（flush） | audit | W4 | **審計 worker pool 的 flush 點**，單獨構成第二階段。必須晚於全部會寫審計的背景工作與連線（第一階段），它們收尾時寫的列才進得了佇列；必須早於收回金鑰（第三階段），佇列中的列才簽得了章。第一階段提早到期，為寫出佇列留時間。 |
 | R-8 | release:cmd/server/stage2.go:alertMatcher | `ResetAlertMatcherSingleton()` | cmd/server/stage2.go:448 | reset | audit | W4 | 同 R-3 形態。 |
-| R-9 | release:cmd/server/stage2.go:alertNotifier | `StopAlertNotifierForRelease(alertNotifier)` | cmd/server/stage2.go:466 | reset＋zeroize＋停止 | audit | W4 | **必須晚於 R-11／R-12 執行**（＝早於它們登記）：兩個排程器是唯二持有本物件直接參考的路徑，未先停即 in-flight `Enqueue` 對已關閉佇列 `send` 而 panic。現況登記序 R-9 → R-11 → R-12 ⇒ 執行序 R-12 → R-11 → R-9，**正確**（函式註解明文依賴此 LIFO 前提）。 |
-| R-10 | release:cmd/server/stage2.go:exportSigning | `exportSigning.ZeroizeForRelease()` | cmd/server/stage2.go:511 | zeroize | keyvault | W2 | 執行序早於 R-2（keyManager），即先歸零衍生材料、再歸零根材料。 |
+| R-9 | release:cmd/server/stage2.go:alertNotifier | `StopAlertNotifierForRelease(alertNotifier)` | cmd/server/stage2.go:466 | reset | audit | W4 | **必須晚於 R-11／R-11b／R-12 執行**：這些排程器持有本物件的直接參考。它們在第一階段停止並等進行中的一輪結束，本項在第四階段釋放，先後由階段保證。解除單例的內容見 H-24。 |
+| R-10 | release:cmd/server/stage2.go:exportSigning | `exportSigning.ZeroizeForRelease()` | cmd/server/stage2.go:511 | zeroize | keyvault | W2 | 與 R-2（keyManager）同在第四階段，登記晚於它 ⇒ 執行早於它，即先歸零衍生材料、再歸零根材料。 |
 | R-10b | release:cmd/server/stage2.go:checkpointSigning | `checkpointSigning.ZeroizeForRelease()` | cmd/server/stage2.go:526 | zeroize | keyvault | —（audit-checkpoint-chain 新增） | 同 R-10：執行序早於 R-2（keyManager），先歸零衍生材料再歸零根材料。與 R-10 的相對序無約束（兩把鑰互不依賴）。 |
 | R-10c | release:cmd/server/stage2.go:keystrokeService | `keystrokeCancel()` | cmd/server/stage2.go:974 | 停止步驟 | session | —（鍵盤紀錄 A 段新增） | 停止對帳迴圈。各會話的紀錄在會話收尾時由 handler 自行 `Close`，不依賴此處；登記於 `checkpointSigning` 之後、`changeSecretScheduler` 之前。 |
-| R-10d | release:cmd/server/stage2.go:sessionFiles | `sessionFiles.Shutdown(ctx)` | cmd/server/stage2.go:1026 | 停止步驟（flush） | 接入層 | —（圖形連線的檔案下載新增） | **必須早於 R-7（審計）與 R-6（連線）執行**（＝晚於它們登記）：中止進行中的下載、停止背景工作，並最後一次重試還沒寫成的結果。寫不成的留給下次啟動補記為結果不確定，不擋關機。 |
-| R-11 | release:cmd/server/stage2.go:changeSecretScheduler | `changeSecretScheduler.Stop()` | cmd/server/stage2.go:579 | 停止步驟 | asset | W6 | 見 R-9。**已知缺口**：`Stop` 不等 in-flight（tasks 2.1a）。 |
-| R-11b | release:cmd/server/stage2.go:changeSecretRetryScheduler | `changeSecretRetryScheduler.Stop()` | cmd/server/stage2.go:598 | 停止步驟 | asset | —（change-secret-ssh-deepening 新增） | 見 R-9：登記晚於 R-9（alertNotifier）⇒ 執行早於它。**已知缺口同 R-11**：`Stop` 不等 in-flight。 |
+| R-10d | release:cmd/server/stage2.go:sessionFiles | `sessionFiles.Shutdown(ctx)` | cmd/server/stage2.go:1026 | 停止步驟（flush） | 接入層 | —（圖形連線的檔案下載新增） | **必須早於 R-7（審計）與 R-6（連線）執行**：與 R-6 排在同一列，登記晚於它 ⇒ 先停；審計在下一階段關閉。中止進行中的下載、停止背景工作，並最後一次重試還沒寫成的結果。寫不成的留給下次啟動補記為結果不確定，不擋關機。 |
+| R-11 | release:cmd/server/stage2.go:changeSecretScheduler | `changeSecretScheduler.StopContext(ctx)` | cmd/server/stage2.go:1121 | 停止步驟 | asset | W6 | 見 R-9。`StopContext` 停止排程並等進行中的一輪結束，最多 5 秒，且不超過第一階段的期限。到期仍未結束時只記日誌，不算收束失敗（見 §10 風險 2）：一輪要等多久取決於對方主機，不能因此讓封存失敗而無法再解封。 |
+| R-11b | release:cmd/server/stage2.go:changeSecretRetryScheduler | `changeSecretRetryScheduler.StopContext(ctx)` | cmd/server/stage2.go:1150 | 停止步驟 | asset | —（change-secret-ssh-deepening 新增） | 見 R-9：第一階段停止，早於 R-9（alertNotifier）。等待進行中的一輪、期限與到期的處理同 R-11。 |
 | R-12 | release:cmd/server/stage2.go:accessRequestScheduler | `accessRequestScheduler.Stop()` | cmd/server/stage2.go:633 | 停止步驟 | authz | W7 | 見 R-9。 |
-| R-12b | release:cmd/server/stage2.go:recordingTokenVersionListener | `unregisterRecordingTokenListener()` | cmd/server/stage2.go:1194 | 解除登記 | assembly（不搬） | —（保留下限 1.18.0 新增） | 解除錄影票管理器在權限版本提交後通知上的登記。登記於 `apiHandlers` 步驟（晚於 R-12、早於迴圈排程器）＝ LIFO 下在排程器停止之後、R-12 之前解除。漏解除：重新解封建新服務圖後，舊管理器仍收通知並以舊圖的資料庫句柄重驗，屬資源洩漏。 |
-| R-13 | release:cmd/server/stage2.go:metricsRefresher | `stopRefresher()` | cmd/server/stage2.go:880 | 停止步驟 | assembly | observability-lite（**取代 perfMonitor**） | 最後登記的 stage2 項 ⇒ 最先執行（R-1 除外，其登記更晚）。以 `sync.Once` 保證 `close(stop)` 冪等。**先停刷新再收服務**：反序會讓刷新任務在 DB 連線池已關後仍發查詢，產出一串無意義的錯誤日誌淹掉真正的關機失敗訊息。 |
+| R-12b | release:cmd/server/stage2.go:recordingTokenVersionListener | `unregisterRecordingTokenListener()` | cmd/server/stage2.go:1194 | 解除登記 | assembly（不搬） | —（保留下限 1.18.0 新增） | 解除錄影票管理器在權限版本提交後通知上的登記。登記於 `apiHandlers` 步驟（晚於 R-12、早於迴圈排程器）；收束時在第一階段解除，與排程器沒有先後約定。漏解除：重新解封建新服務圖後，舊管理器仍收通知並以舊圖的資料庫句柄重驗，屬資源洩漏。 |
+| R-13 | release:cmd/server/stage2.go:metricsRefresher | `stopRefresher()` | cmd/server/stage2.go:880 | 停止步驟 | assembly | observability-lite（**取代 perfMonitor**） | 在第一階段停止，等進行中的刷新結束。以 `sync.Once` 保證 `close(stop)` 冪等。**先停刷新再收服務**：反序會讓刷新任務在 DB 連線池已關後仍發查詢，產出一串無意義的錯誤日誌淹掉真正的關機失敗訊息。 |
 
 ---
 
@@ -841,7 +849,7 @@ G-106 已移除，永久保留歷史 ID：原為 `internal/api/oidc_redirect_all
 | SD-1a | shutdown:進行中的下載 | `interruptDownloads(machine)` → `sessionFiles.Interrupt` | cmd/server/main.go:256 | 停止步驟 | assembly | —（圖形連線的檔案下載新增） | **必須早於關閉兩個監聽的步驟**：等待請求結束的步驟會等到下載傳完，一個大檔案或停讀的客戶端就會用完整段期限並以非零碼結束。沒有解封時直接返回。 |
 | SD-1 | shutdown:解封端點獨立監聽 | `sealSrv.Shutdown` | cmd/server/main.go:218 | 停止步驟 | assembly（不搬） | —（不動） | 僅 B 模式且設 `SEAL_UNSEAL_BIND_ADDR` 時存在。先關隔離監聽再關主監聽。 |
 | SD-2 | shutdown:主監聽 | `srv.Shutdown` | cmd/server/main.go:221 | 停止步驟 | assembly（不搬） | —（不動） | **順序不可倒**（`main.go:212` 明文）：仍在處理中的請求可能還會產生審計列，故 HTTP 必須先關、再收束段 2 資源。 |
-| SD-3 | shutdown:段 2 資源 | `shutdown(ctx)` → `graph.Release(ctx)`／B 模式另含 `machine.WaitCleanup()` ＋ `journal.Close()` | cmd/server/main.go:282 | 停止步驟 | assembly（不搬） | —（不動） | 觸發 §7 的 LIFO 釋放。**單步失敗不中斷後續**（跳過剩下的收束會讓資源永久洩漏），但失敗不得被吞掉——回傳非零碼供 supervisor／CI 觀察（`runShutdown`，`main.go:373`）。B 模式的 `journal.Close()` 必須最後：封印期留痕在服務圖收束期間仍可能寫入。收尾預算分兩段：前兩步的監聽收束共用 **5 秒**（`listenerShutdownTimeout`，`main.go:343`）；本步另有 **保底 4 秒**（`resourceShutdownFloor`，`main.go:347`），期限取「監聽段原期限」與「now＋保底」的較晚者、從 Background 派生而非從監聽段 ctx 派生（`resourceShutdownContext`，`main.go:355`）——監聽段吃光預算時，本步（含審計佇列排空）仍有時間；最壞總時長約 9 秒。 |
+| SD-3 | shutdown:段 2 資源 | `shutdown(ctx)` → `graph.Release(ctx)`／B 模式另含 `machine.WaitCleanup()` ＋ `journal.Close()` | cmd/server/main.go:282 | 停止步驟 | assembly（不搬） | —（不動） | 觸發 §7 的四階段收束。**單步失敗不中斷後續**（跳過剩下的收束會讓資源永久洩漏），但失敗不得被吞掉——回傳非零碼供 supervisor／CI 觀察（`runShutdown`，`main.go:373`）。B 模式的 `journal.Close()` 必須最後：封印期留痕在服務圖收束期間仍可能寫入。收尾預算分兩段：前兩步的監聽收束共用 **5 秒**（`listenerShutdownTimeout`，`main.go:343`）；本步另有 **保底 4 秒**（`resourceShutdownFloor`，`main.go:347`），期限取「監聽段原期限」與「now＋保底」的較晚者、從 Background 派生而非從監聽段 ctx 派生（`resourceShutdownContext`，`main.go:355`）——監聽段吃光預算時，本步（含審計佇列排空）仍有時間；最壞總時長約 9 秒。 |
 
 ---
 
@@ -863,11 +871,11 @@ B 模式每次解封都重建一次完整服務圖（`seal.Machine` 的 `Stage2`
 | 層次 | 位置 | 相對序要求 |
 |---|---|---|
 | 請求載荷 | `api.SealUnsealPayload.Zeroize`（`internal/api/seal_payload.go:297`）、`rewrapPayload.Zeroize`（`key_rewrap_payload.go:97`） | `defer` 於解碼後立即登記（`sealwire.go:269`、`key_management_handler.go:283`）——**材料離開臨界區之前**。 |
-| 衍生材料 | `ExportSigningService.ZeroizeForRelease`（S-13，release 第 10 位登記）／`StopAlertNotifierForRelease` 內的通道明文置空（S-10，第 9 位） | **必須早於根材料執行**（LIFO 下＝晚於根材料登記）。現況正確。 |
-| 根材料 | `KeyManagerService.ZeroizeForRelease`（S-12，release 第 2 位登記 ⇒ 倒數第 2 執行） | 逐位元組覆寫 `keys`／清空 `ciphers`／`active`／`kek`。**只丟參考不夠**——切片內容可能仍被 `ciphers` 快取引用。 |
+| 衍生材料 | `ExportSigningService.ZeroizeForRelease`（S-13，R-10）／`CheckpointSigningService.ZeroizeForRelease`（R-10b） | **必須早於根材料執行**：同在第四階段，登記晚於根材料 ⇒ 先執行。現況正確。 |
+| 根材料 | `KeyManagerService.ZeroizeForRelease`（S-12，R-2；第四階段倒數第 3 個執行） | 逐位元組覆寫 `keys`／清空 `ciphers`／`active`／`kek`。**只丟參考不夠**——切片內容可能仍被 `ciphers` 快取引用。 |
 
-**誠實邊界**：`string` 不可覆寫，通道 URL／secret 的「歸零」實際是「不再持有參考」
-（`stage2_release.go:70` 與 `api.SealUnsealPayload.Zeroize` 同一條界線）。本檔如實記載，
+**誠實邊界**：`string` 不可覆寫，以字串保存的機密只能做到「不再持有參考」
+（`api.SealUnsealPayload.Zeroize` 與通知通道清單同一條界線，後者隨物件回收）。本檔如實記載，
 不宣稱記憶體已被抹除。
 
 ### 9.3 封印狀態機的 reset 語義
@@ -886,7 +894,7 @@ B 模式每次解封都重建一次完整服務圖（`seal.Machine` 的 `Stage2`
 ### 9.4 journal 的 reset／關閉序
 
 1. 段 1 開監聽前建立（`stage1.go:231`）：**建立失敗即不得開放監聽**，不受任何 feature flag 控制。
-2. 解封成功後回灌（`startSealJournalReplay`，登記為 release R-1 ⇒ 最先被等待）。
+2. 解封成功後回灌（`startSealJournalReplay`，登記為 release R-1；收束的第一階段等它結束）。
 3. 行程收尾：`machine.WaitCleanup()` → `journal.Close()`（`main.go:117-120`），**在服務圖 Release 之後**。
 
 ---
@@ -896,8 +904,8 @@ B 模式每次解封都重建一次完整服務圖（`seal.Machine` 的 `Stage2`
 | # | 缺口 | 證據 | 影響 | 處置 |
 |---|---|---|---|---|
 | 1 | `sshHandler` 的 `MonitorHub`／`ShareManager`／`ConnectTokenManager` 與 `statsClients` 持有的活躍 `*ssh.Client` **無全量關閉入口**，故 ST-25 未登記任何 releaser | `cmd/server/stage2.go:463-448` 自陳 | B 模式每次解封殘留一份；行程收尾靠行程結束兜底 | 全量關閉入口另案處理，不在本表登記範圍；**不登記空 releaser**（空 releaser 會讓 bag 看起來完整而製造假安全感） |
-| 2 | `changeSecretScheduler.Stop()` **不等 in-flight**；各 `Stop()` 的冪等性未統一 | `internal/modules/audit/stage2_release.go:19-20` 自陳 | 收束逾時後仍可能有改密作業在跑 | 同上，另案處理 |
-| 3 | `auditService.Shutdown`（R-7）執行序早於 `connectionRegistry.CloseAll`（R-6） | §7 R-6／R-7 | HTTP 路徑由 `main.go:212` 的外層順序保證；**協議連線（WS）不經 HTTP Shutdown**，理論上存在「審計已 flush、連線仍在寫」的窗口 | 只登記、不改動（改動屬行為變更）。「完整啟動 → 注入失敗回滾 → 反向關閉」的整合測試（`cmd/server/lifecycle_startup_shutdown_test.go`）SHALL 涵蓋此序，若實測有列遺失即升為缺陷 |
+| 2 | 背景工作的停止等待有期限；各 `Stop()` 的冪等性未統一 | `cmd/server/release_phases.go`（`stopWithin`）；`internal/seal/cancel.go`（`ResourceBag`） | 背景工作停止時會等進行中的一輪結束，但超過期限就不再等，那一輪可能在行程結束時中斷 | 改密、改密重試、定期報告與主機工作逾時只記日誌，停止服務與封存照常完成；其他項目逾時會回報，停止服務以非零碼結束，封存則停在故障狀態、要重新啟動才能解封。交易內的審計與業務狀態同進退；中斷的輪替成員與主機工作由下次啟動復原（ST-26b、ST-34g）。冪等性由 `ResourceBag` 保證每一項只釋放一次，不依賴各 `Stop()` |
+| 3 | 在管理介面封存時，先收回金鑰、再收束服務圖，與正常關閉的四個階段不同 | `internal/seal/runtime_seal.go`；§7 | 封存當下還在佇列中（寫入間隔使一列最久約 6 秒才落庫，含登入與瀏覽）、或由進行中的工作在收尾時寫入的審計列，會寫入資料庫但沒有簽章，並留下警告日誌。正常關閉不受影響：連線與背景工作先收完，佇列在收回金鑰之前寫出 | 在沒有其他人使用、也沒有進行中的工作時封存，並在開啟頁面後先等 10 秒。調整封存的順序涉及金鑰生命週期的約定，另案處理。正常關閉的順序由 `cmd/server/release_phases_test.go`、`cmd/server/release_wiring_test.go` 與 `cmd/server/release_host_job_audit_test.go` 涵蓋；封存時改密未結束由 `cmd/server/release_seal_stalled_round_test.go` 涵蓋 |
 | 4 | 本 manifest 的守衛**只驗結構與順序，不驗執行期真的按此序跑** | 守衛設計 | 例如 `mark()` 被刪除但服務仍建構，守衛看不到 | 由 `stage2ServiceInventory` ⇄ `appGraph.ServiceNames()` 的既有比對，加上 `cmd/server/lifecycle_startup_shutdown_test.go` 的啟停整合測試共同承擔 |
 | 5 | 跨包 `init()` 順序**在 Go 中由 import 圖決定**，本守衛無法斷言 | Go 語言語義 | I-3／I-4／I-5 拆包後若消費者包與定義包無 import 關係，順序未定義 | 依賴矩陣（§3.2）本身即約束，policy 的依賴矩陣須維持全 ✗ |
 | 6 | 本檔以 `file:line` 為人讀定位，行號會漂移 | — | 誤導風險 | 守衛只比對錨點鍵；每次搬遷收尾時 SHALL 以 `LIFECYCLE_DUMP=1` 重生行號（見 §0.4） |
@@ -907,13 +915,14 @@ B 模式每次解封都重建一次完整服務圖（`seal.Machine` 的 `Stage2`
 1. **H-10 `model.SetAuditCreateHooks` 的註冊時點**（ST-7）。之前寫出的審計列 HMAC 為空且不進
    syslog tee，而驗章端會把空章列當成上線前的歷史列——**失敗形態是「更安靜」而非更吵**。
    既有守衛只釘「同檔、先於遷移呼叫」，不釘「先於全部審計寫入」。
-2. **R-9 `StopAlertNotifierForRelease` 依賴 LIFO 的隱含前提**。「呼叫端 SHALL 先停排程器」
-   這件事**沒有任何程式碼強制**，它成立僅因為兩個排程器碰巧登記在推送器之後。
-   任何一次搬遷移動 bag 的登記位置都會靜默破壞它，症狀是收束時 panic（尚可見）或
-   in-flight 告警遺失（不可見）。
-3. **R-2 `keyManager.ZeroizeForRelease` 相對其他釋放項的位置**。它是「封印」在記憶體層面
-   唯一的實體動作；若被移到更晚登記（＝更早執行），被丟棄的服務圖在其餘收束期間仍持有可用
-   codec，「封印」退化為路由層的假象——而這條路徑上沒有任何測試會變紅。
+2. **背景工作相對收回金鑰的先後**（§7 第一階段與第三階段）。工作收尾時還會寫審計，
+   收回金鑰之後寫的列簽不了章。先後由 `cmd/server/release_phases.go` 保證，不依賴登記位置：
+   不在 `releasedAfterKeys()` 的項目一律在第一階段停止。把會寫審計或需要金鑰的工作加進
+   那張清單，就會破壞這個先後；由 `cmd/server/release_phases_test.go` 與
+   `cmd/server/release_host_job_audit_test.go` 涵蓋。
+3. **R-2 `keyManager.ZeroizeForRelease` 相對其他第四階段項目的位置**。它是「封印」在記憶體層面
+   覆寫根材料的動作。持有衍生材料的項目必須登記在它之後（＝先釋放）；若登記在它之前，
+   根材料已清而衍生材料仍在。登記序由 `TestLifecycleManifestOrderedSequencesMatch` 釘住。
 
 ### 10.2 保留下限與證據留存的七個組裝點：執行次序對照（1.18.0）
 
@@ -1345,6 +1354,17 @@ worker 停止處理殘留 queue，在 defer 經既有 AuditLogService 留 AP-94�
 | G-387 | var:internal/shareddrive/path.go:dirNamePattern | dirNamePattern | internal/shareddrive/path.go:12 | 包級全域／不可變正則 | 接入層 | —（RDP 共用磁碟新增） | 平台建立的連線目錄名格式：宣告即編譯、執行期只讀，無序。列出、讀取與刪除只認符合的名稱，放寬即擴大清除會動到的範圍。 |
 | G-388 | var:internal/api/session_files_handler.go:fileErrorResponses | fileErrorResponses | internal/api/session_files_handler.go:337 | 包級全域／不可變對照表 | 不搬（接入層 api） | —（圖形連線的檔案下載新增） | 無序（載入期定值後只讀），但**內容即 API 契約**：每一種檔案錯誤各有自己的狀態碼與錯誤碼，漏一項時收斂成「讀取失敗」，使用者看不出是檔案不在、還在寫入或主機連不上。 |
 | G-392 | var:internal/modules/identity/api_token_recheck.go:apiTokenStopReasons | apiTokenStopReasons | internal/modules/identity/api_token_recheck.go:20 | 包級全域／不可變對照表 | identity | —（由 API token 發起專用帳號工作新增） | API token 失效原因到工作與盤點原因碼的對照：宣告即定值、執行期只讀，無序。漏一項時以「token 已撤銷」呈現，工作照樣停下，只是原因不夠精確。 |
+| G-393 | var:internal/modules/asset/executor_host_debug.go:hostIPv4Text | hostIPv4Text | internal/modules/asset/executor_host_debug.go:172 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 無序——`regexp.MustCompile` 於包初始化期完成，失敗即 panic；只讀。遮蔽主機訊息裡的 IPv4 位址，**樣式即遮蔽範圍**：改窄會讓位址進入保存的片段。 |
+| G-394 | var:internal/modules/asset/executor_host_debug.go:hostIPv6Text | hostIPv6Text | internal/modules/asset/executor_host_debug.go:173 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 同 G-393，對象為 IPv6 位址的候選；是否為位址另依冒號數判斷，時間不會被當成位址。 |
+| G-395 | var:internal/modules/asset/executor_host_debug.go:hostKeyText | hostKeyText | internal/modules/asset/executor_host_debug.go:174 | 包級全域／不可變 regexp 清單 | asset | —（主機操作失敗的偵錯資訊新增） | 同 G-393，對象為私鑰、公鑰、指紋與指名的秘密。在其他遮蔽之後標記，**次序即優先**：重疊時以這一組的代號為準。 |
+| G-396 | var:internal/modules/asset/executor_host_debug.go:hostRandomText | hostRandomText | internal/modules/asset/executor_host_debug.go:190 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 同 G-393，對象為長隨機字串的候選，可以含斜線；短於 40 字元的另看是否像亂數，避免遮掉一般路徑。 |
+| G-397 | var:internal/modules/asset/executor_host_probe.go:hostVersionText | hostVersionText | internal/modules/asset/executor_host_probe.go:210 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 無序，建立方式同 G-393。主機回報的版本與系統名稱只收符合此格式的，其餘記為無法判斷，避免任意字串進入偵錯資訊。 |
+| G-398 | var:internal/modules/asset/executor_host_debug.go:hostSaidText | hostSaidText | internal/modules/asset/executor_host_debug.go:186 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 同 G-393，對象為敘述句裡的密碼（關鍵字後接 is 與值）。 |
+| G-399 | var:internal/modules/asset/executor_host_debug.go:hostSaidStatus | hostSaidStatus | internal/modules/asset/executor_host_debug.go:187 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 同 G-393。G-398 取到的值若是狀態用語（例如 required、expired）就不遮，訊息才看得懂；**增列等於縮小遮蔽範圍**。 |
+| G-400 | var:internal/modules/asset/executor_host_debug.go:hostSelfText | hostSelfText | internal/modules/asset/executor_host_debug.go:189 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 同 G-393，對象為主機查不到自己的名稱時印出的句子，只遮其中的名稱。 |
+| G-401 | var:internal/modules/asset/executor_host_probe.go:hostDigitsText | hostDigitsText | internal/modules/asset/executor_host_probe.go:225 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 同 G-393。版本欄位遮名稱時，純數字的名稱略過，避免把版本號當成名稱。 |
+| G-402 | var:internal/modules/asset/executor_host_probe.go:hostReleaseText | hostReleaseText | internal/modules/asset/executor_host_probe.go:227 | 包級全域／不可變 regexp | asset | —（主機操作失敗的偵錯資訊新增） | 同 G-393。版本欄位裡四段數字之後緊接發行版代號（例如 el8uek）的，是套件版次而不是位址；**增列等於縮小遮蔽範圍**，平台已知的位址不受影響。 |
+| G-403 | var:internal/modules/asset/executor_host_debug_export.go:hostEscalationReasons | hostEscalationReasons | internal/modules/asset/executor_host_debug_export.go:102 | 包級全域／不可變清單 | asset | —（偵錯資訊的匯出新增） | 無序；只讀。只在登入成功之後、取得 root 之前出現的原因碼，用來判斷項目執行時平台還不保存偵錯資訊。**增列腳本送出後也會出現的碼，會把升級後的失敗說成升級前**。 |
 | H-431 | hook:cmd/server/targeted_notification_wiring.go:reviews.SetSignerAccess | `reviews.SetSignerAccess(audit.DailyReviewSignerAccess{...})` | cmd/server/targeted_notification_wiring.go:13 | 啟動期注入 | assembly → audit | —（定向通知新增） | 把授權模組的簽核者候選人與路由判定交給每日審閱服務。**必須早於投遞程序 Start**：若順序反了（或漏接），每日審閱逾期提醒在注入前沒有任何收件人，只送頻道訊息（不會送錯人）。 |
 | H-432 | hook:cmd/server/targeted_notification_wiring.go:w.UseTargetedJudge | `w.UseTargetedJudge(event, judge)` | cmd/server/targeted_notification_wiring.go:18 | 啟動期注入 | assembly → audit | —（定向通知新增） | 四個事件的收件人判定與送出前檢查登錄。**必須早於投遞程序 Start**：若順序反了，注入前分派的內容列沒有個人紀錄（只送頻道），已建立的個人紀錄在檢查登錄前不重驗就送出。 |
 | H-433 | hook:cmd/server/targeted_notification_wiring.go:w.UseTargetedJudge | `w.UseTargetedJudge(notifycat.EventDailyReviewOverdue, reviews.TargetedJudge())` | cmd/server/targeted_notification_wiring.go:22 | 啟動期注入 | assembly → audit | —（定向通知新增） | 同 H-432，每日審閱逾期提醒的那一個事件；另須晚於 H-431（判定讀取的簽核者授權面由 H-431 注入），兩者都在投遞程序 Start 之前。 |

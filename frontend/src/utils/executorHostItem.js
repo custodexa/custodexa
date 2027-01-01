@@ -2,7 +2,7 @@
 // 台數、分類、是否可重試、是否尚未就緒都取自伺服器欄位，這裡只決定用哪幾句。
 import { attachExplanation } from './executorHostAttach'
 import { t, te } from '@/i18n'
-import { joinSentences, loginCheckText, reasonView, removedAdoptedText, ruleNotRestored, rulesAlreadyOnHost } from '@/utils/executorHostText'
+import { itemReasonView, joinSentences, loginCheckText, reasonView, removedAdoptedText, ruleNotRestored, rulesAlreadyOnHost } from '@/utils/executorHostText'
 
 import { isTokenReason } from '@/constants/executorHostJobs'
 
@@ -93,7 +93,7 @@ function cancelled(item, plain, job) {
 }
 
 function stopped(item, job) {
-  const r = reasonView(item.reason_code)
+  const r = itemReasonView(item)
   const account = item.executor_username || ''
   let title = r.title
   const lines = []

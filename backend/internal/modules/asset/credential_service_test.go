@@ -23,7 +23,13 @@ import (
 // 而帳號服務的裝配不含改密相關的表。共用一份裝配會讓兩組測試的表集合互相牽動。
 func setupCredentialDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
+	return openCredentialDB(t, ":memory:")
+}
+
+// openCredentialDB 會讓交易逾時的測試要用檔案：連線因此被丟棄時，:memory: 的資料也跟著不見。
+func openCredentialDB(t *testing.T, dsn string) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
 	// 單連線：sqlite :memory: 每條連線是各自獨立的庫，連線池會讓「寫在 A 連線、
 	// 讀在 B 連線」偶發查無資料

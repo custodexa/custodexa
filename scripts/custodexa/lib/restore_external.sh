@@ -414,9 +414,9 @@ cx_rs_ext_server() {
     cx_rs_ext_item rs_ext_server_old "$CX_RS_EXT_SERVER" "$(cx_rs_get db.server_major)"
     return 1
   fi
-  dump=$(cx_rs_get db.dump_tool_version | grep -oE '[0-9]+' | head -n 1) || dump=""
-  if [[ $dump =~ ^[0-9]+$ ]] && [ "$CX_RS_EXT_MAJOR" -lt "$dump" ]; then
-    cx_rs_ext_item rs_ext_client_old "$CX_RS_EXT_MAJOR" "$(cx_rs_get db.dump_tool_version)"
+  dump=$(cx_rs_get db.dump_tool_version)
+  if [[ $dump =~ [0-9]+ ]] && [ "$CX_RS_EXT_MAJOR" -lt "${BASH_REMATCH[0]}" ]; then
+    cx_rs_ext_item rs_ext_client_old "$CX_RS_EXT_MAJOR" "$dump"
     return 1
   fi
   cx_dbx_use "$CX_RS_EXT_MAJOR"

@@ -449,6 +449,7 @@ func AgentRouteDecision(method, path string) (allowed, registered bool) {
 	// 專用帳號的主機動作：在主機上建立或移除帳號，自動化主體一律不可用
 	case "GET /api/v1/executor-host-jobs", "POST /api/v1/executor-host-jobs",
 		"GET /api/v1/executor-host-jobs/:id", "POST /api/v1/executor-host-jobs/:id/cancel",
+		"GET /api/v1/executor-host-jobs/:id/debug-export",
 		"GET /api/v1/executor-host-jobs/:id/items", "POST /api/v1/executor-host-jobs/:id/retry",
 		"POST /api/v1/executor-host-jobs/precheck":
 		return false, true

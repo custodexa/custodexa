@@ -1,0 +1,159 @@
+#### stop-log
+Stop services
+[WARN] Active user connections will end. Notify users first;
+       services stop after the audit queue drains.
+Stop all services? [y/N] y
+[ .. ] Waiting for audit records
+[FAIL] The backend log could not be read, so it is not known whether all
+       audit records were written. The services are still running.
+       Unseal the system first, then run the same command again.
+#### stop-again
+Stop services
+[WARN] Active user connections will end. Notify users first;
+       services stop after the audit queue drains.
+Stop all services? [y/N] y
+[ .. ] Waiting for audit records
+[FAIL] The system was unsealed and then sealed again, so it is not known
+       whether all audit records were written. The services are still
+       running.
+       Unseal the system first, then run the same command again.
+#### stop-other
+Stop services
+[WARN] Active user connections will end. Notify users first;
+       services stop after the audit queue drains.
+Stop all services? [y/N] y
+[ .. ] Waiting for audit records
+[FAIL] Audit queue could not be confirmed empty; services remain running.
+#### upgrade-log
+[ OK ]  1/13  Check the environment                         3s
+[ OK ]  2/13  Get and verify the new images                 41s
+[ OK ]  3/13  Confirmed
+[FAIL]  4/13  Wait for audit records to be written: cannot confirm
+
+  The backend log could not be read, so it is not known whether all
+  audit records were written. The services are still running.
+  Change the Docker logging settings first, then upgrade again. The
+  steps are in the Deployment and Upgrade SOP, section "When the
+  backend log cannot be read".
+  Nothing was changed.
+#### upgrade-again
+[ OK ]  1/13  Check the environment                         3s
+[ OK ]  2/13  Get and verify the new images                 41s
+[ OK ]  3/13  Confirmed
+[FAIL]  4/13  Wait for audit records to be written: cannot confirm
+
+  The system was unsealed and then sealed again, so it is not known
+  whether all audit records were written. The services are still
+  running.
+  Unseal the system first, then run the same command again.
+  Nothing was changed.
+#### upgrade-other
+[ OK ]  1/13  Check the environment                         3s
+[ OK ]  2/13  Get and verify the new images                 41s
+[ OK ]  3/13  Confirmed
+[FAIL]  4/13  Wait for audit records to be written: cannot confirm
+              Neither the number of waiting records nor the sealed
+              state could be read (the request was blocked by the
+              source address limit, or the backend did not answer).
+
+  Since the number of pending records could not be confirmed, the
+  script stopped the upgrade; the services are still running and
+  nothing was changed.
+  Run sudo /opt/custodexa/custodexa.sh status --lang en first to check the
+  backend. If it still cannot be read, hand this error and the
+  upgrade log file to operations to check the source address limit
+  (SEAL_UNSEAL_ALLOWED_CIDRS) before trying again.
+#### rollback-log
+[FAIL] The backend log could not be read, so it is not known whether all
+       audit records were written. The services are still running.
+       Unseal the system first, then run the same command again.
+Nothing was changed.
+#### rollback-again
+[FAIL] The system was unsealed and then sealed again, so it is not known
+       whether all audit records were written. The services are still
+       running.
+       Unseal the system first, then run the same command again.
+Nothing was changed.
+#### rollback-other
+[FAIL] Audit queue could not be confirmed empty; services remain running.
+Nothing was changed.
+#### resume-log
+[FAIL] The backend log could not be read, so it is not known whether all
+       audit records were written. The services are still running.
+       Unseal the system first, then run the command below.
+
+  Current state
+    - Version: 1.16.1
+    - Running services: postgres guacd backend frontend
+    - The data, the settings file and the certificates were not changed
+  Finish going back to the previous version:
+    sudo /opt/custodexa/custodexa.sh rollback --resume --lang en
+  Or return to 1.16.2, the version after the upgrade:
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang en
+  Log file /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### resume-again
+[FAIL] The system was unsealed and then sealed again, so it is not known
+       whether all audit records were written. The services are still
+       running.
+       Unseal the system first, then run the command below.
+
+  Current state
+    - Version: 1.16.1
+    - Running services: postgres guacd backend frontend
+    - The data, the settings file and the certificates were not changed
+  Finish going back to the previous version:
+    sudo /opt/custodexa/custodexa.sh rollback --resume --lang en
+  Or return to 1.16.2, the version after the upgrade:
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang en
+  Log file /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### resume-other
+[FAIL] Audit queue could not be confirmed empty; services remain running.
+
+  Current state
+    - Version: 1.16.1
+    - Running services: postgres guacd backend frontend
+    - The data, the settings file and the certificates were not changed
+  Check the backend log for the reason first:
+    sudo docker logs --tail 50 custodexa-backend
+  Once the cause is fixed, finish going back to the previous version:
+    sudo /opt/custodexa/custodexa.sh rollback --resume --lang en
+  Or return to 1.16.2, the version after the upgrade:
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang en
+  Log file /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### revert-log
+[FAIL] The backend log could not be read, so it is not known whether all
+       audit records were written. The services are still running.
+       Unseal the system first, then run the command below.
+
+  Current state
+    - Version: 1.16.1
+    - Running services: postgres guacd backend frontend
+    - The data, the settings file and the certificates were not changed
+  Finish returning to 1.16.2, the version after the upgrade:
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang en
+  Log file /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### revert-again
+[FAIL] The system was unsealed and then sealed again, so it is not known
+       whether all audit records were written. The services are still
+       running.
+       Unseal the system first, then run the command below.
+
+  Current state
+    - Version: 1.16.1
+    - Running services: postgres guacd backend frontend
+    - The data, the settings file and the certificates were not changed
+  Finish returning to 1.16.2, the version after the upgrade:
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --revert --lang en
+  Log file /opt/custodexa/logs/rollback-20260930-101502-0.log
+#### revert-other
+[FAIL] Audit queue could not be confirmed empty; services remain running.
+
+  Current state
+    - Version: 1.16.1
+    - Running services: postgres guacd backend frontend
+    - The data, the settings file and the certificates were not changed
+  Check the backend log for the reason first:
+    sudo docker logs --tail 50 custodexa-backend
+  Finish returning to 1.16.2, the version after the upgrade:
+    sudo /opt/custodexa/releases/1.16.2/custodexa.sh rollback --resume --lang en
+  Log file /opt/custodexa/logs/rollback-20260930-101502-0.log

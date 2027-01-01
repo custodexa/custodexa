@@ -1158,7 +1158,7 @@ import { logDetailBlocks, reasonText } from '@/components/daily-review/auditReas
 import { displayFileName } from '@/utils/displayFileName'
 import { fileAuditDetail, fileAuditSummary, phaseTag, startedStatusText } from '@/utils/fileAudit'
 import { passkeyAuditInfo, passkeyAuditSummary } from '@/utils/passkeyAudit'
-import { hostAuditInfo, isHostTokenStop, isHostFailureStop, hostAuditFields, hostAuditSummary, hostClientIP, isHostCancelRequest, sourceListChange } from '@/utils/executorHostAudit'
+import { hostAuditInfo, isHostTokenStop, isHostFailureStop, isHostDebugExport, hostAuditFields, hostAuditSummary, hostClientIP, isHostCancelRequest, sourceListChange } from '@/utils/executorHostAudit'
 import { grantMarkTags } from '@/components/audit/grantMarks'
 import { requestFilterChipText, requestIdFromQuery, withRequestId } from '@/components/audit/requestFilter'
 import {
@@ -1496,6 +1496,7 @@ const actionText = (log) => {
   if (isHostTokenStop(log)) return t('executorHost.token.stopAction')
   if (isHostFailureStop(log)) return t('executorHost.audit.failureStopAction')
   if (isHostCancelRequest(log)) return t('executorHost.audit.cancelAction')
+  if (isHostDebugExport(log)) return t('executorHost.audit.debugExportAction')
   const phase = phaseTag(log)
   const base = translateAction(log.action)
   return phase ? t('auditLogs.uploadPhase.actionFmt', { action: base, phase }) : base

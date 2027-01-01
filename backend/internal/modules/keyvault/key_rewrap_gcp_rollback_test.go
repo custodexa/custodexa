@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"os"
 	"strings"
 	"testing"
 
@@ -74,7 +73,7 @@ func gcpRollbackDB(t *testing.T, dialect string) *gorm.DB {
 func TestGCPRewrapRollback(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
-			if dialect == "postgres" && os.Getenv("TEST_PG_DSN") == "" {
+			if dialect == "postgres" && testgate.OptionalPGDSN(t) == "" {
 				_ = testgate.Value(t, testgate.EnvPGDSN)
 			}
 			for _, failure := range []string{"first-step", "second-step", "second-row", "create", "commit", "cancel"} {

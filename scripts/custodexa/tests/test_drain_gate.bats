@@ -110,6 +110,12 @@ HOOK
   chmod +x "$FAKE_DOCKER_REPLAY/hook"
 }
 
+# refused_for <text>: the gate stopped the upgrade at step 4, named this cause, stopped nothing.
+refused_for() {
+  [ "$status" -ne 0 ] && [[ $output == "[FAIL]  4/13  "*"$1"* ]] || { echo "$output"; return 1; }
+  no_stop
+}
+
 # gate <lang>: the gate as step 4 of 13, with --yes given.
 gate() {
   run bash -c 'CX_LANG_FLAG=$1; . "$2/lib/common.sh"; cx_load_libs "$2"; . "$2/lib/backup_ref.sh"
@@ -192,10 +198,6 @@ no_stop() { ! grep -q ' stop \| down ' "$FAKE_DOCKER_LOG"; }
   unknown en "an answer that does not parse" || return 1
   printf '200 unsealed\n' >"$DG/seal"
   unknown en "unsealed without the metric" || return 1
-  printf '200 sealed\n' >"$DG/seal"
-  printf '%s\n' '[Seal] 已解封並換上完整路由（generation=1）' >"$DG/logs.since"
-  unknown en "unsealed earlier and sealed again" || return 1
-  : >"$DG/logs.since"
   printf '403 -\n' >"$DG/metrics"
   printf '200 -\n' >"$DG/seal"
   unknown en "the metric refused, sealed state unreadable" || return 1
@@ -203,6 +205,40 @@ no_stop() { ! grep -q ' stop \| down ' "$FAKE_DOCKER_LOG"; }
   printf '403 -\n' >"$DG/seal"
   unknown en "a metric value that is not a number" || return 1
   [ ! -s "$DG/events" ]
+}
+
+@test "sealed, but the backend log cannot be read: stopped, whatever options the caller runs with" {
+  printf '403 -\n' >"$DG/metrics"
+  printf '200 sealed\n' >"$DG/seal"
+  printf 'configured logging driver does not support reading\n' >"$DG/logs.since"
+  # The same answers with a log that can be read go on.
+  gate en
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  : >"$DG/logs.rc"
+  # gate runs without pipefail, which the exit code of the log must not depend on.
+  gate en
+  refused_for "The backend log could not be read"
+}
+
+@test "sealed, but unsealed earlier since the backend started: stopped, whether the seal is healthy or not" {
+  local s
+  printf 'none -\n' >"$DG/metrics"
+  printf '%s\n' '[Seal] 已解封並換上完整路由（generation=1）' >"$DG/logs.since"
+  for s in sealed sealed-faulted unsealing; do
+    printf '200 %s\n' "$s" >"$DG/seal"
+    gate en
+    refused_for "The system was unsealed and then sealed again" || { echo "$s"; return 1; }
+  done
+}
+
+@test "a cause found earlier is not named for a later state that could not be read" {
+  # One shell, as the script runs: first a log that cannot be read, then a refused seal state.
+  run bash -c 'CX_LANG_FLAG=en; . "$1/lib/common.sh"; cx_load_libs "$1"; . "$1/lib/backup_ref.sh"
+    . "$1/lib/upgrade_output.sh"; . "$1/lib/drain_gate.sh"; CX_ROOT=$2
+    printf "none -\n" >"$DG/metrics"; printf "200 sealed\n" >"$DG/seal"; : >"$DG/logs.rc"
+    cx_dg_wait 4 >/dev/null; printf "403 -\n" >"$DG/seal"; cx_dg_wait 4' _ "$SRC" "$ROOT"
+  [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+  diff <(screen_of "$output") "$TESTS_DIR/snapshots/s13-unknown.en.txt"
 }
 
 @test "the metric turns unreadable while draining: stopped, not passed" {

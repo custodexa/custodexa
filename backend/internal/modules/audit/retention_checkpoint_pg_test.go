@@ -216,7 +216,7 @@ func TestPurgeIntervalSessionKilledPostgres(t *testing.T) {
 		// 殺掉「正在本 schema 內執行 DELETE audit_logs 的那條 idle in transaction session」
 		if err := killer.Raw(`SELECT COUNT(*) FROM (
 			SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-			WHERE pid <> pg_backend_pid() AND state = 'idle in transaction'
+			WHERE pid <> pg_backend_pid() AND datname = current_database() AND state = 'idle in transaction'
 			  AND query ILIKE '%DELETE FROM audit_logs%') s`).Scan(&killed).Error; err != nil {
 			return fmt.Errorf("terminate: %w", err)
 		}

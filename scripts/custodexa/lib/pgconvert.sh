@@ -292,7 +292,7 @@ cx_pgc_artifact_lines() {
 # or two levels down, as the layouts differ), empty when there is none.
 cx_pgc_art_version() {
   local f v
-  f=$(find "$1" -maxdepth 3 -name PG_VERSION -type f 2>/dev/null | head -n 1)
+  f=$(find "$1" -maxdepth 3 -name PG_VERSION -type f -print -quit 2>/dev/null)
   [ -n "$f" ] || return 0
   v=$(head -n 1 "$f" 2>/dev/null)
   [[ $v =~ ^[0-9]+$ ]] && printf '%s' "$v"
@@ -526,10 +526,12 @@ cx_pgc_env_pw() { cx_bk_env DB_PASSWORD; }
 
 # cx_pgc_network: the network the old database container is on.
 cx_pgc_network() {
-  local id
-  id=$(cx_compose ps -q postgres 2>/dev/null | head -n 1)
+  local id nets
+  id=$(cx_compose ps -q postgres 2>/dev/null)
+  id=${id%%$'\n'*}
   [ -n "$id" ] || return 1
-  docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$id" 2>/dev/null | head -n 1
+  nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$id" 2>/dev/null) || return 1
+  printf '%s\n' "${nets%%$'\n'*}"
 }
 
 cx_pgc_prepare() {
@@ -577,7 +579,7 @@ cx_pgc_restore() {
   local out
   out=$(cx_log_run docker exec "$CX_PGC_CONTAINER" pg_restore --single-transaction --exit-on-error \
     -U "$CX_BK_DBUSER" -d "$CX_BK_DBNAME" /dump/db.dump 2>&1) || {
-    CX_PGC_WHY=$(printf '%s\n' "$out" | head -n 1)
+    CX_PGC_WHY=${out%%$'\n'*}
     return 1
   }
 }

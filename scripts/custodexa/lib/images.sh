@@ -32,8 +32,10 @@ readonly CX_LOCAL_PREFIX=custodexa-local
 
 # cx_img_store: classic or containerd, from the daemon's DriverStatus.
 cx_img_store() {
+  local driver
   if [ -z "$CX_IMG_STORE" ]; then
-    if docker info --format '{{json .DriverStatus}}' 2>/dev/null | grep -q 'io.containerd.snapshotter'; then
+    driver=$(docker info --format '{{json .DriverStatus}}' 2>/dev/null) || driver=""
+    if [[ $driver == *io.containerd.snapshotter* ]]; then
       CX_IMG_STORE=containerd
     else
       CX_IMG_STORE=classic

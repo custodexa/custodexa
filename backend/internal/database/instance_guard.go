@@ -620,3 +620,10 @@ func releaseInstanceLock() {
 		g.Stop()
 	}
 }
+
+// ResetInstanceGuardForTest 停掉包級單例並回到尚未建立的狀態，供跨套件的測試夾具收尾。產品程式不呼叫。
+func ResetInstanceGuardForTest() {
+	if g := instanceGuard.Swap(nil); g != nil {
+		g.Stop()
+	}
+}

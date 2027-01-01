@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import i18n from '@/i18n'
-import { assetRef, deferred, httpError, makeFailedItem, makeJob, setLocale, stubObservers } from './fixture'
+import { assetRef, deferred, dialogName, httpError, makeFailedItem, makeJob, setLocale, stubObservers } from './fixture'
 import { resetCapabilities, setCapabilitiesForTests } from '@/composables/useCapabilities'
 import { createHostJob, getHostJob, precheckHostJob } from '@/api/executorHostJobs'
 import { listAssetAccounts } from '@/api/assetAccounts'
@@ -231,6 +231,15 @@ describe('重試這一台', () => {
     await w.vm.retry(item({ action: 'redeploy' }))
     expect(w.emitted('submitted')).toBeUndefined()
     expect(w.emitted('action-error').at(-1)[0]).toContain('不確定有沒有送出')
+  })
+})
+
+describe('重新部署的對話框', () => {
+  it.each([['有部署紀錄', undefined, 'title'], ['沒有部署紀錄', null, 'titleFirst']])('報讀的名稱是標題：%s', async (_, record, key) => {
+    const w = open(record === null ? executor({ deployment: deployment({ status: 'none' }) }) : executor())
+    w.vm.openRedeploy()
+    await settle()
+    expect(dialogName()).toBe(i18n.global.t(`executorHost.redeploy.${key}`))
   })
 })
 

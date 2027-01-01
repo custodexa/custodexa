@@ -372,8 +372,9 @@ func (r *hostItemRun) prepare() (q hostRequest, reason string) {
 	if err != nil {
 		return q, model.ExecutorHostUnexpected
 	}
-	q.connected = func() { _ = r.enter(model.ExecutorHostStepHost) }
+	q.ready = r.enterHost
 	q.dialing = r.dialing
+	r.allowDebug(&q)
 	if r.job.Action == model.ExecutorHostActionRemove {
 		// 操作者確認的是送出時的那一份紀錄與它的來源，換過就停下
 		if prov.Origin != r.item.ProvisionOrigin || provisionRef(r.asset.ID, exec, prov) != r.item.ProvisionRef {
@@ -431,9 +432,10 @@ func (r *hostItemRun) removeCurrentKey(p *executorhost.RemoveParams, first hostR
 	} else {
 		again := *p
 		again.DeployedPublicKey = key
+		// 不帶 settle：主機在第一次已被改動，沒取得 root 也不能說成沒有改動，所以不提前定案、不查詢
 		second = r.dial(hostRequest{remove: &again, dialing: r.dialing})
 	}
-	second.Phase, second.ScriptSent, second.Connected = first.Phase, true, true
+	second.Phase, second.ScriptSent = first.Phase, true
 	second.Origin, second.Secret = first.Origin, first.Secret
 	for _, flag := range first.Flags {
 		if !slices.Contains(second.Flags, flag) {
@@ -497,6 +499,10 @@ func (r *hostItemRun) dial(q hostRequest) (res hostRunResult) {
 	defer func() {
 		if recover() != nil {
 			log.Printf("[ExecutorHostItem] item=%d host action panic recovered", r.item.ID)
+			if r.settled != nil {
+				res = *r.settled
+				return
+			}
 			res = hostFailure(model.ExecutorHostUnexpected)
 			res.ScriptSent, res.Unknown = true, true
 		}
@@ -506,15 +512,13 @@ func (r *hostItemRun) dial(q hostRequest) (res hostRunResult) {
 		APIToken: r.actor.APIToken, AddressSetter: HostKeyAddressSetterOf(&r.asset), HostItemID: r.item.ID})
 }
 
-// noteHost 把執行器的一個結果拆成連線與主機兩步，回傳停在哪一步。
+// noteHost 把執行器的一個結果拆成連線與主機兩步，回傳停在哪一步。取得 root 才算連線完成，腳本沒有送出就是還沒取得。
 func (r *hostItemRun) noteHost(res hostRunResult) string {
-	connect := model.ExecutorHostStepResult{Step: model.ExecutorHostStepConnect, Result: model.ExecutorHostStepResultOK, Secret: res.Secret}
-	if !res.Connected && !res.ScriptSent {
-		connect.Result, connect.Reason = model.ExecutorHostStepResultFailed, res.Reason
-		r.note(connect)
+	if !res.ScriptSent {
+		r.note(hostConnectFailed(res))
 		return model.ExecutorHostStepConnect
 	}
-	r.note(connect)
+	r.note(model.ExecutorHostStepResult{Step: model.ExecutorHostStepConnect, Result: model.ExecutorHostStepResultOK, Secret: res.Secret})
 	host := model.ExecutorHostStepResult{Step: model.ExecutorHostStepHost, Result: model.ExecutorHostStepResultOK, Flags: res.Flags, Origin: res.Origin}
 	if !res.succeeded() {
 		host.Result, host.Reason = model.ExecutorHostStepResultFailed, res.Reason
@@ -559,7 +563,7 @@ func (r *hostItemRun) updateProvision(tx *gorm.DB, fields map[string]any) (int64
 func (r *hostItemRun) writeEnd(tx *gorm.DB, status model.AuditStatus, step, reason string) error {
 	end, action := *r.open, *r.open.HostAction
 	end.Operation, end.Status, end.HostAction = model.AccountOpExecutorHostDone, status, &action
-	action.Step, action.ReasonCode = step, reason
+	action.Step, action.ReasonCode, action.Probe = step, reason, r.probe
 	return writeAssetAccountAudit(r.s.executors.accounts.auditTx, tx, end, r.actor.UserID, r.actor.Username)
 }
 
@@ -612,6 +616,13 @@ func (r *hostItemRun) closeRecordFailed(res hostRunResult) error {
 // 結果未知記為中斷與「結果不確定」，其他是失敗。
 func (r *hostItemRun) closeHost(res hostRunResult) error {
 	step := r.noteHost(res)
+	if r.probe, r.debug = "", nil; res.Debug != nil {
+		r.probe = res.Debug.Probe
+		if !res.stored {
+			r.debug = res.Debug
+		}
+		log.Printf("[ExecutorHostItem] item=%d reason=%s probe=%s", r.item.ID, res.Reason, r.probe)
+	}
 	status, audit := model.ExecutorHostItemFailed, model.StatusFailure
 	if res.Unknown {
 		status, audit = model.ExecutorHostItemInterrupted, model.StatusUnknown
@@ -654,6 +665,9 @@ func (r *hostItemRun) closeWith(status string, audit model.AuditStatus, step, re
 		}
 		fields := r.endFields(status, step, reason)
 		fields["diagnostic"] = capDiagnostic(diagnostic)
+		if r.debug != nil {
+			fields["debug_info"] = r.debugText(r.debug)
+		}
 		return r.update(tx, fields)
 	})
 	if err == nil {

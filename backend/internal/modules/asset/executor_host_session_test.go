@@ -124,8 +124,10 @@ func TestHostCommandRegistry(t *testing.T) {
 		"env LC_ALL=C sudo -n sh -c 'sh -c \"echo; echo CXP_ROOT_READY\" || exit 1; while IFS= read -r l; do [ \"$l\" = CXP_BEGIN ] && exec sh -s; done'",
 		"env LC_ALL=C sudo -k -S -p 'CXP_%U_PASSWORD>' sh -c 'sh -c \"echo; echo CXP_ROOT_READY\" || exit 1; while IFS= read -r l; do [ \"$l\" = CXP_BEGIN ] && exec sh -s; done'",
 		"env LC_ALL=C sudo -n -v",
+		"env LC_ALL=C sh -c 'echo; echo CXP_SYSTEM_BEGIN; echo \"uid $(id -u 2>/dev/null)\"; echo \"path $(command -v sudo 2>/dev/null)\"; sudo -V 2>/dev/null | { IFS= read -r l; printf \"%s\\n\" \"sudo $l\"; }; { while IFS= read -r l; do case \"$l\" in ID=*|VERSION_ID=*) printf \"%s\\n\" \"os $l\";; esac; done; } 2>/dev/null </etc/os-release; echo \"kernel $(uname -sr 2>/dev/null)\"; echo CXP_SYSTEM_END'",
+		"env LC_ALL=C sh -c 'echo; echo CXP_RULES_BEGIN; l=$(sudo -n -l 2>/dev/null); c=$?; echo \"list $c\"; if [ \"$c\" = 0 ]; then sudo -n -l sh >/dev/null 2>&1; echo \"sh $?\"; sudo -n -l su >/dev/null 2>&1; echo \"su $?\"; sudo -n -l su - >/dev/null 2>&1; echo \"su- $?\"; printf \"%s\\n\" \"$l\"; fi; echo CXP_RULES_END'",
 	}
-	for i, v := range []hostCommand{hostRoot, hostNoPassword, hostPassword, hostValidate} {
+	for i, v := range []hostCommand{hostRoot, hostNoPassword, hostPassword, hostValidate, hostProbeSystem, hostProbeRules} {
 		if v != want[i] {
 			t.Errorf("未登錄的指令 %d", i)
 		}

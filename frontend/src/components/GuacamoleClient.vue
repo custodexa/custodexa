@@ -1,6 +1,9 @@
 <template>
   <div class="guacamole-client">
-    <div class="client-toolbar">
+    <div
+      ref="toolbar"
+      class="client-toolbar"
+    >
       <el-button
         v-if="!connected"
         type="primary"
@@ -29,28 +32,22 @@
       <!-- 剪貼簿與上傳鈕依有效能力呈現不可用＋原因（data-transfer-control 6.3）。
            **這是介面呈現，不是強制點**：剪貼簿由 guacd 連線參數強制、檔案由
            tunnel 攔截強制，前端把鈕變灰只是省一次白工 -->
-      <el-button
+      <FileToolButton
         v-if="connected"
-        size="small"
-        :disabled="!canClipboardSend"
-        :title="canClipboardSend
-          ? $t('guacClient.pasteTooltip')
-          : $t('transferCapability.clipboardSendDenied')"
-        @click="pasteToRemote(false)"
-      >
-        {{ $t('guacClient.paste') }}
-      </el-button>
-      <el-button
+        :reason="canClipboardSend ? '' : $t('transferCapability.clipboardSendDenied')"
+        :tip="$t('guacClient.pasteTooltip')"
+        :label="$t('guacClient.paste')"
+        data-test="paste-button"
+        @press="pasteToRemote"
+      />
+      <FileToolButton
         v-if="connected"
-        size="small"
-        :disabled="!canClipboardRecv"
-        :title="canClipboardRecv
-          ? $t('guacClient.copyRemoteTooltip')
-          : $t('transferCapability.clipboardRecvDenied')"
-        @click="copyRemoteToLocal"
-      >
-        {{ $t('guacClient.copyRemote') }}
-      </el-button>
+        :reason="canClipboardRecv ? '' : $t('transferCapability.clipboardRecvDenied')"
+        :tip="$t('guacClient.copyRemoteTooltip')"
+        :label="$t('guacClient.copyRemote')"
+        data-test="copy-remote-button"
+        @press="copyRemoteToLocal"
+      />
       <FileToolButton
         v-if="connected && fileTools.upload.visible"
         :reason="reasonText(fileTools.upload.reason)"
@@ -142,6 +139,13 @@
 
     <!-- 面板與訊息蓋在畫面上，不改變容器大小，遠端解析度因此不變 -->
     <div class="display-area">
+      <!-- 每個圖形頁籤顯示同一份清單，只放在目前看得到的那一個。
+           要排在遠端畫面之前：焦點進到畫面後，Tab 會送往遠端，排在後面就走不到關閉鈕 -->
+      <RemoteTextNotices
+        v-if="active"
+        @emptied="focusDisplay"
+      />
+
       <div
         ref="displayContainer"
         class="display-container"
@@ -214,8 +218,11 @@ import { Info, TriangleAlert } from 'lucide-vue-next'
 import { t } from '@/i18n'
 import { resolveApiError } from '@/api/error'
 import FileToolButton from '@/components/FileToolButton.vue'
+import RemoteTextNotices from '@/components/RemoteTextNotices.vue'
 import SessionFilePanel from '@/components/SessionFilePanel.vue'
+import { openClipboard, syncOnReturn } from '@/composables/sharedClipboard'
 import { useSessionDownloads } from '@/composables/useSessionDownloads'
+import { showClipboardMessage } from '@/utils/clipboardMessage'
 import { confirmDestructive } from '@/utils/confirm'
 import { displayFileName } from '@/utils/displayFileName'
 import { downloadText } from '@/utils/downloadText'
@@ -244,6 +251,11 @@ const props = defineProps({
     type: String,
     default: ''
   },
+  // 頁籤上顯示的名稱，提示用它指出是哪一條連線；沒有頁籤時用資產名稱
+  tabName: {
+    type: String,
+    default: ''
+  },
   // 所選資產帳號：只進 connect-token 簽發 body
   accountId: {
     type: [Number, String],
@@ -261,6 +273,7 @@ const props = defineProps({
   }
 })
 
+const toolbar = ref(null)
 const displayContainer = ref(null)
 const connected = ref(false)
 const connecting = ref(false)
@@ -269,13 +282,9 @@ const isDev = import.meta.env.DEV
 // 使用者按下連線但容器尚未完成 layout：等 ResizeObserver 回報非零尺寸再連
 const pendingConnect = ref(false)
 
-// 剪貼簿同步狀態：pendingRemoteClipboard 暫存頁面未聚焦時收到的遠端內容，
-// lastClipboardText 為最後同步值（雙向去重，避免 focus 把剛收到的內容回送形成迴圈）
-let pendingRemoteClipboard = null
-let lastClipboardText = null
-// 遠端最後一次送來的剪貼簿內容（供「取遠端剪貼簿」鈕以使用者手勢寫入本機，
-// 繞過瀏覽器對非手勢 clipboard.writeText 的封鎖）
-let remoteClipboardText = ''
+// 這條連線在共用剪貼簿的登記；連上之前就到的遠端文字先留著，連上後再交出去
+let clipboard = null
+let earlyRemoteText = null
 // RDP 上傳檔案的隱藏 file input
 const fileInputRef = ref(null)
 
@@ -316,9 +325,12 @@ const statusText = computed(() => {
 
 // 資料傳輸有效能力（data-transfer-control 6.2／6.3）：**呈現用，非強制點**。
 // 剪貼簿的實際強制在 guacd 連線參數（disable-copy／disable-paste），檔案上傳的
-// 實際強制在 tunnel 攔截；此處只決定鈕亮不亮與滑過去看到什麼原因
+// 實際強制在 tunnel 攔截；此處只決定鈕亮不亮與滑過去看到什麼原因。
+// 剪貼簿以伺服器告知的、這條連線實際採用的設定為準，沒有告知時才用建線前查到的值
 const { load: readCapabilities } = useTransferCapabilities()
 const connectionCapabilities = ref(null)
+const announcedClipboard = ref(null)
+const clipboardCapabilities = computed(() => announcedClipboard.value ?? connectionCapabilities.value)
 const fileCapabilities = ref(null)
 const capabilitiesStale = ref(false)
 let connectionEpoch = 0
@@ -326,8 +338,8 @@ let fileReadSequence = 0
 // 已採用的能力值與已有結論的查詢，各取最新的序號：較早送出、較晚回來的不得蓋過
 let committedFileRead = 0
 let settledFileRead = 0
-const canClipboardSend = computed(() => connectionCapabilities.value?.clipboard_send !== false)
-const canClipboardRecv = computed(() => connectionCapabilities.value?.clipboard_recv !== false)
+const canClipboardSend = computed(() => clipboardCapabilities.value?.clipboard_send !== false)
+const canClipboardRecv = computed(() => clipboardCapabilities.value?.clipboard_recv !== false)
 // Upload also has a handshake parameter. Relaxation cannot enable it when it was
 // disabled at the pre-connect baseline.
 const canFileUploadNow = computed(() => fileCapabilities.value?.file_upload !== false)
@@ -362,8 +374,8 @@ async function loadCapabilities(epoch) {
 const observedClipboard = ref(null)
 const dismissedClipboard = ref(null)
 const clipboardTuple = caps => `${caps.clipboard_send}:${caps.clipboard_recv}`
-const showPolicyNotice = computed(() => connected.value && connectionCapabilities.value !== null &&
-  observedClipboard.value !== null && observedClipboard.value !== clipboardTuple(connectionCapabilities.value) &&
+const showPolicyNotice = computed(() => connected.value && clipboardCapabilities.value !== null &&
+  observedClipboard.value !== null && observedClipboard.value !== clipboardTuple(clipboardCapabilities.value) &&
   observedClipboard.value !== dismissedClipboard.value)
 let policyTimer = null
 let focusPolicyTimer = null
@@ -388,7 +400,6 @@ function stopPolicyObservation() {
   dismissedClipboard.value = null
   window.removeEventListener('focus', checkPolicyOnFocus)
   document.removeEventListener('visibilitychange', checkPolicyWhenVisible)
-  window.removeEventListener('focus', syncClipboardOnFocus)
 }
 
 function observePolicy() {
@@ -401,7 +412,7 @@ function observePolicy() {
   const request = loadCapabilities(epoch).then(snapshot => {
     if (!snapshot || epoch !== connectionEpoch || !connected.value) return
     observedClipboard.value = clipboardTuple(snapshot)
-    if (connectionCapabilities.value && observedClipboard.value === clipboardTuple(connectionCapabilities.value)) {
+    if (clipboardCapabilities.value && observedClipboard.value === clipboardTuple(clipboardCapabilities.value)) {
       dismissedClipboard.value = null
     }
   }).finally(() => {
@@ -737,6 +748,7 @@ async function doConnect(containerWidth, containerHeight) {
   stopPolicyObservation()
   const epoch = connectionEpoch
   connectionCapabilities.value = null
+  announcedClipboard.value = null
   fileCapabilities.value = null
   capabilitiesStale.value = false
   try {
@@ -790,6 +802,7 @@ async function doConnect(containerWidth, containerHeight) {
     // 官方標準模式：創建 tunnel → 創建 client → 添加 display
     const tunnel = new Guacamole.WebSocketTunnel(wsUrl)
     guacClient = new Guacamole.Client(tunnel)
+    receiveClipboardSettings(tunnel, epoch)
 
     // 將 display 添加到容器
     displayContainer.value.innerHTML = ''
@@ -835,9 +848,7 @@ async function doConnect(containerWidth, containerHeight) {
         setupInput()
         startFileSession(tunnel)
 
-        // 本機 → 遠端剪貼簿：視窗回焦時同步
-        window.addEventListener('focus', syncClipboardOnFocus)
-        void syncClipboardOnFocus()
+        joinClipboard()
         startPolicyObservation()
         console.log('[GuacamoleClient v6.1] 連線成功')
 
@@ -851,6 +862,7 @@ async function doConnect(containerWidth, containerHeight) {
       } else if (state === Guacamole.Client.State.DISCONNECTED) {
         stopPolicyObservation()
         endFileSession()
+        leaveClipboard()
         connected.value = false
         connecting.value = false
         emit('status-change', 'closed')
@@ -864,6 +876,7 @@ async function doConnect(containerWidth, containerHeight) {
       if (epoch !== connectionEpoch) return
       stopPolicyObservation()
       endFileSession()
+      leaveClipboard()
       console.error('[GuacamoleClient v6.1] Client error:', error)
       const message = guacErrorMessage(error)
       debugLastMessage.value = t('guacClient.debugError', { message })
@@ -889,8 +902,52 @@ async function doConnect(containerWidth, containerHeight) {
   }
 }
 
-// handleRemoteClipboard 遠端剪貼簿進站：聚合 text stream 後寫入本機剪貼簿。
-// 頁面未聚焦時瀏覽器會拒絕寫入，暫存待 focus 補寫；其餘失敗靜默降級
+// 伺服器在任何圖形指令之前，告知這條連線實際採用的剪貼簿設定。
+// 程式庫建立 Client 時才裝上自己的處理函式，所以要在那之後包裝；其他指令原樣交回
+const CLIPBOARD_SETTINGS_OPCODE = 'custodexa-clipboard'
+
+function receiveClipboardSettings(tunnel, epoch) {
+  const forward = tunnel.oninstruction
+  tunnel.oninstruction = (opcode, args) => {
+    if (opcode !== CLIPBOARD_SETTINGS_OPCODE) {
+      forward?.(opcode, args)
+      return
+    }
+    if (epoch !== connectionEpoch || ![0, 1].every((i) => args[i] === '0' || args[i] === '1')) return
+    announcedClipboard.value = { clipboard_send: args[0] === '1', clipboard_recv: args[1] === '1' }
+  }
+}
+
+function joinClipboard() {
+  const early = earlyRemoteText
+  leaveClipboard()
+  const client = guacClient
+  clipboard = openClipboard({
+    canSend: canClipboardSend.value,
+    canReceive: canClipboardRecv.value,
+    name: clipboardName.value,
+    display: () => displayContainer.value,
+    toolbar: () => toolbar.value,
+    ownsKey: (event) => remoteKeyboard?.ownsKeydown(event) === true,
+    send: (text) => {
+      const writer = new Guacamole.StringWriter(client.createClipboardStream('text/plain'))
+      writer.sendText(text)
+      writer.sendEnd()
+    },
+  })
+  if (early !== null) clipboard.receive(early)
+}
+
+function leaveClipboard() {
+  clipboard?.close()
+  clipboard = null
+  earlyRemoteText = null
+}
+
+const clipboardName = computed(() => props.tabName || assetLabel.value)
+watch(clipboardName, (name) => clipboard?.rename(name))
+
+// 遠端 → 本機：收齊文字後交給共用剪貼簿，由它決定放進本機或提示
 function handleRemoteClipboard(stream, mimetype) {
   if (mimetype !== 'text/plain') return
 
@@ -900,29 +957,49 @@ function handleRemoteClipboard(stream, mimetype) {
     text += chunk
   }
   reader.onend = () => {
-    lastClipboardText = text
-    remoteClipboardText = text
-    if (!navigator.clipboard?.writeText) return
-    navigator.clipboard.writeText(text).catch(() => {
-      // 非聚焦/非手勢被瀏覽器擋：暫存待 focus 補寫，亦可由「取遠端剪貼簿」鈕手動取
-      pendingRemoteClipboard = text
-    })
+    if (clipboard) clipboard.receive(text)
+    else if (connecting.value) earlyRemoteText = text
   }
+}
+
+const RETRIEVE_MESSAGES = {
+  placed: 'copiedRemoteToLocal',
+  empty: 'remoteClipboardEmpty',
+  failed: 'writeLocalFailed',
+  insecure: 'remoteCopyNeedsHttps',
 }
 
 // 遠端 → 本機（使用者手勢觸發，繞過瀏覽器對非手勢 writeText 的封鎖）
 async function copyRemoteToLocal() {
-  if (!remoteClipboardText) {
-    ElMessage.info(t('guacClient.remoteClipboardEmpty'))
-    return
-  }
-  try {
-    await navigator.clipboard.writeText(remoteClipboardText)
-    pendingRemoteClipboard = null
-    ElMessage.success(t('guacClient.copiedRemoteToLocal'))
-  } catch {
-    ElMessage.warning(t('guacClient.writeLocalFailed'))
-  }
+  const message = RETRIEVE_MESSAGES[await clipboard?.retrieve()]
+  if (message) showClipboardMessage(message)
+}
+
+const PASTE_MESSAGES = {
+  sent: 'pastedToRemote',
+  noText: 'localClipboardNoText',
+  unread: 'readClipboardFailed',
+  insecure: 'clipboardUnavailable',
+}
+
+// 本機 → 遠端（按「貼上到遠端」）。只有真的送出內容才補送 Ctrl+V：
+// 沒有送出時補送，遠端會貼出它自己剪貼簿裡的舊內容
+async function pasteToRemote() {
+  const client = guacClient
+  const result = await clipboard?.paste()
+  const message = PASTE_MESSAGES[result]
+  if (message) showClipboardMessage(message)
+  if (result !== 'sent') return
+  // 延遲讓遠端剪貼簿先到位
+  setTimeout(() => {
+    if (!connected.value || client !== guacClient) return
+    const KEYSYM_CTRL = 0xffe3
+    const KEYSYM_V = 0x76
+    client.sendKeyEvent(1, KEYSYM_CTRL)
+    client.sendKeyEvent(1, KEYSYM_V)
+    client.sendKeyEvent(0, KEYSYM_V)
+    client.sendKeyEvent(0, KEYSYM_CTRL)
+  }, 200)
 }
 
 // 上傳本機檔案到遠端：RDP 以 file 串流寫到 Shared，VNC 經 SFTP 側車
@@ -1044,56 +1121,6 @@ function uploadFileToRemote(event) {
   }
 }
 
-// syncClipboardOnFocus 視窗回焦時的雙向補同步：
-// 先補寫未聚焦期間收到的遠端內容，再把本機新內容送往遠端（去重）
-async function syncClipboardOnFocus() {
-  if (pendingRemoteClipboard !== null && navigator.clipboard?.writeText) {
-    const pending = pendingRemoteClipboard
-    pendingRemoteClipboard = null
-    navigator.clipboard.writeText(pending).catch(() => {})
-  }
-  // Automatic send uses the pre-connect presentation baseline. The server's
-  // handshake parameters remain the enforcement point; this read is not proof
-  // of the exact values adopted during the handshake.
-  if (!canClipboardSend.value) return
-  await pasteToRemote(true)
-}
-
-// 本機剪貼簿 → 遠端（gap B：顯式「貼上到遠端」鈕 + focus 自動同步共用此路徑）
-// silent=true 為 focus 自動同步（去重、靜默降級）；false 為使用者顯式點擊（給回饋、不去重）
-async function pasteToRemote(silent = false) {
-  if (!connected.value || !guacClient || !navigator.clipboard?.readText) {
-    if (!silent) ElMessage.warning(t('guacClient.clipboardUnavailable'))
-    return
-  }
-  try {
-    const text = await navigator.clipboard.readText()
-    if (!text) return
-    if (silent && text === lastClipboardText) return
-    lastClipboardText = text
-    const stream = guacClient.createClipboardStream('text/plain')
-    const writer = new Guacamole.StringWriter(stream)
-    writer.sendText(text)
-    writer.sendEnd()
-    if (!silent) {
-      ElMessage.success(t('guacClient.pastedToRemote'))
-      // 顯式點擊才補送 Ctrl+V 真的貼到游標處（只設剪貼簿、不按 Ctrl+V 是先前「沒用」的主因）；
-      // auto-sync（silent）不觸發，避免視窗回焦時亂貼。延遲讓遠端剪貼簿先到位。
-      setTimeout(() => {
-        if (!connected.value || !guacClient) return
-        const KEYSYM_CTRL = 0xffe3
-        const KEYSYM_V = 0x76
-        guacClient.sendKeyEvent(1, KEYSYM_CTRL)
-        guacClient.sendKeyEvent(1, KEYSYM_V)
-        guacClient.sendKeyEvent(0, KEYSYM_V)
-        guacClient.sendKeyEvent(0, KEYSYM_CTRL)
-      }, 200)
-    }
-  } catch {
-    if (!silent) ElMessage.warning(t('guacClient.readClipboardFailed'))
-  }
-}
-
 function setupInput() {
   console.log('[GuacamoleClient v6.1] Setting up input handlers')
 
@@ -1136,9 +1163,7 @@ function cleanup() {
   endFileSession()
   pendingConnect.value = false
 
-  // 解除剪貼簿同步監聽
-  window.removeEventListener('focus', syncClipboardOnFocus)
-  pendingRemoteClipboard = null
+  leaveClipboard()
 
   // 清理鍵盤
   remoteKeyboard?.dispose()
@@ -1178,7 +1203,7 @@ function cleanup() {
 // 以元件測試直接驅動（見 __tests__/GuacamoleClient.spec.js）
 defineExpose({
   handleRemoteClipboard,
-  syncClipboardOnFocus,
+  syncClipboardOnFocus: syncOnReturn,
   // guacd error instruction 的查譯：真連線才觸發 onerror，以純函式暴露供單測
   guacErrorMessage,
   // 傳輸能力呈現狀態外露供 6.3 守衛測試（禁止時鈕不可用、允許時可用）
@@ -1190,6 +1215,7 @@ defineExpose({
   __test__setConnectedClient(client) {
     guacClient = client
     connected.value = true
+    joinClipboard()
   },
   // 尺寸同步與縮放：真 ResizeObserver／guacd 在單測環境不可得，直接驅動
   handleResize,
@@ -1200,6 +1226,15 @@ defineExpose({
 <style>
 .upload-denied-message { box-sizing: border-box; max-width: 620px; }
 .upload-denied-message .el-message__content { line-height: 1.6; }
+
+/* 較長的訊息最多兩行，不蓋住工具列 */
+.clipboard-message {
+  box-sizing: border-box;
+  max-width: min(920px, calc(100% - 260px));
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.clipboard-message .el-message__content { line-height: 1.6; }
 </style>
 
 <style scoped>

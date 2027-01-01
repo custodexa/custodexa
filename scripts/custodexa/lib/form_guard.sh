@@ -148,7 +148,8 @@ cx_fg_refuse_n2() {
 # .env names an external database, the data is in the built-in one.
 cx_fg_refuse_e2() {
   local host=$1 dir
-  dir=$(cx_fg_data_dirs | head -n1)
+  dir=$(cx_fg_data_dirs)
+  dir=${dir%%$'\n'*}
   [ -n "$dir" ] || dir=$(cx_fg_data_root)/postgres
   cx_fg_head fm_e2_head
   cx_fg_text fm_e2_body "$dir" "$host" "$(cx_fg_cmd "$2")"

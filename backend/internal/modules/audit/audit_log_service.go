@@ -104,10 +104,9 @@ type AuditLogService struct {
 	// 兩者之間正是佇列殘留得以落地的窗口。
 	drainAbort chan struct{}
 
-	// flushReqs 每個 worker 一條的「立即寫出手上批次」請求通道（見 FlushQueued）。
-	// 一個 worker 一條而非共用：共用通道的請求只會被其中一個 worker 收走，
-	// 其餘 worker 手上的批次仍留在記憶體。
-	flushReqs []chan chan struct{}
+	// enqueueMu 使入列與關閉互斥：關閉之前入列的一定排得到，關閉之後到的不再入列。
+	enqueueMu sync.RWMutex
+	closed    bool
 
 	// inFlight worker 已自佇列取走、尚未回報處置結果的列數。
 	//
@@ -116,7 +115,7 @@ type AuditLogService struct {
 	// 正常路徑的成本是每列兩次原子加減。
 	inFlight atomic.Int64
 
-	// 關機先寫出佇列才收回金鑰，最後才停 worker。兩次寫出失敗都計入最終報告。
+	// 關閉期間寫不進資料庫的列數，以及其中已寫檔的列數，計入最終報告。
 	draining         atomic.Bool
 	abortMu          sync.Mutex
 	abandoned, filed int
@@ -196,10 +195,6 @@ func NewAuditLogService(cfg *config.FeatureFlags) *AuditLogService {
 
 	// 啟動 worker pool（僅在啟用異步模式時）
 	if cfg.AsyncAuditEnabled {
-		service.flushReqs = make([]chan chan struct{}, service.workerCount)
-		for i := range service.flushReqs {
-			service.flushReqs[i] = make(chan chan struct{})
-		}
 		for i := 0; i < service.workerCount; i++ {
 			service.wg.Add(1)
 			go service.worker(i)
@@ -254,6 +249,14 @@ func (s *AuditLogService) logAt(entry *AuditLogEntry, occurredAt time.Time) {
 
 	if s.cfg.AsyncAuditEnabled {
 		// 異步寫入
+		s.enqueueMu.RLock()
+		defer s.enqueueMu.RUnlock()
+		if s.closed {
+			// 沒有 worker 會再取這一列，放進佇列等於無聲遺失
+			log.Printf("錯誤: 稽核日誌寫入失敗: 稽核日誌服務已關閉（action=%s resource=%s）", auditLog.Action, auditLog.Resource)
+			s.abandonRows([]*model.AuditLog{auditLog})
+			return
+		}
 		select {
 		case s.logChan <- auditLog:
 			// 成功加入 channel
@@ -310,11 +313,6 @@ func (s *AuditLogService) worker(id int) {
 			// 定時 flush（避免小流量時日誌積壓）
 			flushBatch()
 
-		case ack := <-s.flushReq(id):
-			// 呼叫端要求立即寫出手上的批次（見 FlushQueued）
-			flushBatch()
-			close(ack)
-
 		case <-s.stopChan:
 			// 優雅關閉：先把佇列內尚未被取走的列排空，再 flush 手上的批次
 			log.Printf("Worker %d: 收到關閉訊號，排空佇列...", id)
@@ -322,56 +320,6 @@ func (s *AuditLogService) worker(id int) {
 			return
 		}
 	}
-}
-
-// flushReq 回傳指定 worker 的立即寫出請求通道；未配置時回 nil（select 中永不就緒）。
-func (s *AuditLogService) flushReq(id int) chan chan struct{} {
-	if id < 0 || id >= len(s.flushReqs) {
-		return nil
-	}
-	return s.flushReqs[id]
-}
-
-// callerFlushID FlushQueued 在呼叫端直接寫出佇列殘留時，日誌上使用的 worker 編號。
-const callerFlushID = -1
-
-// FlushQueued 把呼叫當下已入列的審計列全數寫出後才返回，**不停止 worker**。
-//
-// 用在「寫入所需的條件即將消失、但服務還沒到關閉順位」的時點：列在寫入時才
-// 蓋完整性章，蓋章所需的金鑰材料一旦收回，之後才寫出的列就沒有章，事後的
-// 完整性驗證會把它們判為不符——而那些列對應的請求早已正常完成。收回材料前
-// 先呼叫本方法，使已入列的列在材料仍可用時落地。
-//
-// 保證範圍：呼叫當下已在佇列內、或已被 worker 取走尚未寫出的列，返回時都已
-// 走完 flushBatch 的處置（入庫、逐列隔離或降級）。呼叫之後才入列的列不在保證內。
-//
-// ctx 到期即返回錯誤，不無限等待停滯的 sink；服務已進入關閉流程時直接返回，
-// 殘留由 Shutdown 的排空接手。
-func (s *AuditLogService) FlushQueued(ctx context.Context) error {
-	if !s.cfg.AsyncAuditEnabled {
-		return nil
-	}
-	s.draining.Store(true)
-	if queued := s.takeQueued(); len(queued) > 0 {
-		s.inFlight.Add(int64(len(queued)))
-		s.flushBatch(callerFlushID, queued)
-	}
-	for _, req := range s.flushReqs {
-		ack := make(chan struct{})
-		select {
-		case req <- ack:
-		case <-s.stopChan:
-			return nil
-		case <-ctx.Done():
-			return fmt.Errorf("稽核佇列寫出未在期限內完成: %w", ctx.Err())
-		}
-		select {
-		case <-ack:
-		case <-ctx.Done():
-			return fmt.Errorf("稽核佇列寫出未在期限內完成: %w", ctx.Err())
-		}
-	}
-	return nil
 }
 
 // drainOnShutdown 收到關閉訊號後，把佇列內尚未被取走的列全部寫出，
@@ -533,7 +481,13 @@ func (s *AuditLogService) flushBatch(id int, batch []*model.AuditLog) []*model.A
 // 兩者都需要列的內容
 func (s *AuditLogService) retryRowsIndividually(logs []*model.AuditLog) []*model.AuditLog {
 	var failed []*model.AuditLog
-	for _, l := range logs {
+	for i, l := range logs {
+		select {
+		case <-s.drainAbort:
+			// 關閉的期限已到，金鑰隨即收回；此後寫庫只會留下沒有簽章的列
+			return append(failed, logs[i:]...)
+		default:
+		}
 		if err := s.persist([]*model.AuditLog{l}); err != nil {
 			log.Printf("錯誤: 稽核列逐列重試仍失敗（%s %s，status=%d）: %v",
 				l.Method, l.Path, l.StatusCode, err)
@@ -841,6 +795,10 @@ func (s *AuditLogService) Shutdown(ctx context.Context) error {
 	}
 
 	log.Printf("稽核日誌服務正在關閉，排空佇列（目前深度 %d）...", len(s.logChan))
+
+	s.enqueueMu.Lock()
+	s.closed = true
+	s.enqueueMu.Unlock()
 
 	// 停止 ticker
 	s.draining.Store(true)

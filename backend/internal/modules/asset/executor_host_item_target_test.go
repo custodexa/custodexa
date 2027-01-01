@@ -271,7 +271,7 @@ func targetRefused(t *testing.T, h targetHost) {
 		assert.Nil(t, pin, "原有的改密仍走原路徑")
 		assert.Equal(t, before, h.state(), "主機沒有變更")
 	}
-	item := e.do(targetWant{model.ExecutorHostItemFailed, model.ExecutorHostStepHost, model.ExecutorHostEscalationDenied}, model.ExecutorHostActionProvision, nil)
+	item := e.do(targetWant{model.ExecutorHostItemFailed, model.ExecutorHostStepConnect, model.ExecutorHostEscalationDenied}, model.ExecutorHostActionProvision, nil)
 	clean()
 	assert.Equal(t, model.StatusFailure, e.pair(item).row.Status)
 	e.set(map[string]any{"port": 1})
@@ -291,7 +291,7 @@ func targetHostKeyChanged(t *testing.T, h targetHost) {
 	}
 	e.set(map[string]any{"port": 2200})
 	start("1")
-	e.do(targetWant{model.ExecutorHostItemFailed, model.ExecutorHostStepHost, model.ExecutorHostEscalationDenied}, model.ExecutorHostActionProvision, nil)
+	e.do(targetWant{model.ExecutorHostItemFailed, model.ExecutorHostStepConnect, model.ExecutorHostEscalationDenied}, model.ExecutorHostActionProvision, nil)
 	const attempts = "grep -c 'userauth-request' " + dir + "/log"
 	assert.NotEqual(t, "0", h.root(attempts+"1 || :"), "對照：金鑰相符時看得到認證嘗試")
 	before := h.state()

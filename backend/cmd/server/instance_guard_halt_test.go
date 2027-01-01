@@ -80,6 +80,8 @@ func installHaltGuard(t *testing.T) string {
 
 	halted, _ := database.AcquireInstanceLockOrHalt(context.Background(), lockDB,
 		database.InstanceGuardOptions{RetryInterval: time.Millisecond, RetryAttempts: 2})
+	// 單例整個行程共用：不停掉的話，確認過的覆寫與背景重取會留給之後的測試
+	t.Cleanup(database.ResetInstanceGuardForTest)
 	if !halted {
 		t.Fatal("前置條件不成立：第二實例未進入攔下模式")
 	}

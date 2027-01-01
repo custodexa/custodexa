@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"testing"
 	"time"
 
@@ -57,7 +56,7 @@ func (rwNoCodec) DecryptBytesFor(context.Context, crypto.CipherRef, string) (*ma
 func TestRotationWorkScopeRecheck(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	e := newBsEnv(t)
-	if os.Getenv(testgate.EnvPGDSN) != "" {
+	if testgate.OptionalPGDSN(t) != "" {
 		require.Equal(t, "postgres", e.db.Dialector.Name())
 		fmt.Println("EVIDENCE dialect=postgres")
 	}

@@ -1,9 +1,12 @@
 package asset
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,7 +26,7 @@ import (
 func TestExecutorHostStopsAfterConsecutiveAuthFailures(t *testing.T) {
 	const n = 12
 	refused := func(reason string) hostRunResult {
-		return hostRunResult{Reason: reason, Connected: reason != model.ExecutorHostLoginFailed, Secret: model.ExecutorHostSecretPassword}
+		return hostRunResult{Reason: reason, Secret: model.ExecutorHostSecretPassword}
 	}
 	for _, tc := range []struct {
 		name  string
@@ -344,7 +347,7 @@ func TestExecutorHostDoublePanicStillCloses(t *testing.T) {
 	}))
 	e.host = func(_ context.Context, id uint, q hostRequest) hostRunResult {
 		if id == ids[0] {
-			q.connected()
+			q.ready()
 			panics.Store(2)
 			panic("boom")
 		}
@@ -466,7 +469,7 @@ func TestExecutorHostRecoverInterrupted(t *testing.T) {
 	thaw := func() { require.NoError(t, e.db.Callback().Update().Remove("crash")) }
 	e.host = func(_ context.Context, id uint, q hostRequest) hostRunResult {
 		if id == ids[0] {
-			q.connected()
+			q.ready()
 			freeze(id)
 			panic(crash{})
 		}
@@ -534,6 +537,46 @@ func (e *jobEnv) auditsByCorrelation(op string) map[string][]hostAuditRow {
 		out[v.details.CorrelationID] = append(out[v.details.CorrelationID], v)
 	}
 	return out
+}
+
+// 收束的結果寫進資料庫之後才記日誌；交易回滾時不能說結束稽核已寫入。
+func TestExecutorHostInterruptedLogFollowsCommit(t *testing.T) {
+	e := newJobEnv(t, setupCredentialDB(t))
+	ids := e.hosts("rollback", 1)
+	out := e.submit(provisionReq(ids...))
+	type crash struct{}
+	gone := func(tx *gorm.DB) { _ = tx.AddError(errors.New("gone")) }
+	e.host = func(_ context.Context, _ uint, q hostRequest) hostRunResult {
+		q.ready()
+		require.NoError(t, e.db.Callback().Update().Before("gorm:update").Register("crash", gone))
+		panic(crash{})
+	}
+	func() {
+		defer func() { _ = recover() }()
+		c, err := e.jobs.claim(false)
+		require.NoError(t, err)
+		_ = e.items.Run(t.Context(), c.itemID)
+	}()
+	require.NoError(t, e.db.Callback().Update().Remove("crash"))
+	require.Equal(t, model.ExecutorHostItemRunning, e.itemsOf(out.ID)[ids[0]].Status)
+
+	var logged bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(prev)
+	const written = "interrupted, end audit written"
+	// 稽核列寫不進去：整筆回滾
+	require.NoError(t, e.db.Callback().Create().After("gorm:create").Register("crash", gone))
+	_, err := e.jobs.RecoverInterrupted()
+	require.Error(t, err)
+	require.Equal(t, model.ExecutorHostItemRunning, e.itemsOf(out.ID)[ids[0]].Status)
+	assert.NotContains(t, logged.String(), written)
+
+	require.NoError(t, e.db.Callback().Create().Remove("crash"))
+	_, err = e.jobs.RecoverInterrupted()
+	require.NoError(t, err)
+	assert.Equal(t, model.ExecutorHostItemInterrupted, e.itemsOf(out.ID)[ids[0]].Status)
+	assert.Equal(t, 1, strings.Count(logged.String(), written))
 }
 
 // 收束寫不進資料庫時不認領，也不擋住服務；寫得進去之後才開始。
@@ -656,7 +699,7 @@ func TestExecutorHostEndAuditStatus(t *testing.T) {
 			out += prefix + " " + l + "\n"
 		}
 		r := parseHostResult([]byte(out), prefix, nil, true)
-		r.ScriptSent, r.Connected = true, true
+		r.ScriptSent = true
 		return r
 	}
 	for name, tc := range map[string]struct {

@@ -278,6 +278,12 @@ cx_pb_start() {
 
 cx_pb_verify() {
   local listing f
+  # The permission summary, by the rule a restore reads it with. Findings (authz_refs) do not stop
+  # the backup: it is kept for diagnosis, marked usable=false by the snapshot.
+  if ! cx_snap_authz_check "$CX_BK_DIR/snapshot.txt" && [ "$CX_SNAP_AUTHZ_BAD" != authz_refs ]; then
+    cx_log FAIL "permission summary: $CX_SNAP_AUTHZ_BAD"
+    return 1
+  fi
   listing=$(mktemp)
   cx_pb_job cx_bk_quiet "$listing" cx_db restore-list <"$CX_BK_DIR/db.dump" || { rm -f "$listing"; return 1; }
   grep -q . "$listing" || { rm -f "$listing"; return 1; }

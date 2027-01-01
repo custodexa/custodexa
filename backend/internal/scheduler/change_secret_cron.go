@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"fmt"
 	"github.com/custodexa/backend/internal/notifycat"
 	"log"
@@ -45,9 +46,9 @@ func (s *ChangeSecretScheduler) Start() {
 	log.Println("[ChangeSecretScheduler] 改密排程器已啟動")
 }
 
-// Stop 停止排程器
-func (s *ChangeSecretScheduler) Stop() {
-	s.cron.Stop()
+// StopContext 停止排程器，並等進行中的一輪結束；到期只記日誌，見 stopRound。
+func (s *ChangeSecretScheduler) StopContext(ctx context.Context) {
+	stopRound(ctx, s.cron, "ChangeSecretScheduler")
 }
 
 // Reload 重建全部排程項（計劃 CUD 後呼叫）

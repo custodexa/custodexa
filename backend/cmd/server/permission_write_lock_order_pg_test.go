@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -556,7 +555,7 @@ func (e *pwloEnv) awaitBegin(t *testing.T, a *pwloActor, run *pwloRun, name stri
 }
 
 func TestPermissionWriteLockOrder(t *testing.T) {
-	if os.Getenv(testgate.EnvPGDSN) == "" && !testgate.RequireIntegration() {
+	if testgate.OptionalPGDSN(t) == "" && !testgate.RequireIntegration() {
 		t.Skipf("%s 未設：本測試只在 PostgreSQL 跑（SQLite 不做交錯測試，SQLite 的取鎖順序由動態鎖序守衛涵蓋）", testgate.EnvPGDSN)
 	}
 	testgate.Value(t, testgate.EnvPGDSN)

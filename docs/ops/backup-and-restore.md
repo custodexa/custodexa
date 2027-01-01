@@ -15,7 +15,7 @@
 
 ## 1. Backups are performed by the deployment using standard tools
 
-Backup and restore use `pg_dump`, `pg_restore`, and `tar`. This document gives the full procedure. In a deployment installed from the release package, the management script `custodexa.sh` runs the stopped backup of §3.2 for you (§3.8); a restore is always done by hand, with section 5. Where backups are kept, for how long, and how they are encrypted and replicated off site all belong to the deployment's data governance.
+Backup and restore use `pg_dump`, `pg_restore`, and `tar`. This document gives the full procedure. In a deployment installed from the release package, the management script `custodexa.sh` runs the stopped backup of §3.2 for you (§3.8) and, from 1.16.0, restores a backup file (section 5). Where backups are kept, for how long, and how they are encrypted and replicated off site all belong to the deployment's data governance.
 
 ---
 
@@ -26,7 +26,7 @@ In a `docker compose` deployment, all persistent data lives under a **single dat
 
 | Location | Path in the container | Content | Mounted by |
 |---|---|---|---|
-| `${DATA_PATH}/postgres` | `/var/lib/postgresql/data` | The PostgreSQL data directory (all business data, audit records, encrypted credentials, and wrapped keys) | postgres |
+| `${DATA_PATH}/postgresql` (`${DATA_PATH}/postgres` up to 1.22.x) | `/var/lib/postgresql` (`/var/lib/postgresql/data` up to 1.22.x) | The PostgreSQL data directory (all business data, audit records, encrypted credentials, and wrapped keys) | postgres |
 | `${DATA_PATH}/recordings` | `/var/lib/custodexa/recordings` | Session recording files | backend, guacd (shared mount) |
 | `${DATA_PATH}/audit` | `/var/log/custodexa/audit` | Audit fallback files, the seal-period journal, keystroke records (`keystrokes/`, encrypted files; they cannot be left out of a backup) | backend |
 | `${DATA_PATH}/exports` | `/var/lib/custodexa/exports` | Artifacts of asynchronous exports (evidence packages, rotation evidence reports, compliance reports). **Kept across container rebuilds, but not covered by the backup commands** (see below) | backend |
@@ -36,7 +36,7 @@ In a `docker compose` deployment, all persistent data lives under a **single dat
 > **The last row is not part of the data root, and the backup procedure does not cover it.** Once offsite storage is enabled, copies of recordings and evidence packages are uploaded to the deployment's own object storage bucket, and the backup, retention, and recovery of that copy **belong entirely to the deployment's storage governance**; neither `tar` nor `pg_dump` can reach it. The converse is worth remembering too: **offsite is not the same as backed up.** It is a second copy that shortens the exposure window, not a replacement for the backup procedure (see §3.3).
 > The custody ledger in the database (which copy of which recording is in which bucket, under which key, with what hash at upload time) **travels with the database backup**, so whether the ledger matches the remote objects depends on whether the two points in time line up (see §3.1).
 
-> **Where the bundled database keeps its data depends on the release.** Releases up to 1.22.x use `${DATA_PATH}/postgres`, mounted at `/var/lib/postgresql/data`, as the table shows. From 1.23.0 the database is PostgreSQL 18 and the folder is `${DATA_PATH}/postgresql`, mounted at `/var/lib/postgresql`, with the data in `18/docker` under it. When an upgrade moves a deployment to 1.23.0, it leaves the old `postgres` folder in place. The by-hand restore commands in section 5 and §5.1 that name the `postgres` folder are written for the first layout; for a deployment of 1.23.0 or later use `restore` and `rollback`, which know which folder a release uses.
+> **Where the bundled database keeps its data depends on the release.** Releases up to 1.22.x use `${DATA_PATH}/postgres`, mounted at `/var/lib/postgresql/data`, with the data directly in it. From 1.23.0 the database is PostgreSQL 18 and the folder is `${DATA_PATH}/postgresql`, mounted at `/var/lib/postgresql`, with the data in `18/docker` under it. When an upgrade moves a deployment to 1.23.0, it leaves the old `postgres` folder in place. An empty folder made by hand needs the mode its release expects: `0700` for `postgres`, and `0755` for `postgresql`, because the PostgreSQL 18 image creates `18/docker` in it as its own user. The by-hand commands in section 5, §5.1 and §5.4 handle both layouts.
 
 **By default, every row above except the last is a bind mount, and there are no named volumes.** The one exception is `RDP_SHARED_PATH=rdp-shared-memory`, which keeps the Shared files in a named volume in host memory; it holds no persistent platform data, but it can still hold files that users have not saved elsewhere. Two direct consequences:
 
@@ -46,6 +46,8 @@ In a `docker compose` deployment, all persistent data lives under a **single dat
 An asset's credential change channel settings (including the CA certificate uploaded for a WinRM channel) live in the asset table in the database and are backed up with the first row above; there is no separate location for them.
 
 **Data added in 1.21.0** is all in the database, so the backup of §3.2 and the backup file of §3.8 both take it along, with no change to the backup commands. The bastion service account of an asset is a row of `asset_accounts` marked by its purpose, and its secret (a password or a private key, including a key the platform generated) is stored as a credential version like the secret of any other asset account, under envelope encryption. Host account inventory results (`host_account_scans`, `host_account_findings`) and the latest sign-in test result of each bastion service account (`executor_login_checks`) are new tables, and credential change records gain columns that record how each change was carried out. The prerequisites of a restore are the same as before: the backup's version, and the KEK of section 4. Without the KEK the secret of a bastion service account cannot be decrypted, on the same terms as the other asset credentials. The inventory and sign-in test tables hold no secrets.
+
+**Host messages and debug info of deployment jobs** (`diagnostic` and `debug_info` in `executor_host_job_items`) are in the database and are part of every database backup. The platform deletes them 30 days after the work on a host ended, but that does not reach the copies in your backups. They may contain internal information from the hosts, so protect the backups accordingly and set their retention to suit. After a restore, content older than 30 days is not shown, and the platform deletes it again.
 
 **The Shared folder is not a backup target**: `${DATA_PATH}/rdp-shared` holds files that users are transferring in RDP sessions. `custodexa.sh backup` and the commands of §3 leave it out. A backup that copies the whole `DATA_PATH`, such as a filesystem snapshot, picks it up, so exclude `rdp-shared` as well as `exports`. A snapshot of the whole host can contain these plain-text files too. If `RDP_SHARED_PATH` points to another folder, exclude that one. That folder must be used only for Shared and must not be inside a backup source: under `audit` or `recordings`, it is copied when that folder is backed up. After a restore the folder needs no preparation, and files from earlier sessions do not come back.
 
@@ -229,7 +231,7 @@ Run step 0 above (obtaining the values, equally not optional) and steps 2 throug
 
 ### 3.4 What not to do
 
-- **Do not copy the `${DATA_PATH}/postgres` directory at the file layer while the service is running.**
+- **Do not copy the database directory (`${DATA_PATH}/postgresql`, or `${DATA_PATH}/postgres` up to 1.22.x) at the file layer while the service is running.**
   A running PostgreSQL data directory is not a set of files that can be copied safely, and the copy may not start. A file-layer backup requires stopping the postgres container first.
 - **Do not back up only the database.** The KEK material (section 4), the recording files, and the audit fallback files are all outside the database.
 - **Do not treat "already offsite" as "already backed up."** They hold independently, and each has its own gap:
@@ -459,7 +461,7 @@ When you choose your own backup at step 7, the script records it in a folder `ba
 - `authz.count.<set>`: the number of entries in each part of that state, among them `authz.count.role_defs` and `authz.count.role_perms` for role definitions.
 - `authz.refs`: `ok`, or `findings:<number>` when the data would not pass the checks a restore makes (§5, "Permissions and sign-ins after a restore"): an assignment, membership or mapping that points at something missing, an invalid source or scope, a built-in role that is missing or doubled, a role definition that holds a permission key outside the product's list or a reserved key that cannot be granted through a role, points at a missing role or template source, has a negative definition version, or has permission rows on a built-in role or on a role that existed before the upgrade, or no local super administrator. A node-scoped assignment with no nodes that belongs to a deleted account is kept and is not a finding.
 
-Data from before the permission model has the single line `authz.model=legacy`, and its permission tables are not read; the backup an upgrade to 1.18.0 takes is of that kind. When the data has the permission model and the command cannot give every line, the backup fails at its step 2 and no backup file is made. When `authz.refs` is `findings:`, the backup still finishes, with `usable=false` and `authz:refs` on the `unusable=` line: keep it for diagnosis, but `restore` refuses it. Correct the data on the running system and back up again.
+Data from before the permission model has the single line `authz.model=legacy`, and its permission tables are not read; the backup an upgrade to 1.18.0 takes is of that kind. When the data has the permission model and the command cannot give every line, the backup fails at its step 2 and no backup file is made. Step 6 checks the summary again, by the rules `restore` applies (§5): when a line is missing, or its version is not one the script reads, the backup fails there and no backup file is made. When `authz.refs` is `findings:`, the backup still finishes, with `usable=false` and `authz:refs` on the `unusable=` line: keep it for diagnosis, but `restore` refuses it. Correct the data on the running system and back up again.
 
 **Keeping it**: a backup file or folder holds everything §3.5 describes, `.env` in plaintext included unless the file is encrypted, and it sits on the same host as the running `.env`. Copy it elsewhere, encrypted. In modes B and C keep it apart from the KEK material; in mode A the KEK material is inside it, so keep it apart from the passphrase or key that encrypts it. The script never deletes a backup: remove the ones you no longer need yourself, and count `backups/` in the disk planning.
 
@@ -567,6 +569,7 @@ Restore by hand, with "Restoring by hand" below, in the cases the script refuses
 - **A backup that is not a single backup file**: the files of §3.2, or a folder `backups/<STAMP>/` from an upgrade to a release before 1.16.0 (§3.8). Such a backup has no `backup-manifest.json`. Restore it by hand on the host that made it, or upgrade that host to 1.16.0 or later and back up again.
 - **A backup file whose data belongs to a version before 1.16.0** (`product.version`): the backup an upgrade takes of a deployment of 1.13 to 1.15. Those versions do not report the master key ID after unsealing, so the script cannot confirm the master key after a restore. Take its files out with §5.2, then go on with §5.1 to go back to that version on this host, or with the steps below to restore onto another host.
 - **A backup file without a master key fingerprint** (`kek.fingerprint_status` is not `ok`, because a single value could not be read when it was made). Restore it by hand and compare the key inventory as §6 item 6 describes.
+- **A backup file of 1.18.0 or later whose permission summary is missing**: its `snapshot.txt` has the line `migration=20261017_permission_state_attestation` and also the line `authz.model=legacy`. The two contradict each other: the data has the permission model, and the summary of it was not recorded. The database, the files and the settings in the backup are not affected. When the system it was made on still runs, make a new backup with 1.31.0 or later and use that one. Otherwise restore it by hand, step 5a included. The screen says that the permission summary in the snapshot is incomplete or malformed. A script older than 1.31.0 does not always refuse such a file, so look for the two lines first ("Restoring by hand" has the command) and do not run `restore` with it.
 - **A backup file whose master key mode is `hsm`**: this release has no working HSM implementation.
 - **A bundled database that grants privileges to roles other than `DB_USER`**, `PUBLIC` and the built-in `pg_` roles: the new database has only `DB_USER`. The refusal names the roles.
 
@@ -579,7 +582,7 @@ A deployment that was not installed from the release package has no management s
 | Host | What `restore` does |
 |---|---|
 | Installed (`status` shows a version) | Replaces the data on this host. It backs up the current data first (the safety backup, below). A backup made on another host is restored the same way, and the preview warns that it comes from another host |
-| Not yet installed | Installs the backup's version, then restores into it. The host has to be empty: no `postgres` or `audit` under the chosen `DATA_PATH`, or only empty folders. Files already in `recordings` are allowed and left as they are |
+| Not yet installed | Installs the backup's version, then restores into it. The host has to be empty: no database folder (`postgresql`, or `postgres` up to 1.22.x) and no `audit` under the chosen `DATA_PATH`, or only empty folders. Files already in `recordings` are allowed and left as they are |
 
 Without a terminal, give `--same-host` (installed host) or `--new-host` (host not yet installed), matching the host, and `--yes`; on an installed host also `--confirm-data-loss`. A deployment older than 1.16.0 has no `restore`: upgrade it to 1.16.0 or later first.
 
@@ -668,7 +671,7 @@ What it does not do:
 From 1.23.0 the bundled database is PostgreSQL 18; the releases before it used PostgreSQL 16. `restore` takes the database version from the backup, not from the version the host runs:
 
 - The backup file records the database's major version (`db.server_major`). For a backup of a bundled database it has to equal the major version of the bundled database in the release the backup belongs to: 18 for 1.23.0, 16 for 1.22.x and earlier. When they differ, the file is inconsistent, and `restore` refuses before it stops any service and changes nothing.
-- The database is imported with the PostgreSQL image of the backup's release, into the data folder that release uses: `postgresql` for 1.23.0, `postgres` for earlier releases.
+- The database is imported with the PostgreSQL image of the backup's release, into the data folder that release uses: `postgresql` from 1.23.0, `postgres` for earlier releases.
 - When the folder the current deployment uses differs from the one the backup's release uses, for example when a 1.22.x backup is restored on a host that runs 1.23.0, both folders are renamed to `<name>.before-restore-<STAMP>` and kept, not deleted, after the safety backup is made. The restored deployment keeps only the folder its release uses.
 - The preview states the database version of the backup, the version the restore uses, and the version the deployment returns to. In the example above it says that the deployment goes back to 1.22.x and PostgreSQL 16 and that the current PostgreSQL 18 data is moved aside first. Before the services start, the script checks that the folder it built holds the database version of the backup's release.
 - An upgrade to 1.23.0 afterwards converts the data again from PostgreSQL 16. The PostgreSQL 18 data in the kept folder is not merged back.
@@ -681,7 +684,7 @@ A failure or an interruption (Ctrl-C, a closed terminal, a TERM signal) stops th
 
 - `restore --resume` carries on from the step that did not finish.
 - On an installed host, `restore --revert` goes back. When nothing has been overwritten yet, it clears the record of the restore and starts the original services, and counts as done once they are ready. Once overwriting has begun, it restores the safety backup with the same steps, without taking another safety backup; the data this restore had put in place is renamed `*.partial-restore-<STAMP>` and kept. With your own backup instead of the safety backup, it prints the restore procedure you registered.
-- On a new host, `restore --abandon` gives up. It stops the services the restore started, renames what it put in place (`postgres`, `audit`, `tls/` and `.env`) to `*.abandoned-<STAMP>`, points `current` back to the script's version and keeps `releases/<version>/`, and deletes the plaintext in the working folder. It does not touch the `recordings` folder, which may hold files you copied there yourself. The host is then not installed again.
+- On a new host, `restore --abandon` gives up. It stops the services the restore started, renames what it put in place (the database folder, `audit`, `tls/` and `.env`) to `*.abandoned-<STAMP>`, points `current` back to the script's version and keeps `releases/<version>/`, and deletes the plaintext in the working folder. It does not touch the `recordings` folder, which may hold files you copied there yourself. The host is then not installed again.
 
 When the safety backup did not finish, nothing has been overwritten: carry on to take it again, carry on with your own backup (choose it at the terminal, or add `--backup-ref`, `--backup-time` and `--backup-restore` to `restore --resume`; the time cannot be earlier than the moment this restore stopped the services), or go back. A going back or giving up that is itself interrupted continues when the same command is run again.
 
@@ -723,7 +726,7 @@ When the backup's manifest has `db.location` `external` (§3.8), `restore` empti
 
 **Confirmation.** When the database is not empty, the confirmation is to type its name, in place of the version on an installed host or `y` on a new host. Without a terminal, give `--yes` and `--confirm-data-loss` on either kind of host.
 
-**On an installed host** the safety backup holds the external database as well: the script exports it with the client of the server's major version into the same backup file. There is no `postgres` folder to rename: the database is emptied and imported in place, and what it held before is in the safety backup. Other connections are checked strictly at three points: once the services have stopped (step 2, "Stop the services (the external database is not affected)"), before anything here is renamed (step 5, "Make sure no other connection is open"), and right before the transaction (step 6, "Empty and import the database (one transaction)"). When one is found, the step fails with its source and application name, the services stay stopped, and the external database has not been changed. Find and end that connection, making sure it is not a standby host taking over, then run `restore --resume`, or go back with `restore --revert`. Once overwriting has begun, `restore --revert` restores the safety backup as described above, and its database goes back in one transaction as well.
+**On an installed host** the safety backup holds the external database as well: the script exports it with the client of the server's major version into the same backup file. There is no database folder to rename: the database is emptied and imported in place, and what it held before is in the safety backup. Other connections are checked strictly at three points: once the services have stopped (step 2, "Stop the services (the external database is not affected)"), before anything here is renamed (step 5, "Make sure no other connection is open"), and right before the transaction (step 6, "Empty and import the database (one transaction)"). When one is found, the step fails with its source and application name, the services stay stopped, and the external database has not been changed. Find and end that connection, making sure it is not a standby host taking over, then run `restore --resume`, or go back with `restore --revert`. Once overwriting has begun, `restore --revert` restores the safety backup as described above, and its database goes back in one transaction as well.
 
 **On a new host** the safety backup depends on the database:
 
@@ -741,7 +744,19 @@ The script deletes `safety-db.dump` only when `restore --revert` has finished. I
 
 #### Restoring by hand
 
-**The folder name.** The commands below name the `postgres` folder of releases up to 1.22.x. A deployment of 1.23.0 or later keeps its database in `postgresql` (see the note in section 2) and needs PostgreSQL 18 to load it; use `restore` and `rollback` there, which know which folder a release uses.
+**When to use these steps.** Normally restore with `restore`, and go back after an upgrade with `rollback` (§5.1). The steps below are for the cases listed at the start of section 5. One of those cases has to be looked up in the backup file:
+
+```sh
+tar -xOf /path/to/custodexa-backup-<version>-<STAMP>.tar snapshot.txt | grep -E '^(migration=20261017_permission_state_attestation|authz\.model=legacy)$'
+```
+
+- **Both lines are printed**: restore this backup with the steps below.
+- **Only `authz.model=legacy`**: the data is from before 1.18.0, which is normal. This case does not apply.
+- **Only the `migration=` line, or nothing**: this case does not apply.
+
+For an encrypted file (`.tar.enc`), use the openssl command from "Checking a file and its passphrase" in §3.8 that fits your openssl, with `tar -xOf - snapshot.txt` in place of `tar -tvf -`, followed by the same `grep`. For a backup folder, run the `grep` on its `snapshot.txt`.
+
+**The folder name.** Releases from 1.23.0 keep the database in `postgresql`, earlier ones in `postgres` (section 2). Step 1 reads from the compose file which folder the installed release uses, moves that one aside, and makes an empty one with the right mode. The steps are the same on the host that made the backup and on another host, and with an external database, which leaves the folder empty and unused.
 
 **Going back after an upgrade by the management script** (its screens point here): read §5.1 first. It says what to do before and after the steps below, and how to fill them in from a folder under `backups/`.
 
@@ -763,18 +778,25 @@ STAMP=YYYYMMDD-HHMM
 #    The folder that holds the backup files: . when they are in this directory, backups/<STAMP> for a script backup folder
 BACKUP_DIR=.
 
-# 1. Stop all services. ${DATA_PATH}/postgres in the target environment must be an empty directory
+# 1. Stop all services. The database folder of the target environment must be an empty directory
 #    (the postgres container only initializes a clean database when the data directory is empty).
+#    The folder is postgresql from 1.23.0 and postgres before it. The lines below read which one the installed release mounts.
 #    Left as it is, postgres keeps the database it holds and skips the initialization. On another host that database
 #    has the password (and user) of that host's install, which the restored .env does not match, so the backend
 #    cannot sign in to the database; on the same host, objects the backup does not hold stay in the database.
 #    Confirm this machine is the one meant for the restore. The lines below move the current database aside
-#    instead of deleting it; delete postgres.before-restore-<STAMP> once section 6 has passed.
+#    instead of deleting it; delete <database folder>.before-restore-<STAMP> once section 6 has passed.
 docker compose --project-directory . down
+case "$(docker compose --project-directory . --profile bundled-db config)" in
+  *"target: /var/lib/postgresql/data"*) DB_DIR=postgres DB_DIR_MODE=700 ;;
+  *"target: /var/lib/postgresql"*) DB_DIR=postgresql DB_DIR_MODE=755 ;;
+  *) DB_DIR="" DB_DIR_MODE="" ;;
+esac
+echo "database folder: ${DB_DIR:?no database folder found in the compose file; do not go on}, mode ${DB_DIR_MODE}"
 DATA_NOW="$(sed -n 's/^[[:space:]]*DATA_PATH=//p' "${ENV_FILE:-./.env}" | tail -n 1)"
 ( cd "${DATA_NOW:?DATA_PATH not found in .env; do not go on}" && pwd )
-[ ! -d "${DATA_NOW:?}/postgres" ] || mv "${DATA_NOW:?}/postgres" "${DATA_NOW:?}/postgres.before-restore-${STAMP:?}"
-mkdir -m 700 "${DATA_NOW:?}/postgres"
+[ ! -d "${DATA_NOW:?}/${DB_DIR:?}" ] || mv "${DATA_NOW:?}/${DB_DIR:?}" "${DATA_NOW:?}/${DB_DIR:?}.before-restore-${STAMP:?}"
+mkdir -m "${DB_DIR_MODE:?}" "${DATA_NOW:?}/${DB_DIR:?}"
 
 # 2. Restore the deployment-layer settings first (required for KEK mode A; mode B contains no material, mode C contains no KMS credentials).
 #    This comes before obtaining the values because it overwrites .env entirely. If you obtained the values first and overwrote afterwards,
@@ -843,7 +865,17 @@ done
 # Confirm explicitly one more time; if this line is non-zero do not go on (loading into a half-ready server only produces an incomplete database)
 docker compose exec -T postgres psql -U "${DB_USER:?}" -d "${DB_NAME:?}" -c 'select 1'
 
-docker compose exec -T postgres \
+# The password in the restored .env has to be the one this database was created with. Connections inside the container (the socket,
+# 127.0.0.1) are not asked for a password, so the lines above pass either way; this one goes over the container network, as the backend does.
+# When it does not say ok, nothing is loaded. Either step 1 did not set up the folder this release uses, so postgres kept an earlier
+# database, or .env is not the one of this backup. Correct that and start again from step 1.
+CX_DB_LOGIN=""
+docker compose exec -T postgres sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"' >/dev/null \
+  && CX_DB_LOGIN=ok
+[ "$CX_DB_LOGIN" = ok ] && echo "database password: ok" || echo "database password: does NOT match .env; stop here and do not run steps 5a and 6"
+
+[ "$CX_DB_LOGIN" = ok ] && docker compose exec -T postgres \
   pg_restore -U "${DB_USER:?DB_USER not obtained, run step 3 first}" \
              -d "${DB_NAME:?DB_NAME not obtained, run step 3 first}" --clean --if-exists \
   < "${BACKUP_DIR:?}/custodexa-db-${STAMP}.dump"
@@ -856,6 +888,7 @@ docker compose exec -T postgres \
 #           use this database, the same value goes into the .env of both before either one starts.
 #       (3) On the loaded data, run the statements of "Revoking long-lived sign-ins" in Rotating the Platform's Own Privileged
 #           Credentials §7 (three, or four with a backup of 1.24.0 or later), and check that each one reports the rows it changed.
+#     When (3) revokes agent tokens, one alert about credential state follows after the start; section 6 says how to check it.
 #     If any of (1) to (3) fails, do not start the services. Fix it and repeat it; the statements can be run again.
 
 # 6. Start the remaining services
@@ -971,7 +1004,9 @@ If no new secret can be made, the restore refuses before anything stops. If the 
 
 #### Going back by hand
 
-**The folder name.** The commands below name the `postgres` folder of releases up to 1.22.x. A deployment of 1.23.0 or later keeps its database in `postgresql` (see the note in section 2) and needs PostgreSQL 18 to load it; use `restore` and `rollback` there, which know which folder a release uses.
+**When to use these steps.** Normally go back with `rollback`, or with `restore` when `rollback` says so (above). The steps below are for the cases `restore` refuses, listed at the start of section 5.
+
+**The folder name.** Releases from 1.23.0 keep the database in `postgresql`, earlier ones in `postgres` (section 2). C moves aside whichever of the two exist, and makes the one that `OLD` uses.
 
 This procedure restores the backup the upgrade took at its step 7. The upgrade screens name it: a backup file, `backups/custodexa-backup-<version>-<STAMP>.tar`, when the script took it; a folder `backups/<STAMP>/` when the upgrade was to a release before 1.16.0 (§3.8). **Everything recorded after that backup is lost**, which is why the backup was taken with the services stopped.
 
@@ -993,13 +1028,20 @@ test ! -e "${BACKUP_DIR}/INCOMPLETE" && ( cd "${BACKUP_DIR}" && sha256sum -c SHA
 # B. Stop and remove the new version's containers (the data in DATA_PATH is not touched)
 docker compose --project-directory . down
 
-# C. Keep the database the new version used, instead of emptying it (section 5, step 1).
-#    With an external database there is no postgres folder: skip the four lines below, and
+# C. Keep the database the new version used, instead of emptying it (section 5, step 1), and make
+#    an empty folder for the version in OLD: postgresql from 1.23.0, postgres before it.
+#    With an external database there is no database folder: skip the lines below, and
 #    keep the new version's database on the server as §5.3 says.
 DATA_NOW="$(sed -n 's/^[[:space:]]*DATA_PATH=//p' .env | tail -n 1)"
 ( cd "${DATA_NOW:?}" && pwd )           # look at it: this deployment's data root
-mv "${DATA_NOW:?}/postgres" "${DATA_NOW:?}/postgres.before-restore-${STAMP}"
-mkdir -m 700 "${DATA_NOW:?}/postgres"
+for CX_D in postgres postgresql; do
+  [ ! -d "${DATA_NOW:?}/$CX_D" ] || mv "${DATA_NOW:?}/$CX_D" "${DATA_NOW:?}/$CX_D.before-restore-${STAMP:?}"
+done
+if [ "$(printf '%s\n' 1.23.0 "${OLD:?}" | sort -V | head -n 1)" = 1.23.0 ]; then
+  mkdir -m 755 "${DATA_NOW:?}/postgresql"
+else
+  mkdir -m 700 "${DATA_NOW:?}/postgres"
+fi
 ```
 
 **D. Put the previous version's files back in place.** Which commands depends on what ran before the upgrade.
@@ -1013,7 +1055,7 @@ set -a; . ./current/images.env; set +a
 
 **E. For a backup file, take its files out with §5.2** in this shell (leave out its `sudo -s`). Its step G checks that the release `current` now points at is the backup's version, and it sets `STAMP` and `BACKUP_DIR`. **Then, for either kind, run section 5 from step 2 to step 5** in this shell, with `STAMP` and `BACKUP_DIR` as set; not from step 1, because B and C did its work. With an external database, §5.3 takes the place of step 5. **Stop there, at step 5a**: with every application service still stopped, replace `JWT_SECRET` in the `.env` that step 2 put back and revoke the long-lived sign-ins on the loaded data, as the stop point and [Rotating the Platform's Own Privileged Credentials §7](./privileged-credential-rotation.md#revoking-long-lived-sign-ins-going-back-to-an-older-version) say. Run step 6 only after that has succeeded; if any part fails, do not start the services. `docker compose` then starts the previous package release through `current`. Then go through section 6. Compare item 6 with the fingerprints in `${BACKUP_DIR}/snapshot.txt` (not `JWT_SECRET`, which step 5a replaced; see item 6), and the counts of `users` and `sessions` with that file too.
 
-**F. Afterwards.** Delete `postgres.before-restore-${STAMP}` (with an external database, the database kept aside on the server) once section 6 has passed and you are sure you will not need the new version's data. The previous version's images have to be on the host, because the script does not delete images; the upgrade preview warned when some were missing.
+**F. Afterwards.** Delete the folders C kept, `postgresql.before-restore-${STAMP}` and `postgres.before-restore-${STAMP}`, whichever exist (with an external database, the database kept aside on the server), once section 6 has passed and you are sure you will not need the new version's data. The previous version's images have to be on the host, because the script does not delete images; the upgrade preview warned when some were missing.
 
 In a package deployment the script's own record, `state.json`, still describes the newer version and the upgrade: `status` shows that version, and `upgrade` refuses to run and prints the same instructions again. Put back the record as it was before the upgrade, which the upgrade kept in its backup (the `state.json` member that §5.2 took out, or the file in the backup folder): `cp -p "${BACKUP_DIR}/state.json" state.json`. This release has no command that corrects the record otherwise. After that, delete the folder §5.2 made, as §5.2 says: it holds the database, `.env` and the private keys in plaintext.
 
@@ -1114,7 +1156,7 @@ Before going on to section 5:
 
 From 1.16.0, `restore` loads such a database by itself ("Restoring a deployment with an external database" in section 5). The load below is for restoring by hand, in the cases section 5 lists, and for moving to another database server or another database.
 
-A backup file whose manifest has `db.location` `external` holds a dump of a database on a server outside the deployment (§3.8). For it, section 5 step 5, which starts and loads the bundled database, is replaced by the load below; then do step 5a, and only then step 6. In this shape step 1 only stops the services: the `postgres` folder it prepares is not used.
+A backup file whose manifest has `db.location` `external` holds a dump of a database on a server outside the deployment (§3.8). For it, section 5 step 5, which starts and loads the bundled database, is replaced by the load below; then do step 5a, and only then step 6. In this shape step 1 only stops the services: the database folder it prepares is not used.
 
 Before the load, whoever runs the database server prepares it:
 
@@ -1140,7 +1182,7 @@ for h in $(sed -n 's/^ *"db\.extra_grant_roles_hex": "\([0-9a-f ]*\)".*/\1/p' "$
 done
 ```
 
-Then the load, from the deployment folder, in the shell of section 5 (`env_get`, `DB_USER`, `DB_NAME`, `STAMP` and `BACKUP_DIR` as set there). It runs the release's client of the server's major version, which the install of this shape obtained, and connects from `.env` the way the backup did: the table in §3.8, with `db-ca.pem` from the backup as the CA file. Only exit code 0 counts; anything else means the database is not complete, so do not go on to step 6.
+Then the load, from the deployment folder, in the shell of section 5 (`env_get`, `DB_USER`, `DB_NAME`, `STAMP` and `BACKUP_DIR` as set there). It runs the release's client of the server's major version, which the install of this shape obtained, and connects from `.env` the way the backup did: the table in §3.8, with `db-ca.pem` from the backup as the CA file. When it asks for the password, enter the value of `DB_PASSWORD` in `.env`: the backend signs in with the same one, so a load that succeeds also shows that `.env` and the server agree. Only exit code 0 counts; anything else means the database is not complete, so do not go on to step 6.
 
 ```bash
 # The release's client of the server's major version, by the image ID recorded at install or upgrade
@@ -1273,13 +1315,15 @@ diff "custodexa-check-${STAMP}.txt" "custodexa-check-external-${STAMP}.txt" && e
 
 ```bash
 docker compose --project-directory . down
-( cd "${DATA_PATH:?}" && find postgres | wc -l && du -sk postgres ) | tee "custodexa-olddata-${STAMP}.txt"
+( cd "${DATA_PATH:?}" && for CX_D in postgresql postgres; do [ ! -d "$CX_D" ] || { find "$CX_D" | wc -l; du -sk "$CX_D"; }; done ) | tee "custodexa-olddata-${STAMP}.txt"
 if [ ! -f state.json ]; then
-  mv "${DATA_PATH:?}/postgres" "${DATA_PATH:?}/postgres.before-external-${STAMP}"
+  for CX_D in postgresql postgres; do
+    [ ! -d "${DATA_PATH:?}/$CX_D" ] || mv "${DATA_PATH:?}/$CX_D" "${DATA_PATH:?}/$CX_D.before-external-${STAMP}"
+  done
 fi
 ```
 
-In a source deployment the data folder is renamed to `postgres.before-external-<time>`, with its contents unchanged. In a package deployment the whole deployment folder stays as it is (state file, `.env`, data folder), and only its containers are removed, because `install` refuses to start where containers of the same names exist.
+The database folder is `postgresql`, or `postgres` before 1.23.0; a deployment upgraded from an earlier release may still have both, and the block handles each one that exists. In a source deployment they are renamed to `<folder>.before-external-<time>`, with their contents unchanged. In a package deployment the whole deployment folder stays as it is (state file, `.env`, data folder), and only its containers are removed, because `install` refuses to start where containers of the same names exist.
 
 **Step 6. Switch.** From the moment the services of this step run, they accept writes into the external database, and the original deployment must never be started again alongside it. `set_env` fills `.env`: it replaces the line when it is there, takes over the template's commented line otherwise, and appends it as a last resort.
 
@@ -1344,7 +1388,9 @@ Never start the original deployment again after this point. Deleting the old dat
 
 ```bash
 cd "${OLD_ROOT:-.}"
-[ ! -d "${DATA_PATH:?}/postgres.before-external-${STAMP}" ] || mv "${DATA_PATH:?}/postgres.before-external-${STAMP}" "${DATA_PATH:?}/postgres"
+for CX_D in postgresql postgres; do
+  [ ! -d "${DATA_PATH:?}/$CX_D.before-external-${STAMP}" ] || mv "${DATA_PATH:?}/$CX_D.before-external-${STAMP}" "${DATA_PATH:?}/$CX_D"
+done
 if [ -f state.json ] && [ -x ./custodexa.sh ]; then
   ./custodexa.sh start
 else
@@ -1360,7 +1406,9 @@ if [ -f "${OLD_ROOT:-.}/state.json" ]; then
   cd "${OLD_ROOT:?}" && ./custodexa.sh start
 else
   docker compose --project-directory . down
-  mv "${DATA_PATH:?}/postgres.before-external-${STAMP}" "${DATA_PATH:?}/postgres"
+  for CX_D in postgresql postgres; do
+    [ ! -d "${DATA_PATH:?}/$CX_D.before-external-${STAMP}" ] || mv "${DATA_PATH:?}/$CX_D.before-external-${STAMP}" "${DATA_PATH:?}/$CX_D"
+  done
   cp "custodexa-env-${STAMP}.bak" "$ENV_FILE"
   bash scripts/quickstart.sh --up
 fi
@@ -1396,6 +1444,12 @@ fi
 > **In mode C, check the custodian settings on that same page while you are there**: the address, region, Transit key name and role identifier came back from the backup, so they are as of the backup point in time. If the topology was changed after that point, what you are looking at is the older destination, and the change has to be made again on this page; the alert and the audit rows for that change are in the system that was backed up, not in this one.
 >
 > After a restore, the role assignment comparison on the checkpoint verification page runs against the newest checkpoint in the backup whose notarization-time comparison matched (a checkpoint notarized while a mismatch was open is never used as the starting point), and the first notarization on the restored system whose comparison matches becomes the new starting point.
+>
+> **After a restore by hand, one alert about credential state is expected when step 5a revoked agent tokens.** The statements of step 5a change the database directly and leave no audit record, so the comparison with the checkpoint chain reports the mechanism "Principal and credential state integrity", with the cause "Principal or credential state does not match the checkpoint chain". When the backup held no agent token that was not yet revoked (expired ones count as well), there is no such alert. To check it, open the integrity verification page. The identifiers in the row "Agent credential state" have to be exactly the ones this query returns, and the rows "Role assignments" and "Principal kind and owner" have to match:
+>
+> `SELECT id FROM agent_tokens WHERE revoke_note = 'restore' ORDER BY id;`
+>
+> Then note in the change record that the restore caused it. The event stays open, because no audit record of the revocation will follow, and it is reported again when agent tokens change later; compare the identifiers again then. Any other identifier, or a difference in one of the other rows, does not come from step 5a: investigate it. The same alert can appear after `restore` went back to a version before 1.18.0 (§5.1), which revokes agent tokens with the same statement.
 
 ---
 

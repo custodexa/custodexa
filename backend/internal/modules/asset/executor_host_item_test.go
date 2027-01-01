@@ -54,21 +54,25 @@ func (e *itemEnv) Initiate(_ uint, actor InventoryActor) (*model.HostAccountScan
 
 func hostOK(origin string, uid int64) hostRunResult {
 	return hostRunResult{Phase: "write", Origin: origin, UID: &uid, Home: "/home/cx-exec", ScriptSent: true, EndReceived: true,
-		Connected: true, Secret: model.ExecutorHostSecretPassword}
+		Secret: model.ExecutorHostSecretPassword}
 }
 
 func hostEnded(phase, reason string) hostRunResult {
-	return hostRunResult{Phase: phase, Step: "account", Reason: reason, ScriptSent: true, EndReceived: true, Connected: true,
+	return hostRunResult{Phase: phase, Step: "account", Reason: reason, ScriptSent: true, EndReceived: true,
 		Secret: model.ExecutorHostSecretPassword}
 }
 
 func hostLost(phase, reason string) hostRunResult {
-	return hostRunResult{Phase: phase, Reason: reason, ScriptSent: true, Unknown: true, Connected: true, Secret: model.ExecutorHostSecretPassword}
+	return hostRunResult{Phase: phase, Reason: reason, ScriptSent: true, Unknown: true, Secret: model.ExecutorHostSecretPassword}
 }
 
 func newItemEnv(t *testing.T) *itemEnv {
 	t.Helper()
-	db := setupCredentialDB(t)
+	return newItemEnvOn(t, setupCredentialDB(t))
+}
+
+func newItemEnvOn(t *testing.T, db *gorm.DB) *itemEnv {
+	t.Helper()
 	e := &itemEnv{executorFixture: newExecutorFixture(t, db), t: t}
 	require.NoError(t, db.AutoMigrate(&model.ExecutorHostJob{}, &model.ExecutorHostJobItem{}, &model.CredentialJobAuthorization{}))
 	e.asset = e.executorFixture.host(t, "item-host", model.ProtocolSSH)
@@ -87,8 +91,8 @@ func newItemEnv(t *testing.T) *itemEnv {
 			return hostFailure(model.ExecutorHostUnexpected)
 		}
 		r := e.host(q)
-		if r.Connected && q.connected != nil {
-			q.connected()
+		if r.ScriptSent && q.ready != nil {
+			q.ready()
 		}
 		return r
 	}
@@ -233,8 +237,8 @@ func TestExecutorHostItemProvisionOutcomes(t *testing.T) {
 	badValue := hostEnded("write", model.ExecutorHostHostValueInvalid)
 	headLost := hostLost("", model.ExecutorHostInterrupted)
 	headLost.Flags = []string{model.ExecutorHostFlagScriptHeadLost}
-	unsent := func(reason string, connected bool) hostRunResult {
-		return hostRunResult{Reason: reason, Connected: connected, Secret: model.ExecutorHostSecretPassword}
+	unsent := func(reason string) hostRunResult {
+		return hostRunResult{Reason: reason, Secret: model.ExecutorHostSecretPassword}
 	}
 	for _, tc := range []struct {
 		name     string
@@ -244,12 +248,12 @@ func TestExecutorHostItemProvisionOutcomes(t *testing.T) {
 		audit    model.AuditStatus
 		reverted bool
 	}{
-		{"沒連上", unsent(model.ExecutorHostConnectionFailed, false), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
-		{"登入被拒", unsent(model.ExecutorHostLoginFailed, false), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
-		{"主機金鑰不符", unsent(model.ExecutorHostHostKeyMismatch, false), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
-		{"撥號逾時", unsent(model.ExecutorHostTimeout, false), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
-		{"提權被拒", unsent(model.ExecutorHostEscalationDenied, true), model.ExecutorHostStepHost, model.ExecutorHostItemFailed, model.StatusFailure, true},
-		{"沒有就緒", unsent(model.ExecutorHostRootNotReady, true), model.ExecutorHostStepHost, model.ExecutorHostItemFailed, model.StatusFailure, true},
+		{"沒連上", unsent(model.ExecutorHostConnectionFailed), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
+		{"登入被拒", unsent(model.ExecutorHostLoginFailed), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
+		{"主機金鑰不符", unsent(model.ExecutorHostHostKeyMismatch), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
+		{"撥號逾時", unsent(model.ExecutorHostTimeout), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
+		{"提權被拒", unsent(model.ExecutorHostEscalationDenied), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
+		{"沒有就緒", unsent(model.ExecutorHostRootNotReady), model.ExecutorHostStepConnect, model.ExecutorHostItemFailed, model.StatusFailure, true},
 		{"停在檢查段", hostEnded("check", model.ExecutorHostAccountExists), model.ExecutorHostStepHost, model.ExecutorHostItemFailed, model.StatusFailure, true},
 		{"腳本時限停在檢查段", hostEnded("check", model.ExecutorHostScriptTimeout), model.ExecutorHostStepHost, model.ExecutorHostItemFailed, model.StatusFailure, true},
 		{"停在寫入段", hostEnded("write", model.ExecutorHostKeyWriteFailed), model.ExecutorHostStepHost, model.ExecutorHostItemFailed, model.StatusFailure, false},
@@ -328,7 +332,7 @@ func TestExecutorHostItemProvisionSuccess(t *testing.T) {
 		assert.Equal(t, p.Marker, q.deploy.Marker)
 		assert.True(t, p.SourceUncertain, "清單與紀錄不同，送出之前先標為不確定")
 		assert.Equal(t, model.ExecutorHostStepConnect, e.reload(id).CurrentStep)
-		q.connected()
+		q.ready()
 		assert.Equal(t, model.ExecutorHostStepHost, e.reload(id).CurrentStep)
 		r := hostOK(model.ExecutorHostOriginCreated, 1005)
 		r.Flags = []string{model.ExecutorHostFlagExternalNameService}

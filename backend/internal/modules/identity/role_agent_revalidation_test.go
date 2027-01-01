@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"github.com/custodexa/backend/internal/modules/audit"
 	"github.com/custodexa/backend/internal/modules/audit/port"
 	"github.com/custodexa/backend/internal/modules/authz"
+	"github.com/custodexa/backend/internal/testgate"
 )
 
 // 角色內容修改與 agent 持有者的重驗：修改前拒絕（拒絕明細隨錯誤回傳）、提交後兩側偵測與告警、指派入口不誤報。
@@ -50,7 +50,7 @@ type revalEnv struct {
 // revalDB 依 TEST_PG_DSN 選方言；PostgreSQL 時回傳含獨立 schema 的連線字串。
 func revalDB(t *testing.T) (*gorm.DB, string) {
 	t.Helper()
-	dsn := os.Getenv("TEST_PG_DSN")
+	dsn := testgate.OptionalPGDSN(t)
 	if dsn == "" {
 		return nil, ""
 	}
@@ -521,7 +521,7 @@ func TestRoleUpdateAgentRevalidation(t *testing.T) {
 	})
 
 	t.Run("pg_assign_before_role_recheck", func(t *testing.T) {
-		if os.Getenv("TEST_PG_DSN") == "" {
+		if testgate.OptionalPGDSN(t) == "" {
 			t.Skip("需要 PostgreSQL（TEST_PG_DSN）：兩條連線的並發排程")
 		}
 		e := newRevalEnv(t, nil, nil)
@@ -558,7 +558,7 @@ func TestRoleUpdateAgentRevalidation(t *testing.T) {
 	})
 
 	t.Run("pg_assign_after_role_recheck", func(t *testing.T) {
-		if os.Getenv("TEST_PG_DSN") == "" {
+		if testgate.OptionalPGDSN(t) == "" {
 			t.Skip("需要 PostgreSQL（TEST_PG_DSN）：兩條連線的並發排程")
 		}
 		e := newRevalEnv(t, nil, nil)

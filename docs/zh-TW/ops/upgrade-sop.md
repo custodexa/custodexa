@@ -296,6 +296,38 @@ sudo /opt/custodexa/custodexa.sh upgrade /path/to/custodexa-X.Y.Z.tar.gz    # SH
 新版沒有改動過資料庫時，`rollback` 會把部署指回上一版並保留資料。升級把內建資料庫換了大版本時（自 1.23.0 起，見[把內建資料庫轉換到 PostgreSQL 18](#把內建資料庫轉換到-postgresql-18)），`rollback` 同樣能指回，但新版啟動後寫入的資料不在退回後的資料庫裡。還原該次升級所做的備份，備份之後記錄的一切會遺失；換成 PostgreSQL 18 之後的 `rollback` 也一樣。
 細節見[備份與還原 §5.1](./backup-and-restore.md#51-以管理腳本升級後回到升級前的版本)。
 
+#### 讀不到後端日誌時
+
+管理腳本靠後端日誌確認稽核紀錄已經寫完。系統封存時，它在停止服務之前讀一次；升級時，後端停止之後還會再讀一次。升級之前，請先確認讀得到：
+
+```bash
+sudo docker logs --tail 1 custodexa-backend
+```
+
+有輸出且沒有錯誤就可以。若顯示 `configured logging driver does not support reading`，表示 Docker 的日誌設定不能讀回，例如 `none`，或關閉了本機快取的 `syslog`。這時請先改設定再升級；否則升級會停下，而且系統若沒有封存，會在服務已經停止之後才停下。過程會中斷所有連線，重新啟動 Docker 也可能停止這台主機上的其他容器，請安排維護時段。
+
+1. 在 Docker 的設定檔（通常是 `/etc/docker/daemon.json`）把 `log-driver` 設為 `json-file` 或 `local`，並移除 `log-opts` 裡屬於原驅動的選項。要繼續用 `syslog`，則改為移除 `log-opts` 裡的 `cache-disabled`。若您自己的 compose 檔為後端設定了 `logging`，請改那裡。
+2. 系統若是封存的，請先解封。封存時讀不到日誌，`stop` 不會停止服務。解不了封時，見本節最後。
+3. 重新建立後端容器，因為既有容器會沿用舊的日誌設定。安裝包部署請逐行執行下列指令，`/opt/custodexa` 請換成實際的部署資料夾。第一行會要求確認，請回答 `y`。重新啟動 Docker 可能會自動帶起服務，請繼續執行第三行：
+
+   ```bash
+   sudo /opt/custodexa/custodexa.sh stop
+   sudo systemctl restart docker
+   sudo bash -c 'cd /opt/custodexa && set -a && . ./current/images.env && set +a && docker compose --project-directory . up -d --force-recreate backend'
+   sudo /opt/custodexa/custodexa.sh start
+   ```
+
+   其他 Compose 部署請重新啟動 Docker，再執行 `docker compose up -d --force-recreate backend`。
+4. 採 `KEK_PROVIDER=ui` 或 `kms` 時，請解封系統。然後再執行一次上面的 `docker logs` 指令。
+
+**解不了封時**（例如連不上金鑰服務），請在步驟 3 的第一行之前，先手動停掉後端容器：
+
+```bash
+sudo docker stop custodexa-backend
+```
+
+後端已經不在執行，`stop` 就會繼續。這樣做會略過稽核紀錄的確認：後端這次啟動之後，系統若曾經解封過，可能有稽核紀錄沒有寫入。日誌讀得到之後，系統仍封存也可以升級。
+
 #### 把內建資料庫轉換到 PostgreSQL 18
 
 > 適用於使用內建資料庫的安裝包部署，從執行 PostgreSQL 16 的版本升到 1.23.0 或更新版時。使用外接資料庫的部署不受影響：腳本不會連上外接伺服器去變更它，第 8 步對它記為略過。
@@ -496,7 +528,7 @@ guacd 服務不由本專案建置：1.13.0 起編排檔以版本加 digest 引�
 舊版映像保有自己的名字。以映像檔交付時，交付的映像也包含這顆官方映像。
 
 > **本節的適用範圍**：`Custodexa 1.0` 的資料庫 schema 以單一 baseline
-> （`20260816_schema_baseline`）為起點，其後以**增量 migration** 演進（本版的七十三條見下 §2.5）；
+> （`20260816_schema_baseline`）為起點，其後以**增量 migration** 演進（本版的七十四條見下 §2.5）；
 > 因此本節適用於同屬 1.0 baseline 世代的版本更替，
 > 也就是資料庫已套用過該 baseline 的部署。
 >
@@ -509,6 +541,45 @@ guacd 服務不由本專案建置：1.13.0 起編排檔以版本加 digest 引�
 > **單實例守衛的保證範圍**：本版起，第二個應用實例對同一資料庫啟動會被攔下並要求確認（§2.6b）。
 > 這道互斥**只在守衛版之間成立**：不含守衛的舊版本不持鎖，首次自無守衛版升級到本版時，
 > 新版能取得鎖**不代表**舊版已停。§2.3 步驟 5 的首次升級檢核就是為此而設，不可略過。
+
+#### 升級到 1.31.0 之前
+
+**開始升級之前，先確認沒有進行中的部署工作。** 升級時停止的是目前安裝的版本，所以這一次停止仍依那個版本的方式進行，1.31.0 的停止方式從下一次停止開始生效。請在「專用帳號部署」頁確認沒有「進行中」的工作；升級完成之前不要再送出新的工作，包括由 API token 送出的。
+
+這一頁只列出您自己送出的工作，以及至少有一台主機的專用帳號歸您管理的工作，請由能管理全部資產專用帳號的人查看。還有主機在排隊時，工作會一直是「進行中」。想縮短等待，就開啟該工作，按「取消排隊中的 … 台」，再等正在進行的主機做完。只有送出工作的人，或能在全系統管理專用帳號的人可以取消。取消的主機可以在升級後重試。
+
+**也請確認讀得到後端日誌。** 讀不到時升級會停下。檢查的指令與處理步驟見[讀不到後端日誌時](#讀不到後端日誌時)。
+
+較早的版本停止時，若有部署工作正在收尾，最後那一步的稽核紀錄可能寫入資料庫卻沒有簽章。「操作日誌」頁的「完整性驗證」會把它們列為不符。同時符合以下幾點的紀錄，才屬於這種情形：
+
+- 紀錄的時間在某次停止服務的期間。可以和後端日誌的「收到關閉訊號，開始優雅關閉」對照。
+- 紀錄沒有簽章，金鑰版本（`key_version`）是 0。
+- 紀錄的內容是主機動作的結束，例如專用帳號的設定、移除或部署結果，而且同一時間有對應的部署工作。
+
+這些紀錄無法補簽，升級之後驗證仍會把它們列為不符。請記下停止的時間、工作編號與紀錄編號，作為說明。只符合其中一部分的紀錄，請照一般的不符紀錄調查。
+
+從 1.31.0 起，停止服務期間結束的部署工作，稽核紀錄都有簽章。其他工作若超過停止的期限，少數情況下仍可能留下沒有簽章的紀錄。這時後端日誌通常有一行「金鑰已收回，稽核列沒有簽章」，可用動作、資源與時間對照。找不到對應那一行的紀錄，請照一般的不符紀錄調查。
+
+在 1.31.0，到「金鑰管理」頁按「封存」時，封存前幾秒內的操作紀錄可能沒有簽章，包括登入和瀏覽頁面，不限於部署工作。「完整性驗證」會把它們列為不符，之後也無法補簽。紀錄本身仍在，後端日誌中每一筆都有一行「金鑰已收回，稽核列沒有簽章」，可用動作、資源與時間對照。
+
+要減少這種情形，請在沒有其他人使用、也沒有進行中的工作時封存，並在開啟「金鑰管理」頁之後等 10 秒再按「封存」。只是要停止服務時，直接停止即可，不需要先封存。
+
+封存時，如果有其他背景工作正卡住，例如在等資料庫回應，封存可能會失敗。這時狀態顯示「已封存（故障）」，再解封也不會成功。請先排除卡住的原因，例如確認資料庫正常，再重新啟動後端，然後照平常的方式解封。1.30.x 也有同樣的限制。
+
+#### 升到 1.31.0
+
+新增一條遷移。`20261231_executor_host_item_debug_info` 在 `executor_host_job_items` 加上 `debug_info` 欄，預設為空字串，沒有資料步驟。套用之後，回退的方式是還原升級前備份（§4.1），與「升到 1.30.0」所述相同。
+
+**從 1.30.0 之前的版本升級時，** 也請讀中間各版的小節，它們的遷移會在同一次升級執行。若這次升級同時把內建資料庫轉換到 PostgreSQL 18，退回的方式見「升到 1.24.0」。退回 1.28.x 或更早的版本之前，請先照[退回 1.29.0 之前的版本](#退回-1290-之前的版本)處理。
+
+- **新增一項對主機的查詢，預設開啟。** 平台登入主機建立、重新部署或移除專用帳號，卻拿不到 root 時，可以在主機上多執行幾條只讀的指令查原因。執行哪些指令、會留下哪些紀錄，見[平台拿不到 root 時](#平台拿不到-root-時)。主機監控嚴格的環境，請先在升級前讓所有部署工作結束或取消，因為還在排隊的主機會在升級後繼續執行。升級之後，在送出下一個工作之前關閉這項查詢。
+- **讀取部署工作或稽核紀錄的整合程式，會看到兩個值改變。** 失敗的情形與以前相同，只有值不同：
+  - sudo 可以使用，但規則不含平台需要的指令時，原因碼改為 `EXECUTOR_HOST_ESCALATION_DENIED`，原本是 `EXECUTOR_HOST_ESCALATION_UNAVAILABLE`。無法判斷原因時仍會使用舊的原因碼，兩個都要處理。
+  - 登入之後、平台取得 root 之前就失敗的項目，`failed_step` 改為 `connect`，原本是 `host`。在 `steps` 裡，`connect` 的結果改為 `failed`，原本是 `ok`，而且不再有 `host` 這一筆。主機動作結束的稽核紀錄裡，停下的步驟也同樣改變。**因此 `connect` 不再只代表連不上主機或登入被拒，請用原因碼區分。** 升級前就失敗的項目維持舊的值。
+
+升級之前，請先確認讀得到後端日誌，做法見[讀不到後端日誌時](#讀不到後端日誌時)。
+
+**退回舊版。** 還原升級前的備份（§4.1、§4.2）。升級過的資料庫，不要用更早的版本啟動。舊版不會清除偵錯資訊，這些資訊會留超過 30 天，直到再次升級。後端在查詢某台主機的途中停止時，舊版還會把那一台標為「中斷」，不顯示已經查明的失敗，工作剛設定的專用帳號也會留在平台上。
 
 #### 升到 1.30.0
 
@@ -524,30 +595,11 @@ guacd 服務不由本專案建置：1.13.0 起編排檔以版本加 digest 引�
    - 仍在排隊的主機會留在佇列，升級後平台會接著處理。
 
    1.29.0 停止時，進行中的主機可能用完寫入剩餘稽核紀錄的時間。若有紀錄沒能寫入，升級會停下，畫面會說明要檢查什麼。
-4. 確認讀得到後端日誌。升級時要靠它確認後端停止時稽核紀錄已經寫完。
-
-   ```bash
-   sudo docker logs --tail 1 custodexa-backend
-   ```
-
-   有輸出且沒有錯誤就可以。若顯示 `configured logging driver does not support reading`，表示 Docker 的日誌設定不能讀回，例如 `none`，或關閉了本機快取的 `syslog`。這時請先改設定再升級。過程會中斷所有連線，重新啟動 Docker 也可能停止這台主機上的其他容器，請安排維護時段。
-
-   - 在 Docker 的設定檔（通常是 `/etc/docker/daemon.json`）把 `log-driver` 設為 `json-file` 或 `local`，並移除 `log-opts` 裡屬於原驅動的選項。要繼續用 `syslog`，則改為移除 `log-opts` 裡的 `cache-disabled`。若您自己的 compose 檔為後端設定了 `logging`，請改那裡。
-   - 既有容器會沿用舊的日誌設定，所以要重新建立後端容器。安裝包部署請逐行執行下列指令，`/opt/custodexa` 請換成實際的部署資料夾。第一行會要求確認，請回答 `y`。重新啟動 Docker 可能會自動帶起服務，請繼續執行第三行：
-
-     ```bash
-     sudo /opt/custodexa/custodexa.sh stop
-     sudo systemctl restart docker
-     sudo bash -c 'cd /opt/custodexa && set -a && . ./current/images.env && set +a && docker compose --project-directory . up -d --force-recreate backend'
-     sudo /opt/custodexa/custodexa.sh start
-     ```
-
-     其他 Compose 部署請重新啟動 Docker，再執行 `docker compose up -d --force-recreate backend`。
-   - 採 `KEK_PROVIDER=ui` 或 `kms` 時，請解封系統。然後再執行一次最前面的指令。
+4. 確認讀得到後端日誌。升級時要靠它確認後端停止時稽核紀錄已經寫完。檢查的指令，以及讀不到時的做法，見[讀不到後端日誌時](#讀不到後端日誌時)。
 
    下列三種情況升級會停下，服務維持停止：
 
-   - 讀不到後端日誌。
+   - 讀不到後端日誌。系統若是封存的，升級會在停止服務之前就停下，服務仍在運作。
    - 後端沒有在期限內自己停完，被強制結束。這時畫面只會說停止服務失敗；部分稽核紀錄可能沒有寫入。
    - 後端停止期間，有稽核紀錄寫不進資料庫。
 
@@ -1142,7 +1194,7 @@ done
 #### 換基底映像版本時，授權文件要跟著改
 
 全部出貨基底皆已釘到具體版本：Dockerfile 內的 `alpine:3.24.1`、`nginx:1.31.3-alpine3.24`，
-編排檔內的 `guacamole/guacd:1.6.0`（連同 digest）與 `postgres:16.15-alpine3.24`。
+編排檔內的 `guacamole/guacd:1.6.0`（連同 digest）與 `postgres:18.6-alpine3.24`。
 `THIRD-PARTY-LICENSES.md` 第 3 節對外承諾「提供這些映像內 GPL／LGPL 元件的對應源碼」，
 而「對應」的前提是版本可指名。基底一浮動，承諾就無法履行。
 
@@ -1307,7 +1359,7 @@ guacd 服務沒有 build 區塊，映像是官方的 `guacamole/guacd:1.6.0`，�
 
 **升級到引入新增量 migration 的版本時**，每套用一條就多出一行 `執行 migration: <版本> (<名稱>)`，
 該增量在同一交易內套用；未見對應行即代表該增量**未跑**（多半是來源版本已含它），非異常。
-本版的七十三條增量對應的日誌行逐字為：
+本版的七十四條增量對應的日誌行逐字為：
 
 ```
   執行 migration: 20260824_audit_export_jobs (audit_export_jobs)
@@ -1383,6 +1435,7 @@ guacd 服務沒有 build 區塊，映像是官方的 `guacamole/guacd:1.6.0`，�
   執行 migration: 20261224_executor_host_item_provision_ref (executor_host_item_provision_ref)
   執行 migration: 20261225_executor_token_access (executor_token_access)
   執行 migration: 20261226_executor_bulk_operations (executor_bulk_operations)
+  執行 migration: 20261231_executor_host_item_debug_info (executor_host_item_debug_info)
 ```
 
 `20260825_evidence_offsite` 建立離機儲存的兩張表（設定世代表與保管帳冊）並對會話與匯出 job
@@ -1795,7 +1848,7 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 - **新建帳號時，名稱沒有被占用。** 主機上沒有同名的帳號、群組與家目錄，放家目錄的位置可以寫入。主機也從目錄服務取得帳號時，請確認目錄裡沒有同名帳號。
 - **SSH 伺服器設定。** `AllowUsers` 與 `AllowGroups` 允許專用帳號登入，`AuthorizedKeysFile` 仍指向家目錄的 `.ssh/authorized_keys`。否則帳號會建立完成，但測試登入會失敗。
 
-登入帳號的 sudo 有下列設定時不支援：要求第二因素、`noexec`、`requiretty`、預設目標使用者不是 root。啟動檔（例如 `.bashrc`）會等待輸入時，部署也無法進行。
+登入帳號的 sudo 有下列設定時不支援：要求第二因素、`noexec`、`requiretty`、預設目標使用者不是 root。啟動檔（例如 `.bashrc`）會等待輸入時，部署也無法進行。登入帳號需要的 sudo 規則，見[平台拿不到 root 時](#平台拿不到-root-時)。
 
 下列情形**尚未驗證**，請勿視為支援：
 
@@ -1908,6 +1961,87 @@ custodexa-exec ALL=(root) NOPASSWD: /usr/bin/tar -cf - -C /etc sudoers sudoers.d
 - **送出之後，專用帳號被更換、改了名稱或清除。** 送出時主機已有專用帳號的，工作只處理那一個，接續未完成的建立也一樣。建立的工作在平台上設定好帳號之後，同樣只處理那一個。連線之前發現已經更換或改名時，那一台會停下，不連線，也不改動主機。帳號已被清除時，那一台通常記為略過，不會重新建立。改密與金鑰輪替不算更換。除了移除以外，按「重試…」時仍以原本的帳號為準，會再次停下。要處理現在的專用帳號，或要重新建立，請重新送出工作。掛上共用憑證的工作不同：按「重試…」之前帳號已被清除的，會重新掛上這筆憑證。移除的工作在重試時會要求重新確認，之後以現在的專用帳號為準。
 - **「主機的帳號檔旁邊留有未完成的暫存檔」。** BusyBox 主機的帳號工具被強制結束時可能發生。這個檔留著時，整台主機都改不了密碼、建不了帳號。請主機管理者先確認沒有其他程式正在修改帳號，再刪除主機回報訊息裡指出的檔案（例如 `/etc/passwd+`），然後重試。
 - **帳號憑證庫裡留下共用金鑰。** 選擇產生共用金鑰，而每一台的主機步驟都失敗時，金鑰會留在憑證庫。重試同一個工作會沿用它。另開新工作時，再次選擇「產生一把共用的金鑰」才會再產生一把。是否刪除由管理者決定。刪除之前，請確認工作中沒有任何一台的結果是不確定，而且不會再重試這個工作。
+
+##### 平台拿不到 root 時
+
+平台在主機上工作的方式，是透過 sudo 以 root 執行 `sh`。登入成功但 sudo 不允許時，工作會停在「連線並取得 root」這一步。這時還沒有送出執行工作的腳本。
+
+其中一部分失敗，平台會接著在同一條連線上執行幾條只讀的指令查原因。設定在「安全政策 → 主機上的專用帳號 → 拿不到 root 時自動查詢原因」，預設開啟。
+
+**執行哪些指令。** 第一組讀取登入後的身分，以及 sudo、系統與核心的版本：
+
+```
+env LC_ALL=C sh -c 'echo; echo CXP_SYSTEM_BEGIN; echo "uid $(id -u 2>/dev/null)"; echo "path $(command -v sudo 2>/dev/null)"; sudo -V 2>/dev/null | { IFS= read -r l; printf "%s\n" "sudo $l"; }; { while IFS= read -r l; do case "$l" in ID=*|VERSION_ID=*) printf "%s\n" "os $l";; esac; done; } 2>/dev/null </etc/os-release; echo "kernel $(uname -sr 2>/dev/null)"; echo CXP_SYSTEM_END'
+```
+
+第二組向 sudo 詢問規則允許什麼。平台嘗試取得 root 時會執行 `env LC_ALL=C sudo -n -v`，同一次嘗試中這條指令成功，而且第一組有做完，才會執行第二組：
+
+```
+env LC_ALL=C sh -c 'echo; echo CXP_RULES_BEGIN; l=$(sudo -n -l 2>/dev/null); c=$?; echo "list $c"; if [ "$c" = 0 ]; then sudo -n -l sh >/dev/null 2>&1; echo "sh $?"; sudo -n -l su >/dev/null 2>&1; echo "su $?"; sudo -n -l su - >/dev/null 2>&1; echo "su- $?"; printf "%s\n" "$l"; fi; echo CXP_RULES_END'
+```
+
+- 不送密碼，也不重試。指令本身不寫入檔案，但 sudo 與 SSH 可能留下自己的紀錄，見下文。
+- 原因已經清楚時不查，例如 sudo 要求密碼，或拒絕了平台送出的密碼。連線沒有正常回應時也不查。
+- 一個工作最多查 20 台。重試是新的工作，可以再查最多 20 台。
+- 兩組合計 10 秒。主機剩下的執行時間不到 15 秒時不查。**時限只管平台這一側。** 平台會關閉連線，但主機上正在等目錄服務回應的 `sudo -l` 可能還會執行一段時間。
+
+**主機會留下哪些紀錄。**
+
+- **同一個帳號多出幾個工作階段。** 每一組都會在這條連線上另開一個工作階段，主機的 SSH 紀錄與指令監控可能看得到。登入殼層的啟動檔每次都會再執行。SSH 設定為這個帳號指定強制指令時，強制指令也會再執行。再執行一次可能造成問題時，請關閉這項查詢。
+- **sudo 的紀錄。** 不論查詢開或關，嘗試取得 root 本身就會留下平常的 sudo 紀錄，也可能寄信給管理者。查詢會多留什麼，要看 sudo 的版本與設定。以下是在容器內量到的結果。
+  - **`verifypw` 與 `listpw` 為預設值。** 在 Debian 12（sudo 1.9.13p3）與 AlmaLinux 8（sudo 1.9.5p2），查詢沒有增加 sudo 日誌、信件、時間戳檔與鎖定次數。在 Alpine 3.20（sudo 1.9.15p5），sudo 日誌與時間戳檔沒有增加。
+  - **CentOS 7（sudo 1.8.23）。** 這個版本連詢問規則也會寫進日誌，所以查詢每台最多多出四筆一般紀錄，例如 `COMMAND=list /bin/su`。開啟 `mail_always` 時，每一筆還會寄一封信。時間戳檔與鎖定次數不變。
+  - **`verifypw` 設成 `never`，而帳號需要密碼。** 查詢會在主機日誌多留一次 sudo 失敗紀錄，也可能多寄一封信給管理者，並更新這個帳號的 sudo 時間戳檔。鎖定次數不變（Alpine 沒有量）。
+  - **`listpw` 設成 `always`。** 影響與上一項相同，即使這個帳號的規則有 `NOPASSWD` 也一樣。這時偵錯資訊無法判斷規則允許什麼。
+  - **還沒有測試：** 其他發行版、x86_64 系統，以及帳號或 sudo 規則來自目錄服務的主機。
+- **開啟 `noninteractive_auth` 的主機。** sudo 開啟這個選項，帳號需要密碼而平台只有金鑰時，每次 `sudo -n` 都會記一次驗證失敗。嘗試取得 root 時本來就會用到 `sudo -n`，所以關閉查詢也會發生。主機同時改過 `verifypw` 或 `listpw` 時，查詢可能再多記一次。
+
+**怎麼關閉。** 把這項設定關掉並儲存，從下一台開始生效，已經開始的查詢會做完。關閉後仍會顯示失敗的原因，只是可能比較籠統。
+
+**保存哪些內容。** 在工作中那一台按「展開偵錯資訊」就看得到。
+
+- 不論開或關都保存：平台版本、動作、停下的步驟與原因碼、平台用的是金鑰或密碼、結束碼、提示輸入密碼的次數、耗時，以及 sudo 回應的類別。
+- sudo 的回應歸不進已知類別，而且平台還沒開始送密碼時，另存最多 200 字的原文。平台知道的帳號、主機名稱與位址，以及類似金鑰的內容，會先遮蔽。其他內部資訊仍可能留在裡面，貼給別人之前請先看過。
+- 查過的主機另存：登入的是不是 root、sudo 是否在標準路徑、各項版本、規則允不允許 `sh` 與 `su`、有沒有設 `noexec`。不保存規則本身與完整的輸出。
+
+偵錯資訊在那一台的工作結束 30 天後清除。只有能管理那一台專用帳號的人看得到。不提供給 API token，也不寫入稽核紀錄與後端日誌。資料庫備份裡的偵錯資訊會隨備份留存，不受 30 天限制。
+
+**匯出整個工作。** 要把多台的偵錯資訊交給協助排查的人時，可以下載成一個 JSON 檔。
+
+1. 等工作結束後打開它。在主機上建立、重新部署與移除的工作才有這個按鈕。
+2. 按「匯出偵錯資訊…」。不能按時，原因寫在按鈕旁邊。
+3. 核對各原因的台數，再按「匯出」。檔名是 `custodexa-job-<工作編號>-debug.json`。
+4. 交給別人之前，先打開檔案看過。先看 `sudo_message_excerpt`，那是主機回報的原文。
+
+- 檔案只含你能管理、而且偵錯資訊還沒清除的主機。`exported_count` 是檔案裡的台數，`excerpt_count` 是其中有主機原文的台數。
+- 主機以項目編號（`item_id`）稱呼，順序與工作頁相同。檔案沒有資產名稱、位址與帳號名。要找是哪一台，請對照工作頁上「展開偵錯資訊」旁邊的項目編號。
+- 每一台的 `reason_code` 是原因碼，`cause` 是更細的原因（有的話），`debug_info` 是「保存哪些內容」列出的各項。全部欄位見 [API 規格](../../API_SPEC.md)中專用帳號主機工作的「匯出偵錯資訊」。
+- 操作日誌會記下誰匯出了哪個工作、幾台。紀錄在送出檔案之前寫入，所以沒收到檔案時也可能已有一筆；寫不進去就不會有檔案。
+- API token 不能匯出。
+- 已下載的檔案不會在 30 天後清除，用完請自行刪除。
+
+**放行 `sh` 之前。** 能透過 sudo 執行 `sh`，就等於有**完整的 root 權限**，而且任何能使用這個帳號的人都有，不只是平台。規則刻意排除 `sh` 或設了 `noexec` 時，請先向主機管理者確認當初的理由。不能放行時，請改用其他登入帳號。
+
+**規則怎麼寫。** 請主機管理者用 `visudo -f`，在 `/etc/sudoers.d` 下另建一個檔名不含句點的檔案，加入這一行：
+
+```
+<登入帳號> ALL=(root) NOPASSWD: /bin/sh
+```
+
+`sh` 的路徑以該主機為準。同一個指令符合多條規則時，sudo 採用最後一條，所以後面的規則可能讓這一行失效。這一行也不會解除 `Defaults` 裡設的 `noexec`。要確認結果，請以這個帳號登入主機，執行下面的指令。沒有要求密碼並印出 `0`，就是正確。
+
+```
+sudo -n sh -c 'sh -c "id -u"'
+```
+
+**設定了 `verifypw` 的主機。** 主機的 sudo 把 `verifypw` 設成 `any` 或 `never` 時，缺少密碼可能顯示成「登得進去，但不能取得 root」。有下列任一情形時，原因多半是缺少密碼：
+
+- 偵錯資訊寫著規則允許 `sh`，又沒有提到 `noexec`。
+- `verifypw` 是 `never`，而偵錯資訊的「sudo 規則」顯示「無法判斷」。帳號沒有任何免密碼規則時會這樣。
+
+請到帳號憑證庫為這個帳號補上密碼，或加上前面的規則。
+
+**廠商封裝的設備。** 在這類設備上修改 sudo 規則或新增帳號之前，請先問原廠能不能這樣做，以及會不會影響保固或支援。
 
 ##### 還原或退回舊版之前：先保留紀錄
 
@@ -2446,9 +2580,10 @@ RDP 與 VNC 連線的檔案下載在關閉一開始就會中止，不會等整�
 docker compose logs backend | tail -20   # 找「關閉過程有未完成項目」與「稽核佇列排空逾時」
 ```
 
-「關閉過程有未完成項目」表示某個步驟沒在預算內做完；監聽逾時會出現這行，稽核排空逾時也會。
+「關閉過程有未完成項目」表示某個步驟沒在預算內做完；監聽或背景工作逾時會出現這行，稽核排空逾時也會。
 「稽核佇列排空逾時」才是關係到稽核列的那行：它帶著 §3.1 說的各項筆數（未確認落地、已寫降級檔案、
-worker 持有中、確定遺失）。只看到第一行，表示稽核排空已完成，用光時間的是監聽。
+worker 持有中、確定遺失）。只看到第一行，表示稽核排空已完成，用光時間的是監聽
+或某一項背景工作，前面的日誌會寫出是哪一項。
 
 ### 3.2b 停機對離機上傳的影響（啟用離機儲存時）
 
@@ -2536,7 +2671,7 @@ worker 持有中、確定遺失）。只看到第一行，表示稽核排空已�
 
 升級後若要退回舊版本，走的是「部署回舊版映像，再還原升級前的備份」，程序見 §4.2。
 
-本版的資料庫有 schema baseline（`20260816_schema_baseline`）與其後的七十三條增量。
+本版的資料庫有 schema baseline（`20260816_schema_baseline`）與其後的七十四條增量。
 其中三十二條列在這裡（`20260824_audit_export_jobs`、`20260825_evidence_offsite`、`20260826_source_ip_forensics`、
 `20260826_db_query_console`、`20260903_security_policies_value_text`、
 `20260903_rotation_evidence_report`、`20260904_windows_local_account_rotation`、`20260905_account_batch_rotation`、`20260906_credential_library`、
@@ -2550,7 +2685,7 @@ worker 持有中、確定遺失）。只看到第一行，表示稽核排空已�
 `20260929_notification_channel_min_severity`、`20260930_identity_group_mappings`、`20261012_daily_review_signoff`、
 `20261115_user_group_name_live_unique`）。
 
-另外四十一條增量不在上面的清單中，因為它們都不提供正式環境的降版路徑：1.18.0 的十八條遷移（`20261016_authz_permission_model`、`20261017_permission_state_attestation`、`20261017_permission_state_event_integrity`、`20261017_role_definitions`、`20261018_system_security_alerts`、`20261019_asset_host_key_address`、`20261020_mapping_observation_times`、`20261018_checkpoint_v4_attestation`、`20261022_credential_job_authorization`、`20261023_credential_recovery_alert`、`20261024_system_alert_delivery_key`、`20261025_host_key_mismatch`、`20261026_security_policy_floor_raises`、`20261027_credential_host_identity`、`20261028_user_release_guidance`、`20261029_credential_ownership`、`20261031_change_secret_scope_columns`、`20261101_scoped_template_builtin_keys`）、1.21.0 的六條遷移（`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261102_asset_account_purpose`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method` 與 `20261103_executor_login_checks`）、1.22.0 的一條遷移（`20261105_keystroke_records`）、1.24.0 的一條遷移（`20261113_api_tokens`）、1.26.0 的一條遷移（`20261118_api_token_role_level`）、1.27.0 的四條遷移（`20261120_notification_delivery_layer`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at` 與 `20261121_targeted_notification`）、1.28.0 的兩條遷移（`20261201_webauthn` 與 `20261201_passkey_admin_alert_mark`）、1.29.0 的六條遷移（`20261221_system_alert_skipped_channels`、`20261222_executor_host_jobs`、`20261224_executor_host_source_mode`、`20261224_executor_host_item_account_origin`、`20261224_executor_host_item_provision_origin` 與 `20261224_executor_host_item_provision_ref`），以及 1.30.0 的兩條遷移（`20261225_executor_token_access` 與 `20261226_executor_bulk_operations`）。已套用它們的資料庫不能用管理腳本指回上一版；請還原升級前備份（見 §2.0 的「升到 1.18.0」、「升到 1.21.0」、「升到 1.22.0」、「升到 1.24.0」、「升到 1.26.0」、「升到 1.27.0」、「升到 1.28.0」、「升到 1.29.0」與「升到 1.30.0」）。要回到 1.18.0 之前的版本，還須照該處說明更換 `JWT_SECRET` 並撤銷長效登入。
+另外四十二條增量不在上面的清單中，因為它們都不提供正式環境的降版路徑：1.18.0 的十八條遷移（`20261016_authz_permission_model`、`20261017_permission_state_attestation`、`20261017_permission_state_event_integrity`、`20261017_role_definitions`、`20261018_system_security_alerts`、`20261019_asset_host_key_address`、`20261020_mapping_observation_times`、`20261018_checkpoint_v4_attestation`、`20261022_credential_job_authorization`、`20261023_credential_recovery_alert`、`20261024_system_alert_delivery_key`、`20261025_host_key_mismatch`、`20261026_security_policy_floor_raises`、`20261027_credential_host_identity`、`20261028_user_release_guidance`、`20261029_credential_ownership`、`20261031_change_secret_scope_columns`、`20261101_scoped_template_builtin_keys`）、1.21.0 的六條遷移（`20261102_db_account_rotation`、`20261102_host_account_inventory`、`20261102_asset_account_purpose`、`20261103_asset_account_executor_source`、`20261103_change_secret_execution_method` 與 `20261103_executor_login_checks`）、1.22.0 的一條遷移（`20261105_keystroke_records`）、1.24.0 的一條遷移（`20261113_api_tokens`）、1.26.0 的一條遷移（`20261118_api_token_role_level`）、1.27.0 的四條遷移（`20261120_notification_delivery_layer`、`20261121_notification_delivery_last_failed`、`20261121_notification_delivery_ended_at` 與 `20261121_targeted_notification`）、1.28.0 的兩條遷移（`20261201_webauthn` 與 `20261201_passkey_admin_alert_mark`）、1.29.0 的六條遷移（`20261221_system_alert_skipped_channels`、`20261222_executor_host_jobs`、`20261224_executor_host_source_mode`、`20261224_executor_host_item_account_origin`、`20261224_executor_host_item_provision_origin` 與 `20261224_executor_host_item_provision_ref`）、1.30.0 的兩條遷移（`20261225_executor_token_access` 與 `20261226_executor_bulk_operations`），以及 1.31.0 的一條遷移（`20261231_executor_host_item_debug_info`）。已套用它們的資料庫不能用管理腳本指回上一版；請還原升級前備份（見 §2.0 的「升到 1.18.0」、「升到 1.21.0」、「升到 1.22.0」、「升到 1.24.0」、「升到 1.26.0」、「升到 1.27.0」、「升到 1.28.0」、「升到 1.29.0」、「升到 1.30.0」與「升到 1.31.0」）。要回到 1.18.0 之前的版本，還須照該處說明更換 `JWT_SECRET` 並撤銷長效登入。
 
 **增量 migration 的 `Down` 不作為生產回退手段**，這是本產品的一貫立場，不隨版本增減而改變：
 `Down` 還原的是**結構**，不是資料。它刪掉的欄位與資料表裡有什麼，執行後就沒有第二個來源可補；

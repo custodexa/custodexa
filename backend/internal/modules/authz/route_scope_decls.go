@@ -143,6 +143,7 @@ func RouteScopeDeclarations() []RouteScopeDecl {
 		{Method: "POST", Path: "/api/v1/executor-host-jobs", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceTx, Owner: hostJobWrites},
 		{Method: "GET", Path: "/api/v1/executor-host-jobs/:id", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceRead, Owner: hostJobReads},
 		{Method: "POST", Path: "/api/v1/executor-host-jobs/:id/cancel", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceTx, Owner: hostJobWrites},
+		{Method: "GET", Path: "/api/v1/executor-host-jobs/:id/debug-export", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceRead, Owner: hostJobReads},
 		{Method: "GET", Path: "/api/v1/executor-host-jobs/:id/items", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceRead, Owner: hostJobReads},
 		{Method: "POST", Path: "/api/v1/executor-host-jobs/:id/retry", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceTx, Owner: hostJobWrites},
 		{Method: "POST", Path: "/api/v1/executor-host-jobs/precheck", Source: ReqSourcePerm, Perm: PermAssetExecutorManage, Kind: ScopeDeclServiceRead, Owner: hostJobReads},

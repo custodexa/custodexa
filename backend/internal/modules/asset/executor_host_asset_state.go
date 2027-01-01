@@ -89,7 +89,7 @@ func hostDeployment(p *model.ExecutorHostProvision, policySources []string) *Exe
 func (s *ExecutorHostJobService) latestItem(ctx context.Context, assetID uint, exec *model.AssetAccount) (*ExecutorHostLatestItem, error) {
 	pick := func(statuses ...string) (*model.ExecutorHostJobItem, error) {
 		var rows []model.ExecutorHostJobItem
-		if err := s.db.Omit("diagnostic").Where("asset_id = ? AND status IN ?", assetID, statuses).Order("id DESC").Limit(1).Find(&rows).Error; err != nil {
+		if err := s.db.Omit("diagnostic", "debug_info").Where("asset_id = ? AND status IN ?", assetID, statuses).Order("id DESC").Limit(1).Find(&rows).Error; err != nil {
 			return nil, fmt.Errorf("查詢這台最近的主機動作失敗: %w", err)
 		}
 		if len(rows) == 0 {

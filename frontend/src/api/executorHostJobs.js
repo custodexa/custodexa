@@ -8,6 +8,9 @@ import request from './request'
  */
 const BASE = '/executor-host-jobs'
 
+/** 匯出偵錯資訊最多等多久（毫秒） */
+export const DEBUG_EXPORT_TIMEOUT = 60000
+
 function merge(config) {
   return { ...(config || {}), skipErrorToast: true }
 }
@@ -48,6 +51,31 @@ export function listHostJobItems(id, { status, ...rest } = {}, config) {
 /** 取消排隊中的項目。回 { data: { id, status, cancelled_count, running_count } } */
 export function cancelHostJob(id, config) {
   return request({ url: `${BASE}/${id}/cancel`, method: 'post', ...merge(config) })
+}
+
+// 攔截器只回本文，檔名要在這裡由標頭取出。錯誤的本文仍是 JSON，解析後其他攔截器才讀得到錯誤碼
+function readDebugExport(body, headers, status) {
+  const text = body instanceof ArrayBuffer ? new TextDecoder().decode(body) : body
+  let json = null
+  try {
+    json = JSON.parse(text)
+  } catch {
+    // 不是 JSON：代理或閘道回的錯誤頁
+  }
+  if (status < 200 || status >= 300) return json ?? text
+  return {
+    blob: new Blob([body], { type: 'application/json' }),
+    filename: /filename="?([^";]+)"?/i.exec(headers?.['content-disposition'] || '')?.[1] || '',
+    content: json,
+  }
+}
+
+/** 匯出整個工作的偵錯資訊。回 { blob, filename, content }：blob 是伺服器給的原樣內容 */
+export function exportHostJobDebug(id, config) {
+  return request({
+    url: `${BASE}/${id}/debug-export`, method: 'get', responseType: 'arraybuffer', transformResponse: [readDebugExport],
+    timeout: DEBUG_EXPORT_TIMEOUT, ...merge(config),
+  })
 }
 
 /** 重試：開一個新工作。data＝{ groups?, confirmed_total?, confirmed_remove? } */

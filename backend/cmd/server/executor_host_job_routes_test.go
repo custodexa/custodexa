@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -37,7 +38,11 @@ type hostJobPolicy struct{}
 
 func (hostJobPolicy) Get(string) string { return "192.0.2.10" }
 
-func newHostJobRoutes(t *testing.T) *hostJobRoutes {
+func (p hostJobPolicy) GetStored(_ context.Context, key string) (string, error) {
+	return p.Get(key), nil
+}
+
+func newHostJobRoutes(t *testing.T, before ...gin.HandlerFunc) *hostJobRoutes {
 	t.Helper()
 	e := newSAEnv(t)
 	require.NoError(t, e.db.AutoMigrate(&model.ExecutorHostProvision{}, &model.ExecutorHostJob{}, &model.ExecutorHostJobItem{},
@@ -60,6 +65,7 @@ func newHostJobRoutes(t *testing.T) *hostJobRoutes {
 	detail.SetAccountRowProjector(authz.NewCredentialScopeReader(eval, e.db))
 	detail.SetHostStateReader(jobs)
 	r := gin.New()
+	r.Use(before...)
 	v1 := r.Group("/api/v1")
 	api.NewExecutorHostJobHandler(jobs, gate).RegisterRoutes(v1, auth)
 	detail.RegisterRoutes(v1, auth, e.authzSvc)

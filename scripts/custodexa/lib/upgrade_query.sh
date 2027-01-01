@@ -51,7 +51,7 @@ cx_q_verify() {
     CX_Q_REASON=no-sig
     return 1
   fi
-  ver=$(sed -n 's/^  "version": "\([^"]*\)",\{0,1\}$/\1/p' "$dir/MANIFEST.json" | head -n 1)
+  ver=$(sed -n '/^  "version": "\([^"]*\)",\{0,1\}$/{s//\1/p;q;}' "$dir/MANIFEST.json")
   cx_line RUN "$(cx_msg q_wait_signature)"
   cosign verify-blob --bundle "$dir/SHA256SUMS.sigstore.json" \
     --certificate-identity "https://github.com/$CX_SIGNER_REPO/$CX_SIGNER_WORKFLOW@refs/tags/v$ver" \

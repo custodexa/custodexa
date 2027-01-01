@@ -359,8 +359,9 @@ func TestDisplayNamespaceCardinality(t *testing.T) {
 		// 主機帳號盤點的特權群組清單（65 → 66），無單位、不對照條文。
 		// 鍵盤紀錄保留天數（66 → 67），單位沿用天，不對照條文。
 		// 專用帳號限定來源的來源位址清單（67 → 68），無單位、不對照條文。
+		// 專用帳號拿不到 root 時自動查詢原因的開關（68 → 69），無單位、不對照條文。
 		// riskLabel 由 10 增為 11：資料庫自改密碼的未加密連線風險碼（db_rotation_unencrypted）
-		"policyLabel": 68, "policyUnit": 9, "riskLabel": 11,
+		"policyLabel": 69, "policyUnit": 9, "riskLabel": 11,
 		// transportNote 由 8 增為 9：LDAP 的兩碼改名（deploy_managed→ui_managed）
 		// 之外另加故障態專屬碼 ldap_resolve_failed
 		// 再由 9 增為 10：改密通道列的說明碼 winrm_rotation_channel

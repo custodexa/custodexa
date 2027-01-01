@@ -76,6 +76,7 @@ var lockSitesOtherLayers = map[string]struct {
 	"internal/modules/asset/hostkey_binding.go:HostKeyService.bindWorkRow":                     {1, "asset_host_keys 列（主機身分綁定的自身列，資產級 advisory 鎖之後；業務層）"},
 	"internal/modules/asset/hostkey_identity_takeover_create.go:checkConfirmedIdentity":        {1, "asset_host_keys 列（主機身分承接確認的自身列，資產級 advisory 鎖之後；業務層）"},
 	"internal/modules/asset/hostkey_identity_takeover_create.go:lockTakeoverJob":               {1, "改密候選或輪替成員工作列（主機身分承接確認，自身列之後；業務層）"},
+	"internal/modules/asset/executor_host_item_debug.go:takeHostProbe":                         {1, "executor_host_jobs 的工作列（偵錯查詢的名額；業務層）"},
 	"internal/modules/keyvault/key_manager_lock.go:KeyManagerService.withDataKeysLock":         {1, "KEK 資料金鑰的系統層 advisory 鎖"},
 	"internal/modules/keyvault/key_manager_lock.go:var pgSessionLockAcquireSQL":                {1, "KEK session 級 advisory 鎖"},
 	"internal/modules/keyvault/key_manager_lock.go:releasePGSessionLock":                       {1, "同上（釋放）"},

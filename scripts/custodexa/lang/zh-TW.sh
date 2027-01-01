@@ -877,6 +877,12 @@ MSG_dg_unknown_what='因無法確認待寫入紀錄，腳本已停止升級，�
 請先執行 sudo %s status%s 確認後端狀態；
 若仍讀不到，請將這則錯誤與升級紀錄檔交給維運人員，檢查來源位址
 限制（SEAL_UNSEAL_ALLOWED_CIDRS）後再重試。'
+MSG_dg_log_unreadable='讀不到後端日誌，無法確認稽核紀錄都已寫入。服務仍在運作。'
+MSG_dg_sealed_again='系統解封過又再封存，無法確認稽核紀錄都已寫入。服務仍在運作。'
+MSG_dg_next_unseal='請先解封系統，再執行一次同一個指令。'
+MSG_dg_next_unseal_below='請先解封系統，再執行下面的指令。'
+MSG_dg_next_log_guide='請先照「部署與升級 SOP」的「讀不到後端日誌時」一節改好
+Docker 的日誌設定，再重新升級。'
 # ---------- upgrade: stopping the old version ----------
 MSG_st_stop_failed='停止服務失敗；服務可能停了一部分'
 MSG_st_log_unreadable='讀不到後端日誌，無法確認停止時稽核紀錄已經寫完'
@@ -1252,6 +1258,7 @@ MSG_rb_state_links='記錄的版本：%s；current 連結：%s'
 MSG_rb_state_services='執行中的服務：%s'
 MSG_rb_unchanged_data='資料、設定檔與憑證都沒有被改動'
 MSG_rb_resume='查明原因後，接續完成這次回到上一版：'
+MSG_rb_resume_next='接續完成這次回到上一版：'
 MSG_rb_revert='或回到升級後的 %s：'
 MSG_rb_resume_revert='接續回到升級後的 %s：'
 MSG_rb_refused='不能直接回到 %s：升級後資料庫已經被 %s 改過。

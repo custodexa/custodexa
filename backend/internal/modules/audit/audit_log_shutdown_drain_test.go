@@ -277,12 +277,72 @@ func TestShutdownExpiredBatchWriteFailure(t *testing.T) {
 	}
 }
 
-func TestShutdownReportsFailedPreFlush(t *testing.T) {
-	s := newDrainTestService(t, false)
-	enqueueRows(t, s, 1)
-	s.writeBatch = func([]*model.AuditLog) error { return fmt.Errorf("sink unavailable") }
-	require.NoError(t, s.FlushQueued(context.Background()))
+// 中止之後不再逐列重試寫庫：那時金鑰隨即收回，晚到的重試會寫成沒有簽章的列。
+func TestShutdownAbortStopsRowRetry(t *testing.T) {
+	s := newDrainTestService(t, true)
+	var writes atomic.Int32
+	s.writeBatch = func([]*model.AuditLog) error { writes.Add(1); <-s.drainAbort; return fmt.Errorf("sink unavailable") }
+	s.wg.Add(1)
+	s.inFlight.Add(1)
+	go func() { defer s.wg.Done(); s.flushBatch(0, []*model.AuditLog{{}}) }()
+	require.Eventually(t, func() bool { return writes.Load() == 1 }, time.Second, time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
 	var drain *ShutdownDrainError
-	require.ErrorAs(t, s.Shutdown(context.Background()), &drain)
-	require.Equal(t, 1, drain.Lost())
+	require.ErrorAs(t, s.Shutdown(ctx), &drain)
+	require.Equal(t, 1, drain.FallbackFiled)
+	require.EqualValues(t, 1, writes.Load())
+}
+
+// 關閉之後才到的列不進沒有人讀的佇列：能寫檔就寫檔，並留下錯誤日誌與計數。
+func TestLogAfterShutdownIsNotSilentlyQueued(t *testing.T) {
+	for _, fallback := range []bool{true, false} {
+		s := newDrainTestService(t, fallback)
+		var filed, lost atomic.Int32
+		s.SetDropObserver(func(toFile bool) {
+			if toFile {
+				filed.Add(1)
+			} else {
+				lost.Add(1)
+			}
+		})
+		require.NoError(t, s.Shutdown(context.Background()))
+		out := captureLog(t)
+		s.Log(&AuditLogEntry{Username: "late", Action: model.ActionLogin, Resource: model.ResourceAuth, Status: model.StatusSuccess, Path: "/late"})
+		require.Zero(t, s.QueueDepth())
+		require.Contains(t, out.String(), "錯誤: 稽核日誌寫入失敗: ")
+		files, err := filepath.Glob(filepath.Join(s.fallbackDir, "*"))
+		require.NoError(t, err)
+		if fallback {
+			require.Len(t, files, 1)
+			require.Equal(t, []int32{1, 0}, []int32{filed.Load(), lost.Load()})
+		} else {
+			require.Empty(t, files)
+			require.Equal(t, []int32{0, 1}, []int32{filed.Load(), lost.Load()})
+		}
+	}
+}
+
+// 與關閉同時到的列，不是排空寫出就是走降級，總數相符。
+func TestLogRacingShutdownLosesNothing(t *testing.T) {
+	s := newDrainTestService(t, false)
+	var written, dropped atomic.Int32
+	s.writeBatch = func(rows []*model.AuditLog) error { written.Add(int32(len(rows))); return nil }
+	s.SetDropObserver(func(bool) { dropped.Add(1) })
+	s.wg.Add(1)
+	go s.worker(0)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				s.Log(&AuditLogEntry{Action: model.ActionLogin, Resource: model.ResourceAuth, Status: model.StatusSuccess})
+			}
+		}()
+	}
+	require.NoError(t, s.Shutdown(context.Background()))
+	wg.Wait()
+	require.EqualValues(t, 400, written.Load()+dropped.Load())
+	require.Zero(t, s.QueueDepth())
 }

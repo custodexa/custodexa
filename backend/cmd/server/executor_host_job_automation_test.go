@@ -72,6 +72,15 @@ func TestExecutorHostJobRoutesForAutomation(t *testing.T) {
 		assert.Equal(t, http.StatusOK, e.cmpRun(readOnly, req, super.tokenSelf, super.humanSelf).Status, req.Path)
 		assert.Equal(t, http.StatusForbidden, e.cmpRun(agent, req, agentSelf, super.humanSelf).Status, req.Path)
 	}
+
+	// 偵錯資訊的匯出：讀寫層級的 token 也不能用，被拒時不留匯出的紀錄
+	export := levelRequest(http.MethodGet, "/api/v1/executor-host-jobs/"+id+"/debug-export", nil)
+	for _, subj := range []*baselineSubject{super.token, readOnly} {
+		got := e.cmpRun(subj, export, super.tokenSelf, super.humanSelf)
+		assert.Equal(t, []any{http.StatusForbidden, string(apierror.CodeAuthAPITokenForbiddenRoute)}, []any{got.Status, cmpCode(got)})
+	}
+	assert.Equal(t, http.StatusForbidden, e.cmpRun(agent, export, agentSelf, super.humanSelf).Status)
+	assert.Zero(t, e.apiTokenCount("audit_logs", "details LIKE ?", "%executor_host_job_debug_export%"))
 }
 
 // token 的範圍沒有涵蓋排隊中的全部項目時，取消的回應與工作不存在逐位元組相同；同一帳號範圍足夠的另一把可以取消。

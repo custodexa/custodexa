@@ -141,7 +141,8 @@ func removedOnHosts(db *gorm.DB, assetIDs []uint, except uint) (map[uint]removed
 	latest := db.Model(&model.ExecutorHostJobItem{}).Select("MAX(id)").
 		Where("asset_id IN ? AND id <> ? AND correlation_id <> ''", assetIDs, except).Group("asset_id")
 	var rows []model.ExecutorHostJobItem
-	if err := db.Joins("JOIN executor_host_jobs ON executor_host_jobs.id = executor_host_job_items.job_id").
+	if err := db.Select("executor_host_job_items.asset_id", "executor_host_job_items.executor_account_id", "executor_host_job_items.provision_ref", "executor_host_job_items.step_results").
+		Joins("JOIN executor_host_jobs ON executor_host_jobs.id = executor_host_job_items.job_id").
 		Where("executor_host_job_items.id IN (?) AND executor_host_jobs.action = ?", latest, model.ExecutorHostActionRemove).
 		Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("查詢先前的主機動作失敗: %w", err)

@@ -57,7 +57,7 @@ func withStepsOf(first model.ExecutorHostJobItem) func(*model.ExecutorHostJob, *
 
 func adoptIt(j *model.ExecutorHostJob, _ *model.ExecutorHostJobItem) { j.Adopt = true }
 
-var hostRemoved = hostRunResult{Phase: "write", ScriptSent: true, EndReceived: true, Connected: true}
+var hostRemoved = hostRunResult{Phase: "write", ScriptSent: true, EndReceived: true}
 
 // 主機回報的來源不論那次動作的結果都保存，之後的移除照它送；標記一律帶著。
 func TestExecutorHostItemKeepsReportedOrigin(t *testing.T) {

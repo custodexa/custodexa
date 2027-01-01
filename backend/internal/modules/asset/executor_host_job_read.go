@@ -404,6 +404,7 @@ type ExecutorHostJobSummary struct {
 	RetryGroups            []ExecutorHostRetryGroup      `json:"retry_groups"`
 	// FirstTrust 沒有主機金鑰紀錄的那些台後來怎麼了；沒有記這項資料的舊工作為空
 	FirstTrust *ExecutorHostFirstTrustSummary `json:"first_trust"`
+	*ExecutorHostDebugField
 }
 
 // hostNoticeAssets 提示裡列出的資產數。
@@ -461,6 +462,9 @@ func (s *ExecutorHostJobService) Get(ctx context.Context, id uint) (*ExecutorHos
 		return nil, err
 	}
 	if out.FirstTrust, err = s.firstTrustSummary(v, job, items); err != nil {
+		return nil, err
+	}
+	if out.ExecutorHostDebugField, err = s.debugField(ctx, v, job, items); err != nil {
 		return nil, err
 	}
 	ended := job.Status != model.ExecutorHostJobRunning
@@ -629,10 +633,10 @@ func (i *hostJobItem) flags() []string {
 	return out
 }
 
-// readJobItems 工作裡範圍內的全部項目，至多 500 個，依識別由小到大。不帶主機回報的訊息。
+// readJobItems 工作裡範圍內的全部項目，至多 500 個，依識別由小到大。不帶主機回報的訊息與偵錯資訊。
 func readJobItems(db *gorm.DB, v hostJobView, job *model.ExecutorHostJob) ([]hostJobItem, error) {
 	var rows []model.ExecutorHostJobItem
-	if err := v.items(db).Omit("diagnostic").Where("job_id = ?", job.ID).Order("id").Find(&rows).Error; err != nil {
+	if err := v.items(db).Omit("diagnostic", "debug_info").Where("job_id = ?", job.ID).Order("id").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("查詢主機動作的項目失敗: %w", err)
 	}
 	return describeItems(db, job, rows)
@@ -865,11 +869,19 @@ type ExecutorHostItemView struct {
 	InventoryCancelled *ExecutorHostInventoryCancelled `json:"inventory_cancelled"`
 	Diagnostic         string                          `json:"diagnostic"`
 	DiagnosticExpired  bool                            `json:"diagnostic_expired"`
-	RetryCategory      string                          `json:"retry_category"`
-	StartedAt          *time.Time                      `json:"started_at"`
-	EndedAt            *time.Time                      `json:"ended_at"`
+	*ExecutorHostItemDebug
+	RetryCategory string     `json:"retry_category"`
+	StartedAt     *time.Time `json:"started_at"`
+	EndedAt       *time.Time `json:"ended_at"`
 	// FirstTrust 這一台的連線讓平台第一次記下主機金鑰時的紀錄；沒有發生為空
 	FirstTrust *ExecutorHostFirstTrust `json:"first_trust"`
+}
+
+// ExecutorHostItemDebug 取得 root 失敗的細分與偵錯資訊。以 API token 讀取時整組省略：說的是主機的 sudo 規則。
+type ExecutorHostItemDebug struct {
+	Cause            string                       `json:"cause"`
+	DebugInfo        *model.ExecutorHostDebugInfo `json:"debug_info"`
+	DebugInfoExpired bool                         `json:"debug_info_expired"`
 }
 
 // hostItemRank 項目的排序：執行中、失敗與中斷、成功、排隊中、略過、已取消。
@@ -927,7 +939,7 @@ func (s *ExecutorHostJobService) Items(ctx context.Context, jobID uint, q Execut
 	return views, int64(total), err
 }
 
-// itemViews 項目對外的樣子。呼叫端只給讀取者範圍內的項目：主機回報的訊息只給管理得到這台的人，以 API token
+// itemViews 項目對外的樣子。呼叫端只給讀取者範圍內的項目：主機回報的訊息與偵錯資訊只給管理得到這台的人，以 API token
 // 讀取時不給，也不標示為已清除。
 func (s *ExecutorHostJobService) itemViews(ctx context.Context, job *model.ExecutorHostJob, items []hostJobItem) ([]ExecutorHostItemView, error) {
 	out := make([]ExecutorHostItemView, len(items))
@@ -953,13 +965,13 @@ func (s *ExecutorHostJobService) itemViews(ctx context.Context, job *model.Execu
 		return nil, fmt.Errorf("查詢項目的帳號失敗: %w", err)
 	}
 	var messages []struct {
-		ID         uint
-		Diagnostic string
+		ID                    uint
+		Diagnostic, DebugInfo string
 	}
 	_, byToken := model.APITokenRefFrom(ctx)
 	if !byToken {
-		if err := s.db.Model(&model.ExecutorHostJobItem{}).Select("id", "diagnostic").
-			Where("id IN ? AND diagnostic <> '' AND ended_at > ?", ids, diagnosticCutoff()).Scan(&messages).Error; err != nil {
+		if err := s.db.Model(&model.ExecutorHostJobItem{}).Select("id", "diagnostic", "debug_info").
+			Where("id IN ? AND (diagnostic <> '' OR debug_info <> '') AND ended_at > ?", ids, diagnosticCutoff()).Scan(&messages).Error; err != nil {
 			return nil, fmt.Errorf("查詢主機回報的訊息失敗: %w", err)
 		}
 	}
@@ -1016,7 +1028,17 @@ func (s *ExecutorHostJobService) itemViews(ctx context.Context, job *model.Execu
 		if i.InventoryScanID != nil {
 			row.InventoryCancelled = cancelledScans[*i.InventoryScanID]
 		}
+		if !byToken {
+			row.ExecutorHostItemDebug = &ExecutorHostItemDebug{}
+		}
 		for _, v := range i.steps {
+			if v.Settled != nil {
+				// 還在執行中：定案的內容只供重新啟動後收尾，結束之後才列出
+				continue
+			}
+			if !byToken && v.Step == model.ExecutorHostStepConnect {
+				row.Cause, row.DebugInfoExpired = v.Cause, v.HasDebugInfo
+			}
 			row.Steps = append(row.Steps, ExecutorHostStepView{Step: v.Step, Result: v.Result, ReasonCode: v.Reason, At: v.At})
 			row.Reverted = row.Reverted || v.Result == model.ExecutorHostStepResultReverted
 			row.DiagnosticExpired = row.DiagnosticExpired || v.HasDiagnostic && !byToken
@@ -1026,7 +1048,11 @@ func (s *ExecutorHostJobService) itemViews(ctx context.Context, job *model.Execu
 		}
 		for _, m := range messages {
 			if m.ID == i.ID {
-				row.Diagnostic, row.DiagnosticExpired = m.Diagnostic, false
+				row.Diagnostic, row.DiagnosticExpired = m.Diagnostic, row.DiagnosticExpired && m.Diagnostic == ""
+				var d model.ExecutorHostDebugInfo
+				if json.Unmarshal([]byte(m.DebugInfo), &d) == nil {
+					row.DebugInfo, row.DebugInfoExpired = &d, false
+				}
 			}
 		}
 		out[n] = row
@@ -1048,10 +1074,10 @@ const (
 
 func diagnosticCutoff() time.Time { return time.Now().Add(-hostDiagnosticKeep) }
 
-// clearDiagnostics 清空滿期的訊息。步驟結果上「這一步曾有訊息」的記號留著，讀取時據此說「已清除」。
+// clearDiagnostics 清空滿期的訊息與偵錯資訊。步驟結果上「這一步曾有」的記號留著，讀取時據此說「已清除」。
 func (s *ExecutorHostJobService) clearDiagnostics() error {
-	if err := s.db.Model(&model.ExecutorHostJobItem{}).Where("diagnostic <> '' AND ended_at <= ?", diagnosticCutoff()).
-		UpdateColumn("diagnostic", "").Error; err != nil {
+	if err := s.db.Model(&model.ExecutorHostJobItem{}).Where("(diagnostic <> '' OR debug_info <> '') AND ended_at <= ?", diagnosticCutoff()).
+		UpdateColumns(map[string]any{"diagnostic": "", "debug_info": ""}).Error; err != nil {
 		return fmt.Errorf("清空滿期的主機訊息失敗: %w", err)
 	}
 	return nil

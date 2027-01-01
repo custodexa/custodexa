@@ -81,11 +81,16 @@ const btn = (w) => w.get('[data-test="login-check-button"]')
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // 今年的時間不寫年份：固定現在的時間，測試才不會隨年份改變。只換 Date，計時器照常
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-03T09:00:00') })
   setCapabilitiesForTests(['asset:executor-manage', 'credential:create', 'credential:bind', 'credential:update'])
   getMock.mockResolvedValue(generated())
   getCheckMock.mockResolvedValue({ tested: false, stale: false, success: false, code: '', method: '', inventory_read: '' })
 })
-afterEach(() => resetCapabilities())
+afterEach(() => {
+  vi.useRealTimers()
+  resetCapabilities()
+})
 
 describe('ExecutorLoginCheck 狀態行', () => {
   it('未測過：黃框、尚未確認、主要樣式的「測試登入」鈕，位在帳號資訊之下、憑證庫連結之上', async () => {

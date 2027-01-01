@@ -12,6 +12,12 @@ export const setLocale = (lang) => {
   i18n.global.locale.value = lang
 }
 
+/** 用共用外框的對話框報讀的名稱：照 aria-labelledby 找到的文字；指向不存在的元素時為 undefined */
+export const dialogName = () => {
+  const dialog = document.body.querySelector('.host-job-dialog').closest('[role="dialog"]')
+  return document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent.trim()
+}
+
 class ObserverStub {
   observe() {}
   unobserve() {}
@@ -79,6 +85,57 @@ export const makeFailedItem = (over = {}) => makeItem({
   steps: [okStep('register'), okStep('connect'), { ...okStep('host'), result: 'failed' }],
   not_ready: true,
   retry_category: 'ready',
+  ...over,
+})
+
+/** 登入主機之後、取得 root 之前就失敗的偵錯資訊：金鑰登入、規則只允許 su */
+export const makeDebugInfo = (over = {}) => ({
+  format: 1,
+  platform_version: '1.31.0',
+  action: 'provision',
+  stopped_at: 'connect',
+  reason: 'EXECUTOR_HOST_ESCALATION_DENIED',
+  root_via: 'sudo',
+  secret: 'key',
+  sudo_exit_code: 1,
+  sudo_message: 'password_required',
+  sudo_message_excerpt: '',
+  sudo_validate_exit_code: 0,
+  password_prompts: 0,
+  root_ready: false,
+  script_sent: false,
+  probe: 'done',
+  probe_skipped: '',
+  elapsed_ms: { connect: 412, escalate: 96, probe: 388 },
+  system: { login_uid_is_root: 'no', sudo_path: 'standard', sudo_version: '1.9.13p3', os: 'debian 12', kernel: 'Linux 6.1.0-28-amd64' },
+  rules: { sh: 'no', su: 'yes', noexec: 'no' },
+  ...over,
+})
+
+export const makeRootFailedItem = (over = {}, debug = {}) => makeFailedItem({
+  id: 48280,
+  failed_step: 'connect',
+  reason_code: 'EXECUTOR_HOST_ESCALATION_DENIED',
+  steps: [{ ...okStep('register'), result: 'reverted' }, { ...okStep('connect'), result: 'failed' }],
+  reverted: true,
+  not_ready: false,
+  cause: 'su_only',
+  debug_info: makeDebugInfo(debug),
+  debug_info_expired: false,
+  ...over,
+})
+
+/** 工作摘要的匯出資訊：23 台沒有完成，其中 20 台有偵錯資訊 */
+export const makeDebugExport = (over = {}) => ({
+  exportable_count: 20,
+  by_reason: [
+    { reason_code: 'EXECUTOR_HOST_ESCALATION_DENIED', count: 14 },
+    { reason_code: 'EXECUTOR_HOST_ESCALATION_UNAVAILABLE', count: 4 },
+    { reason_code: 'EXECUTOR_HOST_ROOT_NOT_READY', count: 2 },
+  ],
+  excerpt_count: 2,
+  without_count: 3,
+  unavailable_reason: '',
   ...over,
 })
 

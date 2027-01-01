@@ -17,5 +17,5 @@ func newExecutorHostJobs(s routeServices, executors *asset.AssetExecutorService)
 	s.executorLoginCheck.UseInitiatorRecheck(tokens, authz.NewAssetWriteScope(s.scopeEvaluator))
 	items := asset.NewExecutorHostItemService(database.DB, executors, s.assetService, s.hostKeyService, s.executorLoginCheck, s.hostAccountInventory)
 	return asset.NewExecutorHostJobService(database.DB, asset.ExecutorHostJobDeps{Executors: executors, Items: items,
-		Scope: scope, Tokens: tokens, Policies: s.policyService, Ownership: authz.NewCredentialOwnershipScope(s.scopeEvaluator)})
+		Scope: scope, Tokens: tokens, Policies: s.policyService, Version: Version, Ownership: authz.NewCredentialOwnershipScope(s.scopeEvaluator)})
 }

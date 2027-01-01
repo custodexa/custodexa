@@ -133,6 +133,7 @@ var assetPivotRegistry = map[string]assetPivotEntry{
 	"AP-288": {pivotDelegated, false, "沒有連線就結束的主機動作項目 → writeAssetAccountAudit"},
 	"AP-289": {pivotNotAsset, false, "連續驗證失敗而停下主機動作的工作：主體是工作；停下的項目沒有動過主機，明細記台數"},
 	"AP-290": {pivotFilled, false, "首次記下主機金鑰與沿用既有紀錄的留痕：AssetID 取撥號的資產"},
+	"AP-291": {pivotNotAsset, false, "匯出主機動作工作的偵錯資訊：主體是工作，可涵蓋多台資產；明細記台數，不列資產"},
 	"AP-246": {pivotNotAsset, false, "角色修改或指派提交後偵測到 agent 持有受限角色的留痕，主體是角色或被指派的使用者與群組，不指定資產"},
 	"AP-247": {pivotFilled, false, "主機帳號盤點的發起與結束：AssetID 取盤點列的資產"},
 	"AP-248": {pivotFilled, false, "主機帳號盤點結果的忽略與重新開啟：AssetID 取結果列的資產"},

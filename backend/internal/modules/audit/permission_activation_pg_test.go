@@ -156,7 +156,7 @@ func TestPermissionActivationInterleavingPostgres(t *testing.T) {
 			deadline := time.Now().Add(10 * time.Second)
 			for {
 				var n int64
-				require.NoError(t, admin.Raw(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%UPDATE authz_state%'`).Scan(&n).Error)
+				require.NoError(t, admin.Raw(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%UPDATE authz_state%'`).Scan(&n).Error)
 				if n > 0 {
 					return
 				}

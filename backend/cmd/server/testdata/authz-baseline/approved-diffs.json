@@ -29920,6 +29920,13 @@
                 "key": "executor_source_addresses"
               },
               "count": 1
+            },
+            {
+              "path": "data",
+              "match": {
+                "key": "executor_failure_probe_enabled"
+              },
+              "count": 1
             }
           ],
           "item_edits": [
@@ -29980,7 +29987,7 @@
         }
       },
       "require_all_keys": true,
-      "reason": "The policy list gains the keystroke record retention period as a data retention item and the list of source addresses allowed for deployed dedicated accounts; every other policy is unchanged apart from the changes already approved for this record. The display name of the two-step verification requirement setting (mfa_required) now reads as two-step verification, matching the interface wording; its value and options are unchanged."
+      "reason": "The policy list gains the keystroke record retention period as a data retention item, the list of source addresses allowed for deployed dedicated accounts, and the switch for looking up why root access failed on a host; every other policy is unchanged apart from the changes already approved for this record. The display name of the two-step verification requirement setting (mfa_required) now reads as two-step verification, matching the interface wording; its value and options are unchanged."
     },
     {
       "id": "AD-48k-09",
@@ -30029,6 +30036,13 @@
                 "key": "executor_source_addresses"
               },
               "count": 1
+            },
+            {
+              "path": "data.verdicts",
+              "match": {
+                "key": "executor_failure_probe_enabled"
+              },
+              "count": 1
             }
           ],
           "added_values": [
@@ -30047,18 +30061,22 @@
             {
               "path": "data.unmapped_keys",
               "value": "executor_source_addresses"
+            },
+            {
+              "path": "data.unmapped_keys",
+              "value": "executor_failure_probe_enabled"
             }
           ],
           "incremented": [
             {
               "path": "data.key_count",
-              "by": 4
+              "by": 5
             }
           ]
         }
       },
       "require_all_keys": true,
-      "reason": "The compliance preview counts the keystroke record retention period and the source address list for deployed dedicated accounts as two more keys with no mapped clause; every other verdict is unchanged apart from the changes already approved for this record."
+      "reason": "The compliance preview counts the keystroke record retention period, the source address list for deployed dedicated accounts and the switch for looking up why root access failed on a host as three more keys with no mapped clause; every other verdict is unchanged apart from the changes already approved for this record."
     },
     {
       "id": "AD-48k-10",
@@ -30109,6 +30127,13 @@
                 "key": "executor_source_addresses"
               },
               "count": 1
+            },
+            {
+              "path": "data.verdicts",
+              "match": {
+                "key": "executor_failure_probe_enabled"
+              },
+              "count": 1
             }
           ],
           "added_values": [
@@ -30127,22 +30152,26 @@
             {
               "path": "data.unmapped_keys",
               "value": "executor_source_addresses"
+            },
+            {
+              "path": "data.unmapped_keys",
+              "value": "executor_failure_probe_enabled"
             }
           ],
           "incremented": [
             {
               "path": "data.key_count",
-              "by": 4
+              "by": 5
             },
             {
               "path": "summaries[].unmapped",
-              "by": 4
+              "by": 5
             }
           ]
         }
       },
       "require_all_keys": true,
-      "reason": "The compliance snapshot counts the keystroke record retention period and the source address list for deployed dedicated accounts as two more keys with no mapped clause in every group; every other verdict and clause is unchanged apart from the changes already approved for this record."
+      "reason": "The compliance snapshot counts the keystroke record retention period, the source address list for deployed dedicated accounts and the switch for looking up why root access failed on a host as three more keys with no mapped clause in every group; every other verdict and clause is unchanged apart from the changes already approved for this record."
     },
     {
       "id": "AD-49t-01",

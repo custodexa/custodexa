@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -62,6 +63,10 @@ const (
 	// 0 到 16 項）。專用帳號在主機上佈署時，若選擇公鑰限定來源，即以送出當下的這份清單寫進公鑰行；
 	// 改了清單不會自動改主機，要重新佈署才生效。空值＝沒有清單，不能選擇限定來源。
 	PolicyExecutorSourceAddresses = "executor_source_addresses"
+
+	// PolicyExecutorFailureProbe 專用帳號的主機動作登入主機後拿不到 root 時，是否以同一條連線執行幾條只讀指令查原因。
+	// 每台要查之前才讀，讀不到就不查；關閉後，還沒開始查的主機不會收到查詢指令。
+	PolicyExecutorFailureProbe = "executor_failure_probe_enabled"
 
 	// 日誌保留與審閱政策鍵（PCI Req 10）
 	PolicyRetentionAuditLogDays       = "retention_audit_log_days"
@@ -893,6 +898,10 @@ var policyDefs = []PolicyDef{
 		Key: PolicyExecutorSourceAddresses, Type: PolicyTypeText, Default: "",
 		MaxLength: 1024, ListFormat: PolicyListSourceAddresses, Label: "平台連到主機時的來源位址",
 	},
+	// 拿不到 root 時的偵錯查詢：平台對被納管主機的行為，無基準建議值
+	{
+		Key: PolicyExecutorFailureProbe, Type: PolicyTypeBool, Default: "true", Label: "拿不到 root 時自動查詢原因",
+	},
 }
 
 // unitKeyByZh 政策單位的 zh→語義鍵 canonical 映射（unit 閉集）。
@@ -1085,6 +1094,28 @@ func (s *SecurityPolicyService) Get(key string) string {
 		obs(key, v)
 	}
 	return v
+}
+
+// GetStored 資料庫此刻的值，沒有設定列時為出廠預設。讀不到或存量值不合法時回錯，不以快取、最後已知值或預設代替：
+// 給「不能確定時就不做」的用途，一般讀取用 Get。
+func (s *SecurityPolicyService) GetStored(ctx context.Context, key string) (string, error) {
+	def := findDef(key)
+	if def == nil {
+		return "", fmt.Errorf("未登錄的政策 %s", key)
+	}
+	var row model.SecurityPolicy
+	err := s.db.WithContext(ctx).Where("key = ?", key).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return def.Default, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("讀取政策 %s 失敗: %w", key, err)
+	}
+	value, err := normalizePolicyValue(def, row.Value)
+	if err != nil {
+		return "", fmt.Errorf("政策 %s 的存量值不合法", key)
+	}
+	return value, nil
 }
 
 // SetReadObserver 觀測每一次 Get 讀到的值（啟動順序的組裝測試用；生產不設）。
